@@ -2893,7 +2893,10 @@ export class ScopeView extends BB3PlusView {
 
     constructor(bb3PlusInstrument: BB3PlusInstrument) {
         super(bb3PlusInstrument);
-        this.element.classList.add("EezStudio_BB3Plus_Scope");
+        this.element.classList.add(
+            "EezStudio_BB3Plus_Page",
+            "EezStudio_BB3Plus_Scope"
+        );
         // focused by a click in the plot, for Ctrl+C (see onCopy)
         this.element.tabIndex = -1;
 

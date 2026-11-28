@@ -17,12 +17,21 @@ import {
     setText,
     setVisible,
     setClass,
-    createSelect,
-    setSelectValue,
+    ICONS,
     BB3PlusView,
     PushStatus,
     ErrorText
 } from "instrument/bb3plus/components/dom";
+import {
+    toolbarCard,
+    toolbarSection,
+    toolbarStatusSection,
+    groupLabel,
+    ghostButton,
+    chipButton,
+    createChipSelect,
+    createSearchChip
+} from "instrument/bb3plus/components/toolbar";
 
 const ROW_HEIGHT = 22;
 
@@ -122,6 +131,28 @@ interface Row {
     record: LogRecord | undefined;
 }
 
+// a chip that shows or hides a severity or a category: crossed out ("off")
+// while hidden
+function createFilterChip(
+    label: string,
+    title: string,
+    onclick: () => void,
+    dotClass?: string
+) {
+    return h(
+        "button",
+        {
+            type: "button",
+            className:
+                "EezStudio_BB3Plus_Chip small EezStudio_BB3Plus_FilterChip",
+            title,
+            onclick
+        },
+        dotClass ? h("span", { className: "dot " + dotClass }) : null,
+        h("span", { className: "label" }, label)
+    );
+}
+
 export class DebugLogView extends BB3PlusView {
     private filtered = new FilteredRecords();
     // the records shown: the first recordCount of them, the array can be
@@ -148,11 +179,11 @@ export class DebugLogView extends BB3PlusView {
     // event isn't a scroll of the user
     private ownScrollTop = -1;
 
-    private levelSelect: HTMLSelectElement;
-    private followCheckbox: HTMLInputElement;
-    private countText = h("span", { className: "text-muted" });
+    private levelChip;
+    private followButton: HTMLButtonElement;
+    private countText = h("span", { className: "EezStudio_BB3Plus_Muted" });
     private rateText = h("span", {
-        className: "text-muted",
+        className: "EezStudio_BB3Plus_Muted",
         title: "Log records and bytes received per second (push frames with their headers), before the filter"
     });
     private rateTime = 0;
@@ -164,22 +195,33 @@ export class DebugLogView extends BB3PlusView {
     });
     private pushStatus: PushStatus;
     private logError = new ErrorText();
+    private statusSection: HTMLElement;
 
-    private maxLevelSelect: HTMLSelectElement;
-    private slotSelect: HTMLSelectElement;
-    private textInput: HTMLInputElement;
-    private severityChips: HTMLSpanElement;
-    private categoryChips = h("span", { className: "EezStudio_BB3Plus_Chips" });
-    private resetButton: HTMLButtonElement;
+    private maxLevelChip;
+    private slotChip;
+    private searchChip;
+    private severityChips: HTMLElement;
+    private categoryChips = h("span", {
+        className: "EezStudio_BB3Plus_FilterChips"
+    });
+    private categorySection: HTMLElement;
+    private resetSection: HTMLElement;
 
     private list: HTMLDivElement;
     private spacer: HTMLDivElement;
     private rows: Row[] = [];
+    private emptyText = h("div", { className: "EezStudio_BB3Plus_LogEmpty" });
+    private detailsCard: HTMLElement;
+    private detailsTitle = h("span", { className: "EezStudio_BB3Plus_Muted" });
     private details = h("pre", { className: "EezStudio_BB3Plus_LogDetails" });
     private detailsId = -1;
 
     constructor(bb3PlusInstrument: BB3PlusInstrument) {
         super(bb3PlusInstrument);
+        this.element.classList.add(
+            "EezStudio_BB3Plus_Page",
+            "EezStudio_BB3Plus_Log"
+        );
 
         const setFilter = (changes: Partial<LogFilter>) =>
             bb3PlusInstrument.setLogFilter({
@@ -187,140 +229,138 @@ export class DebugLogView extends BB3PlusView {
                 ...changes
             });
 
-        // toolbar
+        // toolbar: what BB3+ sends, the list
 
-        this.levelSelect = createSelect(
+        this.levelChip = createChipSelect<number>(
+            "Level",
+            "BB3+ sends the debug log records up to this level, independent of the level of its debug log file",
+            level => bb3PlusInstrument.setLogLevel(level)
+        );
+        this.levelChip.setOptions(
             LOG_LEVEL_NAMES.map((name, level) => ({
                 value: level,
                 label: name
-            })),
-            {
-                style: { width: "160px" },
-                title: "BB3+ sends the debug log records up to this level, independent of the level of its debug log file"
-            },
-            level => bb3PlusInstrument.setLogLevel(level)
+            }))
         );
 
-        this.followCheckbox = h("input", {
-            type: "checkbox",
-            className: "form-check-input me-1",
-            checked: this.follow,
-            onchange: () => {
-                this.follow = this.followCheckbox.checked;
+        this.followButton = chipButton(
+            ICONS.follow,
+            "Follow",
+            "Keep the newest records in view",
+            () => {
+                this.setFollow(!this.follow);
                 if (this.follow) {
                     this.scrollToEnd();
                 }
             }
-        });
+        );
+        setClass(this.followButton, "active", this.follow);
 
         this.pushStatus = new PushStatus(bb3PlusInstrument);
-
-        const toolbar = h(
-            "div",
-            { className: "EezStudio_BB3Plus_Toolbar" },
-            h("label", null, "Subscribe up to level"),
-            this.levelSelect,
-            h(
-                "button",
-                {
-                    className: "btn btn-sm btn-secondary",
-                    onclick: () => {
-                        this.selectedId = 0;
-                        bb3PlusInstrument.clearLog();
-                    }
-                },
-                "Clear"
-            ),
-            h(
-                "label",
-                { className: "form-check-label" },
-                this.followCheckbox,
-                "Follow"
-            ),
-            this.countText,
-            this.rateText,
+        this.statusSection = toolbarStatusSection(
             this.droppedText,
             this.pushStatus.element,
             this.logError.element
         );
 
-        // filter bar
+        const toolbar = toolbarCard(
+            toolbarSection(groupLabel("Subscribe"), this.levelChip.element),
+            toolbarSection(
+                chipButton(ICONS.trash, "Clear", "Remove all records", () => {
+                    this.selectedId = 0;
+                    bb3PlusInstrument.clearLog();
+                }),
+                this.followButton
+            ),
+            toolbarSection(this.countText, this.rateText),
+            this.statusSection
+        );
 
-        this.maxLevelSelect = createSelect(
+        // filter: the records shown
+
+        this.maxLevelChip = createChipSelect<number>(
+            "Up to",
+            "Show the records up to this level",
+            maxLevel => setFilter({ maxLevel })
+        );
+        this.maxLevelChip.setOptions(
             LOG_LEVEL_NAMES.slice(1).map((name, i) => ({
                 value: i + 1,
                 label: name
-            })),
-            { style: { width: "150px" } },
-            maxLevel => setFilter({ maxLevel })
+            }))
         );
 
-        this.slotSelect = createSelect(
-            [
-                { value: 0, label: "All slots" },
-                { value: -1, label: "No slot" },
-                ...Array.from({ length: NUM_SLOTS }, (_, i) => ({
-                    value: i + 1,
-                    label: `Slot ${i + 1}`
-                }))
-            ],
-            { style: { width: "110px" } },
+        this.slotChip = createChipSelect<number>(
+            "",
+            "Show the records of a slot",
             slot => setFilter({ slot })
         );
+        this.slotChip.setOptions([
+            { value: 0, label: "All slots" },
+            { value: -1, label: "No slot" },
+            ...Array.from({ length: NUM_SLOTS }, (_, i) => ({
+                value: i + 1,
+                label: `Slot ${i + 1}`
+            }))
+        ]);
 
-        this.textInput = h("input", {
-            type: "search",
-            className: "form-control form-control-sm",
-            style: { width: "220px" },
-            placeholder: "Filter (text in the record)",
-            value: bb3PlusInstrument.settings.logFilter.text,
-            oninput: () => setFilter({ text: this.textInput.value })
-        });
+        this.searchChip = createSearchChip(
+            "Filter text",
+            "Show only the records with this text (case insensitive)",
+            text => setFilter({ text })
+        );
+        this.searchChip.setValue(bb3PlusInstrument.settings.logFilter.text);
 
         this.severityChips = h(
             "span",
-            { className: "EezStudio_BB3Plus_Chips" },
-            ...SEVERITIES.map(sev =>
-                h(
-                    "button",
-                    {
-                        className: "btn btn-sm",
-                        title: "Show or hide this severity",
-                        "data-value": sev,
-                        onclick: () =>
-                            setFilter({
-                                hiddenSeverities: toggle(
-                                    bb3PlusInstrument.settings.logFilter
-                                        .hiddenSeverities,
-                                    sev
-                                )
-                            })
-                    },
+            { className: "EezStudio_BB3Plus_FilterChips" },
+            ...SEVERITIES.map(sev => {
+                const chip = createFilterChip(
+                    sev,
+                    "Show or hide this severity",
+                    () =>
+                        setFilter({
+                            hiddenSeverities: toggle(
+                                bb3PlusInstrument.settings.logFilter
+                                    .hiddenSeverities,
+                                sev
+                            )
+                        }),
                     sev
-                )
-            )
+                );
+                chip.dataset.value = sev;
+                return chip;
+            })
         );
 
-        this.resetButton = h(
+        this.categorySection = toolbarSection(
+            groupLabel("Categories"),
+            this.categoryChips
+        );
+
+        const resetButton = h(
             "button",
             {
-                className: "btn btn-sm btn-outline-secondary",
+                type: "button",
+                className: "EezStudio_BB3Plus_LinkButton",
                 onclick: () =>
                     bb3PlusInstrument.setLogFilter({ ...DEFAULT_LOG_FILTER })
             },
             "Reset filter"
         );
 
-        const filterBar = h(
-            "div",
-            { className: "EezStudio_BB3Plus_Toolbar" },
-            h("label", null, "Show levels up to"),
-            this.maxLevelSelect,
-            this.slotSelect,
-            this.textInput,
-            this.severityChips,
-            this.categoryChips,
-            this.resetButton
+        this.resetSection = toolbarSection(resetButton);
+
+        const filterBar = toolbarCard(
+            toolbarSection(
+                groupLabel("Show"),
+                this.maxLevelChip.element,
+                this.slotChip.element,
+                this.searchChip.element
+            ),
+            toolbarSection(groupLabel("Severity"), this.severityChips),
+            this.categorySection,
+            this.resetSection
         );
 
         // list
@@ -336,7 +376,39 @@ export class DebugLogView extends BB3PlusView {
             this.spacer
         );
 
-        this.element.append(toolbar, filterBar, this.list, this.details);
+        const listCard = h(
+            "div",
+            { className: "EezStudio_BB3Plus_Card EezStudio_BB3Plus_LogCard" },
+            h(
+                "div",
+                { className: "EezStudio_BB3Plus_LogHeader" },
+                h("span", { className: "time" }, "Time"),
+                h("span", { className: "level", title: "Level" }, "Lvl"),
+                h("span", { className: "cat" }, "Category"),
+                h("span", { className: "slot" }, "Slot"),
+                h("span", { className: "summary" }, "Record")
+            ),
+            this.list,
+            this.emptyText
+        );
+
+        this.detailsCard = h(
+            "div",
+            {
+                className:
+                    "EezStudio_BB3Plus_Card EezStudio_BB3Plus_LogDetailsCard"
+            },
+            h(
+                "div",
+                { className: "header" },
+                groupLabel("Record"),
+                this.detailsTitle,
+                ghostButton(ICONS.close, "Close", () => this.select(0))
+            ),
+            this.details
+        );
+
+        this.element.append(toolbar, filterBar, listCard, this.detailsCard);
 
         const resizeObserver = new ResizeObserver(() => {
             this.listHeight = this.list.clientHeight;
@@ -358,6 +430,11 @@ export class DebugLogView extends BB3PlusView {
         this.updateRate();
         const rateTimer = setInterval(() => this.updateRate(), RATE_INTERVAL);
         this.addDisposer(() => clearInterval(rateTimer));
+    }
+
+    private setFollow(follow: boolean) {
+        this.follow = follow;
+        setClass(this.followButton, "active", follow);
     }
 
     // the records and bytes received per second since the last call
@@ -400,6 +477,14 @@ export class DebugLogView extends BB3PlusView {
             `${bb3PlusInstrument.droppedLogRecords} dropped`
         );
         setVisible(this.droppedText, bb3PlusInstrument.droppedLogRecords > 0);
+        setVisible(
+            this.statusSection,
+            [
+                this.droppedText,
+                this.pushStatus.element,
+                this.logError.element
+            ].some(element => element.style.display != "none")
+        );
     }
 
     private requestUpdate() {
@@ -423,21 +508,18 @@ export class DebugLogView extends BB3PlusView {
         ) {
             this.shownFilter = filter;
             this.shownLogLevel = settings.logLevel;
-            setSelectValue(this.levelSelect, settings.logLevel);
-            setSelectValue(this.maxLevelSelect, filter.maxLevel);
-            setSelectValue(this.slotSelect, filter.slot);
-            if (this.textInput.value != filter.text) {
-                this.textInput.value = filter.text;
-            }
+            this.levelChip.setValue(settings.logLevel);
+            this.maxLevelChip.setValue(filter.maxLevel);
+            this.slotChip.setValue(filter.slot);
+            this.searchChip.setValue(filter.text);
             for (const button of Array.from(this.severityChips.children)) {
                 const hidden =
                     filter.hiddenSeverities.indexOf(
                         (button as HTMLElement).dataset.value!
                     ) != -1;
-                setClass(button, "btn-secondary", !hidden);
-                setClass(button, "btn-outline-secondary", hidden);
+                setClass(button, "off", hidden);
             }
-            setVisible(this.resetButton, isLogFilterActive(filter));
+            setVisible(this.resetSection, isLogFilterActive(filter));
             // the hidden categories
             this.shownCategories = undefined;
         }
@@ -454,6 +536,18 @@ export class DebugLogView extends BB3PlusView {
                 ? `${this.recordCount} records`
                 : `${this.recordCount} of ${logRecords.length} records`
         );
+
+        setText(
+            this.emptyText,
+            this.recordCount > 0
+                ? ""
+                : logRecords.length > 0
+                  ? "No record matches the filter."
+                  : bb3PlusInstrument.isPushConnected
+                    ? "Waiting for debug log records..."
+                    : "No records."
+        );
+        setVisible(this.emptyText, this.recordCount == 0);
 
         const height = this.recordCount * ROW_HEIGHT + "px";
         if (this.spacer.style.height != height) {
@@ -518,30 +612,28 @@ export class DebugLogView extends BB3PlusView {
         ).sort();
         this.categoryChips.replaceChildren(
             ...categories.map(cat => {
-                const hidden = filter.hiddenCategories.indexOf(cat) != -1;
-                return h(
-                    "button",
-                    {
-                        className:
-                            "btn btn-sm " +
-                            (hidden
-                                ? "btn-outline-secondary"
-                                : "btn-secondary"),
-                        title: "Show or hide this category",
-                        onclick: () =>
-                            this.bb3PlusInstrument.setLogFilter({
-                                ...this.bb3PlusInstrument.settings.logFilter,
-                                hiddenCategories: toggle(
-                                    this.bb3PlusInstrument.settings.logFilter
-                                        .hiddenCategories,
-                                    cat
-                                )
-                            })
-                    },
-                    cat
+                const chip = createFilterChip(
+                    cat,
+                    "Show or hide this category",
+                    () =>
+                        this.bb3PlusInstrument.setLogFilter({
+                            ...this.bb3PlusInstrument.settings.logFilter,
+                            hiddenCategories: toggle(
+                                this.bb3PlusInstrument.settings.logFilter
+                                    .hiddenCategories,
+                                cat
+                            )
+                        })
                 );
+                setClass(
+                    chip,
+                    "off",
+                    filter.hiddenCategories.indexOf(cat) != -1
+                );
+                return chip;
             })
         );
+        setVisible(this.categorySection, categories.length > 0);
     }
 
     // and draws the rows; the end from the record count and the list height,
@@ -576,8 +668,7 @@ export class DebugLogView extends BB3PlusView {
         const atEnd =
             scrollTop + this.listHeight >= (this.recordCount - 1) * ROW_HEIGHT;
         if (atEnd != this.follow) {
-            this.follow = atEnd;
-            this.followCheckbox.checked = atEnd;
+            this.setFollow(atEnd);
         }
         this.renderRows(scrollTop);
     }
@@ -593,16 +684,17 @@ export class DebugLogView extends BB3PlusView {
         const record =
             index < this.recordCount ? this.records[index] : undefined;
         if (record) {
-            this.selectedId = record.id;
-            for (const row of this.rows) {
-                setClass(
-                    row.element,
-                    "selected",
-                    row.record?.id == this.selectedId
-                );
-            }
-            this.updateDetails();
+            this.select(record.id);
         }
+    }
+
+    // the record with the id (0: none) selected, its details shown
+    private select(id: number) {
+        this.selectedId = id;
+        for (const row of this.rows) {
+            setClass(row.element, "selected", row.record?.id == id);
+        }
+        this.updateDetails();
     }
 
     private createRow(): Row {
@@ -717,7 +809,13 @@ export class DebugLogView extends BB3PlusView {
                     : selected.line;
             }
             this.details.textContent = text;
-            setVisible(this.details, !!selected);
+            setText(
+                this.detailsTitle,
+                selected
+                    ? `#${selected.id} · ${getLogRecordTime(selected)}`
+                    : ""
+            );
+            setVisible(this.detailsCard, !!selected);
         }
     }
 }

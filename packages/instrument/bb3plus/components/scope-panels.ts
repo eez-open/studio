@@ -42,14 +42,21 @@ import {
     setText,
     setVisible,
     setClass,
-    setSelectOptions,
-    setSelectValue,
     showModal,
     PushStatus,
     ErrorText,
     ICONS,
     svgIcon
 } from "instrument/bb3plus/components/dom";
+import {
+    toolbarCard,
+    toolbarSection,
+    toolbarStatusSection,
+    groupLabel,
+    ghostButton,
+    chipButton,
+    createChipSelect
+} from "instrument/bb3plus/components/toolbar";
 import {
     Axis,
     AXIS_MODES,
@@ -110,70 +117,6 @@ const SHORTCUTS: [string, string][] = [
 
 ////////////////////////////////////////////////////////////////////////////////
 // small parts
-
-// an icon button without a border, a background on hover
-function ghostButton(
-    icon: string,
-    title: string,
-    onclick: (event: MouseEvent) => void
-) {
-    return h(
-        "button",
-        {
-            type: "button",
-            className: "EezStudio_BB3Plus_GhostButton",
-            title,
-            onclick
-        },
-        svgIcon(icon, 16)
-    );
-}
-
-// The chip of a choice: a prefix, a color swatch, the label of the value; a
-// <select> over it (invisible) opens the list of the choices on a click.
-function createChipSelect<T extends string | number>(
-    prefix: string,
-    title: string,
-    onChange: (value: T) => void,
-    withSwatch: boolean = false
-) {
-    const swatch = h("span", { className: "swatch" });
-    const valueText = h("span", { className: "value" });
-    const select = h("select", { className: "overlay", title });
-    const element = h(
-        "span",
-        { className: "EezStudio_BB3Plus_Chip" },
-        prefix ? h("span", { className: "prefix" }, prefix) : null,
-        withSwatch ? swatch : null,
-        valueText,
-        select
-    );
-    let options: { value: T; label: string }[] = [];
-    select.addEventListener("change", () => {
-        const option = options.find(
-            option => String(option.value) == select.value
-        );
-        if (option) {
-            onChange(option.value);
-        }
-    });
-    return {
-        element,
-        swatch,
-        select,
-        setOptions(newOptions: { value: T; label: string }[]) {
-            if (JSON.stringify(newOptions) != JSON.stringify(options)) {
-                options = newOptions;
-                setSelectOptions(select, options);
-            }
-        },
-        setValue(value: T | undefined) {
-            setSelectValue(select, value ?? "");
-            const option = options.find(option => option.value === value);
-            setText(valueText, option?.label ?? "—");
-        }
-    };
-}
 
 // a row of buttons, one of them active
 function createSegmented<T extends string | number>(
@@ -573,23 +516,6 @@ export class ScopeToolbar {
 
         // save to the history of the instrument: the waveform data, a
         // screenshot; copy a screenshot to the clipboard
-        const chipButton = (
-            icon: string,
-            label: string,
-            title: string,
-            onclick: () => void
-        ) =>
-            h(
-                "button",
-                {
-                    type: "button",
-                    className: "EezStudio_BB3Plus_Chip",
-                    title,
-                    onclick
-                },
-                svgIcon(icon, 15),
-                label
-            );
         const saveButtons = [
             chipButton(
                 ICONS.wave,
@@ -610,87 +536,69 @@ export class ScopeToolbar {
             )
         ];
 
-        const section = (...children: (HTMLElement | null)[]) =>
-            h(
-                "div",
-                { className: "EezStudio_BB3Plus_ToolbarSection" },
-                ...children
-            );
-        const groupLabel = (label: string) =>
-            h("span", { className: "EezStudio_BB3Plus_GroupLabel" }, label);
+        const section = toolbarSection;
 
-        this.statusSection = h(
-            "div",
-            { className: "EezStudio_BB3Plus_ToolbarSection status" },
+        this.statusSection = toolbarStatusSection(
             this.droppedText,
             this.pushStatus.element,
             this.samplesError.element
         );
 
-        this.element = h(
-            "div",
-            {
-                className:
-                    "EezStudio_BB3Plus_Card EezStudio_BB3Plus_ScopeToolbar"
-            },
-            h(
-                "div",
-                { className: "EezStudio_BB3Plus_ToolbarSections" },
-                section(this.runButton, this.statusPill),
-                section(
-                    groupLabel("Acquire"),
-                    this.rateChip.element,
-                    this.spanChip.element,
-                    this.divText
+        this.element = toolbarCard(
+            section(this.runButton, this.statusPill),
+            section(
+                groupLabel("Acquire"),
+                this.rateChip.element,
+                this.spanChip.element,
+                this.divText
+            ),
+            section(
+                groupLabel("Trigger"),
+                h(
+                    "button",
+                    {
+                        type: "button",
+                        className:
+                            "EezStudio_BB3Plus_GhostButton EezStudio_BB3Plus_HelpButton",
+                        title: "How the trigger works",
+                        onclick: () =>
+                            showTriggerHelp(
+                                bb3PlusInstrument.darkTheme
+                                    ? TRIGGER_COLOR_DARK
+                                    : TRIGGER_COLOR_LIGHT
+                            )
+                    },
+                    svgIcon(ICONS.help, 16)
                 ),
-                section(
-                    groupLabel("Trigger"),
-                    h(
-                        "button",
-                        {
-                            type: "button",
-                            className:
-                                "EezStudio_BB3Plus_GhostButton EezStudio_BB3Plus_HelpButton",
-                            title: "How the trigger works",
-                            onclick: () =>
-                                showTriggerHelp(
-                                    bb3PlusInstrument.darkTheme
-                                        ? TRIGGER_COLOR_DARK
-                                        : TRIGGER_COLOR_LIGHT
-                                )
-                        },
-                        svgIcon(ICONS.help, 16)
-                    ),
-                    this.modeChip.element,
-                    ...this.triggerDetails
+                this.modeChip.element,
+                ...this.triggerDetails
+            ),
+            section(
+                groupLabel("Markers"),
+                markerHelpButton(bb3PlusInstrument),
+                h(
+                    "span",
+                    { className: "EezStudio_BB3Plus_ToggleGroup" },
+                    this.markersXButton,
+                    this.markersYButton
+                )
+            ),
+            section(
+                ghostButton(
+                    ICONS.zoomIn,
+                    "Zoom in the time (mouse wheel)",
+                    () => scopeCanvas.zoomTime(1 / BUTTON_ZOOM)
                 ),
-                section(
-                    groupLabel("Markers"),
-                    markerHelpButton(bb3PlusInstrument),
-                    h(
-                        "span",
-                        { className: "EezStudio_BB3Plus_ToggleGroup" },
-                        this.markersXButton,
-                        this.markersYButton
-                    )
+                ghostButton(
+                    ICONS.zoomOut,
+                    "Zoom out the time (mouse wheel)",
+                    () => scopeCanvas.zoomTime(BUTTON_ZOOM)
                 ),
-                section(
-                    ghostButton(
-                        ICONS.zoomIn,
-                        "Zoom in the time (mouse wheel)",
-                        () => scopeCanvas.zoomTime(1 / BUTTON_ZOOM)
-                    ),
-                    ghostButton(
-                        ICONS.zoomOut,
-                        "Zoom out the time (mouse wheel)",
-                        () => scopeCanvas.zoomTime(BUTTON_ZOOM)
-                    ),
-                    this.resetZoomButton
-                ),
-                section(...saveButtons),
-                section(this.panelButton),
-                this.statusSection
-            )
+                this.resetZoomButton
+            ),
+            section(...saveButtons),
+            section(this.panelButton),
+            this.statusSection
         );
     }
 

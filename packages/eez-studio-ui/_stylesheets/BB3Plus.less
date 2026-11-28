@@ -18,195 +18,13 @@
     --bb3plus-changed: rgba(242, 191, 51, 0.6);
 }
 
-.EezStudio_BB3Plus_Toolbar {
-    flex-shrink: 0;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 8px;
-    padding: 6px 10px;
-    border-bottom: 1px solid @borderColor;
-
-    & > label {
-        margin: 0;
-        white-space: nowrap;
-    }
-
-    & > select,
-    & > input {
-        flex-shrink: 0;
-    }
-}
-
 .EezStudio_BB3Plus_Status {
     color: var(--bs-secondary-color);
 }
 
-.EezStudio_BB3Plus_Chips {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 3px;
+// the views: cards on a tinted page
 
-    & > .btn {
-        padding: 0 6px;
-        font-size: 12px;
-    }
-
-    // unselected chip: on hover only tint it, Bootstrap's default fills it
-    // exactly like a selected (btn-secondary) chip
-    & > .btn-outline-secondary {
-        --bs-btn-hover-bg: var(--bs-secondary-bg-subtle);
-        --bs-btn-hover-color: var(--bs-secondary-text-emphasis);
-        --bs-btn-hover-border-color: var(--bs-btn-border-color);
-    }
-}
-
-.EezStudio_BB3Plus_Body {
-    flex-grow: 1;
-    overflow: auto;
-    padding: 6px 10px;
-}
-
-// module fields
-
-.EezStudio_BB3Plus_SlotTitle {
-    font-weight: 600;
-    padding: 6px 0;
-    cursor: pointer;
-}
-
-.EezStudio_BB3Plus_FieldsTable {
-    width: auto;
-    margin-bottom: 10px;
-    font-size: 13px;
-
-    th,
-    td {
-        padding: 2px 14px 2px 4px;
-        white-space: nowrap;
-        background-color: transparent;
-    }
-
-    td.EezStudio_BB3Plus_FieldValue {
-        min-width: 150px;
-        font-family: "Roboto Mono", monospace;
-
-        &.settable {
-            cursor: pointer;
-        }
-
-        input {
-            display: inline-block;
-            width: 120px;
-            padding: 0 4px;
-            margin-right: 4px;
-        }
-    }
-}
-
-// debug log
-
-.EezStudio_BB3Plus_LogList {
-    flex-grow: 1;
-    min-height: 100px;
-    overflow-x: hidden;
-    overflow-y: auto;
-    font-family: "Roboto Mono", monospace;
-    font-size: 12px;
-    // the changes of the rows don't lay out the rest of the page
-    contain: strict;
-}
-
-// as high as all the rows, only the visible rows are in it
-.EezStudio_BB3Plus_LogSpacer {
-    position: relative;
-    width: 100%;
-    contain: strict;
-}
-
-// placed with a transform (translateY), set by the view; a block, not flex:
-// flex measures the long summary once more
-.EezStudio_BB3Plus_LogRow {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    contain: strict;
-    padding: 0 10px;
-    line-height: 22px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    cursor: default;
-
-    & > span {
-        display: inline-block;
-        vertical-align: top;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-
-    .time {
-        width: 100px;
-    }
-
-    .level {
-        width: 20px;
-        color: var(--bs-secondary-color);
-    }
-
-    .cat {
-        width: 140px;
-        color: var(--bs-secondary-color);
-    }
-
-    .slot {
-        width: 20px;
-    }
-
-    // the rest of the row, cut with the ellipsis of the row
-    & > span.summary {
-        display: inline;
-    }
-
-    &.warning {
-        color: var(--bs-warning-text-emphasis);
-    }
-
-    &.error {
-        color: var(--bs-danger-text-emphasis);
-    }
-
-    &:hover {
-        background-color: var(--bs-tertiary-bg);
-    }
-
-    &.selected {
-        background-color: @selectionBackgroundColor;
-        color: @selectionColor;
-
-        .level,
-        .cat {
-            color: inherit;
-        }
-    }
-}
-
-.EezStudio_BB3Plus_LogDetails {
-    flex-shrink: 0;
-    max-height: 35%;
-    margin: 0;
-    padding: 6px 10px;
-    overflow: auto;
-    border-top: 1px solid @borderColor;
-    font-size: 12px;
-    white-space: pre-wrap;
-    word-break: break-all;
-}
-
-// scope: cards on a tinted page
-
-.EezStudio_BB3Plus_Scope {
+.EezStudio_BB3Plus_Page {
     --bb3plus-page: var(--bs-tertiary-bg);
     --bb3plus-card: var(--bs-body-bg);
     --bb3plus-border: @borderColor;
@@ -214,22 +32,28 @@
     --bb3plus-muted: var(--bs-secondary-color);
     --bb3plus-hover: rgba(128, 128, 128, 0.14);
     --bb3plus-grid: rgba(128, 128, 128, 0.22);
+    --bb3plus-selected: rgba(var(--bs-primary-rgb), 0.12);
+    --bb3plus-warning: #b54708;
+    --bb3plus-error: #b42318;
 
     gap: 10px;
     padding: 10px;
     background-color: var(--bb3plus-page);
     font-size: 13px;
-
-    // focused by a click in the plot (for Ctrl+C), no outline
-    &:focus {
-        outline: none;
-    }
 }
 
-[data-bs-theme="dark"] .EezStudio_BB3Plus_Scope {
+[data-bs-theme="dark"] .EezStudio_BB3Plus_Page {
     --bb3plus-page: #16191c;
     --bb3plus-hover: rgba(255, 255, 255, 0.08);
     --bb3plus-grid: rgba(160, 160, 160, 0.2);
+    --bb3plus-selected: rgba(var(--bs-primary-rgb), 0.25);
+    --bb3plus-warning: #fec84b;
+    --bb3plus-error: #f97066;
+}
+
+// focused by a click in the plot (for Ctrl+C), no outline
+.EezStudio_BB3Plus_Scope:focus {
+    outline: none;
 }
 
 .EezStudio_BB3Plus_Card {
@@ -252,9 +76,16 @@
     white-space: nowrap;
 }
 
+// a text instead of a list: waiting, nothing found
+.EezStudio_BB3Plus_Empty {
+    padding: 18px;
+    text-align: center;
+    color: var(--bb3plus-muted);
+}
+
 // toolbar
 
-.EezStudio_BB3Plus_ScopeToolbar {
+.EezStudio_BB3Plus_ToolbarCard {
     padding: 8px 10px;
 }
 
@@ -1072,4 +903,480 @@
     justify-content: space-between;
     gap: 12px;
     padding-top: 4px;
+}
+
+// a text filter in a chip: search icon, input, clear button
+.EezStudio_BB3Plus_SearchChip {
+    gap: 6px;
+    padding-right: 6px;
+    cursor: text;
+
+    .icon {
+        color: var(--bb3plus-muted);
+    }
+
+    input {
+        width: 170px;
+        padding: 0;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+
+        &::placeholder {
+            color: var(--bb3plus-muted);
+        }
+    }
+
+    .clear {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--bb3plus-muted);
+
+        &:hover {
+            background-color: var(--bb3plus-hover);
+            color: var(--bs-body-color);
+        }
+    }
+}
+
+// chips that show (normal) or hide ("off": crossed out) a kind of records
+.EezStudio_BB3Plus_FilterChips {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.EezStudio_BB3Plus_FilterChip {
+    .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        background-color: var(--bb3plus-muted);
+
+        &.info {
+            background-color: var(--bs-info);
+        }
+
+        &.warning {
+            background-color: var(--bs-warning);
+        }
+
+        &.error {
+            background-color: var(--bs-danger);
+        }
+    }
+
+    &.off {
+        border-style: dashed;
+        background-color: transparent;
+        color: var(--bb3plus-muted);
+
+        .label {
+            text-decoration: line-through;
+        }
+
+        .dot {
+            opacity: 0.35;
+        }
+    }
+}
+
+// a chip button that is on (Follow)
+.EezStudio_BB3Plus_Chip.active {
+    border-color: var(--bs-primary-border-subtle);
+    background-color: var(--bs-primary-bg-subtle);
+    color: var(--bs-primary-text-emphasis);
+    font-weight: 600;
+}
+
+// module fields: a card per slot
+
+.EezStudio_BB3Plus_FieldsBody {
+    flex-grow: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    // the container of a slot card, empty for a slot without a catalog
+    & > .slot:empty {
+        display: none;
+    }
+}
+
+.EezStudio_BB3Plus_SlotCard {
+    .header {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 54px;
+        padding: 6px 12px 6px 8px;
+        cursor: pointer;
+        user-select: none;
+
+        &:hover {
+            background-color: var(--bb3plus-hover);
+        }
+    }
+
+    &.open .header {
+        border-bottom: 1px solid var(--bb3plus-border);
+    }
+
+    .chevron {
+        display: inline-flex;
+        width: 16px;
+        flex-shrink: 0;
+        color: var(--bb3plus-muted);
+        transition: transform 0.15s;
+    }
+
+    &.open .chevron {
+        transform: rotate(90deg);
+    }
+
+    .bar {
+        align-self: stretch;
+        flex-shrink: 0;
+        width: 4px;
+        margin: 3px 0;
+        border-radius: 2px;
+        background-color: var(--bb3plus-strong-border);
+    }
+
+    .title {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+    }
+
+    .name {
+        font-size: 14px;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .sub {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 11.5px;
+        color: var(--bb3plus-muted);
+        white-space: nowrap;
+    }
+
+    .count {
+        margin-left: auto;
+        font-size: 12px;
+        color: var(--bb3plus-muted);
+        white-space: nowrap;
+    }
+
+    // a header only: an empty slot, no catalog
+    &.no-fields .header {
+        min-height: 44px;
+        cursor: default;
+
+        &:hover {
+            background-color: transparent;
+        }
+
+        .name {
+            font-weight: 600;
+            color: var(--bb3plus-muted);
+        }
+    }
+
+    &:not(.open) > .EezStudio_BB3Plus_FieldsTable {
+        display: none;
+    }
+}
+
+.EezStudio_BB3Plus_FieldsTable {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+
+    th {
+        padding: 8px 12px 6px;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        text-align: left;
+        color: var(--bb3plus-muted);
+        white-space: nowrap;
+    }
+
+    td {
+        padding: 4px 12px;
+        border-top: 1px solid var(--bb3plus-border);
+        white-space: nowrap;
+    }
+
+    // the first column under the chevron of the header
+    th:first-child,
+    td:first-child {
+        padding-left: 36px;
+    }
+
+    // the columns as wide as their content, the last one takes the rest
+    th:last-child,
+    td:last-child {
+        width: 100%;
+    }
+
+    tbody tr:hover td {
+        background-color: var(--bb3plus-hover);
+    }
+
+    td.name {
+        font-weight: 500;
+    }
+
+    td.value {
+        min-width: 160px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+
+        &.settable {
+            cursor: pointer;
+
+            &:hover {
+                color: var(--bs-primary-text-emphasis);
+                text-decoration: underline dotted;
+                text-underline-offset: 3px;
+            }
+        }
+
+        &.editing {
+            padding-top: 2px;
+            padding-bottom: 2px;
+        }
+
+        .unit {
+            margin-left: 4px;
+            font-weight: 400;
+            color: var(--bb3plus-muted);
+        }
+    }
+
+    td.muted {
+        color: var(--bb3plus-muted);
+    }
+
+    td.flags .EezStudio_BB3Plus_Flag + .EezStudio_BB3Plus_Flag {
+        margin-left: 3px;
+    }
+}
+
+.EezStudio_BB3Plus_Flag {
+    display: inline-block;
+    min-width: 17px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 14px;
+    text-align: center;
+    color: var(--bb3plus-muted);
+    background-color: var(--bs-secondary-bg);
+    cursor: default;
+
+    &.sampled {
+        color: var(--bs-primary-text-emphasis);
+        background-color: var(--bs-primary-bg-subtle);
+    }
+}
+
+.EezStudio_BB3Plus_FieldInput {
+    width: 130px;
+    height: 24px;
+    padding: 0 6px;
+    border: 1px solid var(--bs-primary-border-subtle);
+    border-radius: 5px;
+    outline: 2px solid rgba(var(--bs-primary-rgb), 0.25);
+    background-color: var(--bb3plus-card);
+    color: var(--bs-body-color);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+}
+
+// debug log: the list in a card, the selected record in another one
+
+.EezStudio_BB3Plus_LogCard {
+    position: relative;
+    flex-grow: 1;
+    flex-shrink: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 120px;
+    overflow: hidden;
+}
+
+// the columns of the header and of the rows
+.EezStudio_BB3Plus_LogHeader,
+.EezStudio_BB3Plus_LogRow {
+    & > span {
+        display: inline-block;
+        vertical-align: top;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .time {
+        width: 104px;
+    }
+
+    .level {
+        width: 34px;
+    }
+
+    .cat {
+        width: 150px;
+    }
+
+    .slot {
+        width: 40px;
+    }
+}
+
+.EezStudio_BB3Plus_LogHeader {
+    flex-shrink: 0;
+    padding: 8px 12px 6px;
+    border-bottom: 1px solid var(--bb3plus-border);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--bb3plus-muted);
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.EezStudio_BB3Plus_LogList {
+    flex-grow: 1;
+    min-height: 60px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    font-family: "Roboto Mono", monospace;
+    font-size: 12px;
+    // the changes of the rows don't lay out the rest of the page
+    contain: strict;
+}
+
+.EezStudio_BB3Plus_LogEmpty {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    text-align: center;
+    color: var(--bb3plus-muted);
+    pointer-events: none;
+}
+
+// as high as all the rows, only the visible rows are in it
+.EezStudio_BB3Plus_LogSpacer {
+    position: relative;
+    width: 100%;
+    contain: strict;
+}
+
+// placed with a transform (translateY), set by the view; a block, not flex:
+// flex measures the long summary once more
+.EezStudio_BB3Plus_LogRow {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    contain: strict;
+    padding: 0 12px;
+    line-height: 22px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: default;
+
+    .time,
+    .level,
+    .cat {
+        color: var(--bb3plus-muted);
+    }
+
+    // the rest of the row, cut with the ellipsis of the row
+    & > span.summary {
+        display: inline;
+    }
+
+    &.warning {
+        color: var(--bb3plus-warning);
+        background-color: rgba(var(--bs-warning-rgb), 0.08);
+    }
+
+    &.error {
+        color: var(--bb3plus-error);
+        background-color: rgba(var(--bs-danger-rgb), 0.08);
+    }
+
+    &:hover {
+        background-color: var(--bb3plus-hover);
+    }
+
+    &.selected {
+        background-color: var(--bb3plus-selected);
+        box-shadow: inset 3px 0 0 var(--bs-primary);
+    }
+}
+
+.EezStudio_BB3Plus_LogDetailsCard {
+    display: flex;
+    flex-direction: column;
+    max-height: 35%;
+    min-height: 0;
+
+    .header {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 4px 6px 4px 12px;
+        border-bottom: 1px solid var(--bb3plus-border);
+
+        .EezStudio_BB3Plus_GhostButton {
+            margin-left: auto;
+        }
+    }
+}
+
+.EezStudio_BB3Plus_LogDetails {
+    margin: 0;
+    padding: 8px 12px;
+    overflow: auto;
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+// a slot state: a status pill without the minimum width
+.EezStudio_BB3Plus_StatusPill.compact {
+    min-width: 0;
+    height: 22px;
+    font-size: 10px;
+}
+
+.EezStudio_BB3Plus_StatusPill.red {
+    color: var(--bs-danger-text-emphasis);
+    background-color: var(--bs-danger-bg-subtle);
 }

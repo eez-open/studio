@@ -104,6 +104,11 @@ export const ICONS = {
     chevronDown: "M6 9l6 6l6-6",
     markersX: "M9 4.5v15M15 4.5v15",
     markersY: "M4.5 9h15M4.5 15h15",
+    search: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M15.5 15.5L20 20",
+    follow: "M12 4v11M7 10.5l5 5l5-5M5 20h14",
+    expandAll: "M7 5.5l5 5l5-5M7 13.5l5 5l5-5",
+    collapseAll: "M7 10.5l5-5l5 5M7 18.5l5-5l5 5",
+    edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
     // the navigation items
     scope: "M3 5h18v14H3zM5.5 13l2.5-4 3 7 3-9 2.5 6 2-2.5",
     fields: "M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10",

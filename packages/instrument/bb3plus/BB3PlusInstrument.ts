@@ -420,6 +420,8 @@ export class BB3PlusInstrument {
                     this.darkTheme = darkTheme;
                     this.updateTraceLooks();
                     this.emit("scope");
+                    // the slot colors
+                    this.emit("fields");
                 }
             })
         );
