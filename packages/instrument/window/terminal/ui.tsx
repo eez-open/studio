@@ -49,7 +49,10 @@ export const ICONS = {
         "M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9",
     check: "M5 12.5l4.5 4.5L19 7.5",
     restore: "M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4",
-    abort: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M9 9l6 6M15 9l-6 6"
+    abort: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M9 9l6 6M15 9l-6 6",
+    terminal: "M4 5h16v14H4zM8 10l3 2.5L8 15M13 15h3",
+    keyboard:
+        "M3 7h18v10H3zM7 10.5h.01M10.5 10.5h.01M14 10.5h.01M17.5 10.5h.01M7.5 14h9"
 };
 
 export type IconName = keyof typeof ICONS;

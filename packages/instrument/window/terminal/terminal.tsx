@@ -293,6 +293,8 @@ export class TerminalComponent extends React.Component<{
     showShortcuts: boolean;
     showHelp: boolean;
     showSideBar: boolean;
+    // false: without the side panel (next to the scripts)
+    sidePanel?: boolean;
 }> {
     inFocus: boolean = false;
 
@@ -418,6 +420,7 @@ export class TerminalComponent extends React.Component<{
                         appStore={this.props.appStore}
                         persistId={"instrument/window/history"}
                         showSideBar={this.props.showSideBar}
+                        sidePanel={this.props.sidePanel}
                         design="terminal"
                         footer={input}
                     />

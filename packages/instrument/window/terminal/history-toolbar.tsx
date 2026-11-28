@@ -79,7 +79,9 @@ export const HistoryToolbar = observer(
         {
             appStore: IAppStore;
             viewState: TerminalViewState;
-            showSidePanelToggle: boolean;
+            // false: no session button, search and side panel toggle (they
+            // open the side panel)
+            withSidePanel: boolean;
         },
         { filtersOpen: boolean }
     > {
@@ -95,9 +97,12 @@ export const HistoryToolbar = observer(
             const preset = filters.getMatchingPreset(visibleKeys);
             const hiddenCount = filters.getHiddenCount(visibleKeys);
 
-            const session = appStore.history.isSessionsSupported
-                ? historySessions.activeSession
-                : undefined;
+            const withSidePanel = this.props.withSidePanel;
+
+            const session =
+                withSidePanel && appStore.history.isSessionsSupported
+                    ? historySessions.activeSession
+                    : undefined;
 
             return (
                 <div
@@ -131,10 +136,12 @@ export const HistoryToolbar = observer(
                         </button>
                     )}
 
-                    <HistorySearchField
-                        history={appStore.history}
-                        viewState={viewState}
-                    />
+                    {withSidePanel && (
+                        <HistorySearchField
+                            history={appStore.history}
+                            viewState={viewState}
+                        />
+                    )}
 
                     <SegmentedControl
                         items={FILTER_PRESETS.map(preset => ({
@@ -184,7 +191,7 @@ export const HistoryToolbar = observer(
                             </Popover>
                         )}
 
-                    {this.props.showSidePanelToggle && (
+                    {withSidePanel && (
                         <IconButton
                             className="EezStudio_Term_SidePanelToggle"
                             icon="sidePanel"

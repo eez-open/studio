@@ -546,6 +546,9 @@ export class HistoryViewComponent extends React.Component<{
     // the side panel next to it
     design?: "terminal";
     footer?: React.ReactNode;
+    // the Terminal without the side panel (calendar, sessions, scrapbook,
+    // search results): false next to the scripts
+    sidePanel?: boolean;
 }> {
     history: HistoryListComponentClass | null;
     sideDock: SideDockComponent2 | null;
@@ -789,8 +792,10 @@ export class HistoryViewComponent extends React.Component<{
     renderTerminalDesign(historyComponent: JSX.Element) {
         const appStore = this.props.appStore;
         const viewState = this.viewState;
+        const withSidePanel = this.props.sidePanel !== false;
         const showSidePanel =
             this.props.showSideBar &&
+            withSidePanel &&
             (viewState.sidePanelOpen || appStore.history.search.searchActive);
 
         const showPill =
@@ -808,7 +813,7 @@ export class HistoryViewComponent extends React.Component<{
                         <HistoryToolbar
                             appStore={appStore}
                             viewState={viewState}
-                            showSidePanelToggle={true}
+                            withSidePanel={withSidePanel}
                         />
                     )}
                     {this.renderSelectHistoryItemsHeader()}

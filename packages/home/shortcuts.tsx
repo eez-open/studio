@@ -3,8 +3,8 @@ import { observable, computed, values, makeObservable } from "mobx";
 import { observer } from "mobx-react";
 
 import { IShortcut, IGroup } from "shortcuts/interfaces";
-import { Shortcuts, ShortcutsToolbarButtons } from "shortcuts/shortcuts";
-import { Groups, GroupsToolbarButtons } from "shortcuts/groups";
+import { ShortcutsPanel } from "shortcuts/shortcuts-panel";
+import { Page } from "instrument/window/terminal/panels";
 import {
     shortcuts,
     addShortcut,
@@ -22,11 +22,6 @@ import {
 } from "shortcuts/groups-store";
 
 import { beginTransaction, commitTransaction } from "eez-studio-shared/store";
-import {
-    VerticalHeaderWithBody,
-    ToolbarHeader,
-    Body
-} from "eez-studio-ui/header-with-body";
 
 import type * as InstrumentObjectModule from "instrument/instrument-object";
 
@@ -144,35 +139,13 @@ export const ShortcutsAndGroups = observer(
     class ShortcutsAndGroups extends React.Component<{}, {}> {
         render() {
             return (
-                <VerticalHeaderWithBody>
-                    <ToolbarHeader>
-                        {shortcutsOrGroups.get() ? (
-                            <ShortcutsToolbarButtons
-                                shortcutsOrGroups={shortcutsOrGroups}
-                                shortcutsStore={shortcutsStore}
-                                groupsStore={groupsStore}
-                            />
-                        ) : (
-                            <GroupsToolbarButtons
-                                shortcutsOrGroups={shortcutsOrGroups}
-                                groupsStore={groupsStore}
-                            />
-                        )}
-                    </ToolbarHeader>
-                    <Body tabIndex={0}>
-                        {shortcutsOrGroups.get() ? (
-                            <Shortcuts
-                                shortcutsStore={shortcutsStore}
-                                groupsStore={groupsStore}
-                            />
-                        ) : (
-                            <Groups
-                                shortcutsStore={shortcutsStore}
-                                groupsStore={groupsStore}
-                            />
-                        )}
-                    </Body>
-                </VerticalHeaderWithBody>
+                <Page>
+                    <ShortcutsPanel
+                        shortcutsStore={shortcutsStore}
+                        groupsStore={groupsStore}
+                        shortcutsOrGroups={shortcutsOrGroups}
+                    />
+                </Page>
             );
         }
     }

@@ -12,8 +12,8 @@ import {
 import { beginTransaction, commitTransaction } from "eez-studio-shared/store";
 
 import { IShortcut, IGroup } from "shortcuts/interfaces";
-import { Shortcuts, ShortcutsToolbarButtons } from "shortcuts/shortcuts";
-import { Groups, GroupsToolbarButtons } from "shortcuts/groups";
+import { ShortcutsPanel } from "shortcuts/shortcuts-panel";
+import { Page } from "instrument/window/terminal/panels";
 import {
     shortcuts,
     addShortcut,
@@ -399,30 +399,18 @@ export class GroupsStore {
 }
 
 export function render(appStore: InstrumentAppStore) {
-    return shortcutsOrGroups.get() ? (
-        <Shortcuts
-            shortcutsStore={appStore.shortcutsStore}
-            groupsStore={appStore.groupsStore}
-        />
-    ) : (
-        <Groups
-            shortcutsStore={appStore.shortcutsStore}
-            groupsStore={appStore.groupsStore}
-        />
+    return (
+        <Page>
+            <ShortcutsPanel
+                shortcutsStore={appStore.shortcutsStore}
+                groupsStore={appStore.groupsStore}
+                shortcutsOrGroups={shortcutsOrGroups}
+            />
+        </Page>
     );
 }
 
+// the actions are in the toolbar of the panel
 export function toolbarButtonsRender(appStore: InstrumentAppStore) {
-    return shortcutsOrGroups.get() ? (
-        <ShortcutsToolbarButtons
-            shortcutsOrGroups={shortcutsOrGroups}
-            shortcutsStore={appStore.shortcutsStore}
-            groupsStore={appStore.groupsStore}
-        />
-    ) : (
-        <GroupsToolbarButtons
-            shortcutsOrGroups={shortcutsOrGroups}
-            groupsStore={appStore.groupsStore}
-        />
-    );
+    return <div />;
 }

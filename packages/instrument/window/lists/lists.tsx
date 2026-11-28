@@ -13,21 +13,20 @@ import { beginTransaction, commitTransaction } from "eez-studio-shared/store";
 import { formatDateTimeLong } from "eez-studio-shared/util";
 import { validators } from "eez-studio-shared/validation";
 
-import { Icon } from "eez-studio-ui/icon";
-import { Splitter } from "eez-studio-ui/splitter";
-import {
-    VerticalHeaderWithBody,
-    ToolbarHeader,
-    Body
-} from "eez-studio-ui/header-with-body";
-import { IconAction, ButtonAction } from "eez-studio-ui/action";
-import { List as ListComponent } from "eez-studio-ui/list";
 import { Dialog, showDialog } from "eez-studio-ui/dialog";
 import { error, confirm } from "eez-studio-ui/dialog-electron";
 import { showGenericDialog } from "eez-studio-ui/generic-dialog";
 import * as notification from "eez-studio-ui/notification";
 import { PropertyList, NumberInputProperty } from "eez-studio-ui/properties";
-import { Header } from "eez-studio-ui/header-with-body";
+import classNames from "classnames";
+
+import { Button, IconButton } from "instrument/window/terminal/ui";
+import {
+    EmptyState,
+    ListSearch,
+    Page,
+    TypeTag
+} from "instrument/window/terminal/panels";
 
 import { logGet, logUpdate } from "instrument/window/history/activity-log";
 
@@ -40,10 +39,7 @@ import {
 
 import type { InstrumentAppStore } from "instrument/window/app-store";
 
-import type {
-    IAppStore,
-    IInstrumentObject
-} from "instrument/window/history/history";
+import type { IInstrumentObject } from "instrument/window/history/history";
 
 import type {
     BaseList,
@@ -61,23 +57,110 @@ const CONF_DEFAULT_ENVELOPE_LIST_DURATION = 1; // 1 second
 
 ////////////////////////////////////////////////////////////////////////////////
 
-const MasterView = observer(
-    class MasterView extends React.Component<
-        {
-            appStore: InstrumentAppStore;
-            selectedList: BaseList | undefined;
-            selectList: (list: BaseList) => void;
+export function addList(appStore: InstrumentAppStore) {
+    showGenericDialog({
+        dialogDefinition: {
+            fields: [
+                {
+                    name: "type",
+                    type: "enum",
+                    enumItems: ["table", "envelope"]
+                },
+                {
+                    name: "name",
+                    type: "string",
+                    validators: [
+                        validators.required,
+                        validators.unique({}, appStore.instrumentLists)
+                    ]
+                },
+                {
+                    name: "description",
+                    type: "string"
+                },
+                {
+                    name: "duration",
+                    unit: "time",
+                    validators: [validators.rangeExclusive(0)],
+                    visible: (values: any) => values.type === "envelope"
+                },
+                {
+                    name: "numSamples",
+                    displayName: "No. of samples",
+                    type: "integer",
+                    validators: [
+                        validators.rangeInclusive(
+                            1,
+                            appStore.instrument.listsMaxPointsProperty
+                        )
+                    ],
+                    visible: (values: any) => values.type === "envelope"
+                }
+            ]
         },
-        {}
-    > {
-        constructor(props: {
-            appStore: InstrumentAppStore;
-            selectedList: BaseList | undefined;
-            selectList: (list: BaseList) => void;
-        }) {
+
+        values: {
+            type: "table",
+            name: "",
+            description: "",
+            duration: CONF_DEFAULT_ENVELOPE_LIST_DURATION,
+            numSamples: appStore.instrument.listsMaxPointsProperty
+        }
+    })
+        .then(async result => {
+            beginTransaction("Add instrument list");
+            let listId = appStore.instrumentListStore.createObject({
+                type: result.values.type,
+                name: result.values.name,
+                description: result.values.description,
+                data: createEmptyListData(
+                    result.values.type,
+                    {
+                        duration: result.values.duration,
+                        numSamples: result.values.numSamples
+                    },
+                    appStore.instrument
+                )
+            });
+            commitTransaction();
+
+            await appStore.navigationStore.changeSelectedListId(listId);
+
+            setTimeout(() => {
+                let element = document.querySelector(
+                    `.EezStudio_InstrumentList_${listId}`
+                );
+                if (element) {
+                    element.scrollIntoView();
+                }
+            }, 10);
+        })
+        .catch(() => {});
+}
+
+function formatListModified(list: BaseList) {
+    return list.modifiedAt ? formatDateTimeLong(list.modifiedAt) : undefined;
+}
+
+function getListTypeTag(list: BaseList) {
+    return list.type == "envelope"
+        ? { label: "ENV", tint: "amber" as const, title: "Envelope list" }
+        : { label: "TABLE", tint: "accent" as const, title: "Table list" };
+}
+
+// the lists of the instrument, sorted by name, with a search field
+const ListsList = observer(
+    class ListsList extends React.Component<{
+        appStore: InstrumentAppStore;
+        selectedList: BaseList | undefined;
+    }> {
+        filter = "";
+
+        constructor(props: any) {
             super(props);
 
             makeObservable(this, {
+                filter: observable,
                 sortedLists: computed
             });
         }
@@ -85,188 +168,172 @@ const MasterView = observer(
         get sortedLists() {
             return this.props.appStore.instrumentLists
                 .slice()
-                .sort((a, b) => stringCompare(a.name, b.name))
-                .map(list => ({
-                    id: list.id,
-                    data: list,
-                    selected:
-                        this.props.selectedList !== undefined &&
-                        list.id === this.props.selectedList.id
-                }));
+                .sort((a, b) => stringCompare(a.name, b.name));
         }
 
-        addList = () => {
-            showGenericDialog({
-                dialogDefinition: {
-                    fields: [
-                        {
-                            name: "type",
-                            type: "enum",
-                            enumItems: ["table", "envelope"]
-                        },
-                        {
-                            name: "name",
-                            type: "string",
-                            validators: [
-                                validators.required,
-                                validators.unique(
-                                    {},
-                                    this.props.appStore.instrumentLists
-                                )
-                            ]
-                        },
-                        {
-                            name: "description",
-                            type: "string"
-                        },
-                        {
-                            name: "duration",
-                            unit: "time",
-                            validators: [validators.rangeExclusive(0)],
-                            visible: (values: any) => values.type === "envelope"
-                        },
-                        {
-                            name: "numSamples",
-                            displayName: "No. of samples",
-                            type: "integer",
-                            validators: [
-                                validators.rangeInclusive(
-                                    1,
-                                    this.props.appStore.instrument
-                                        .listsMaxPointsProperty
-                                )
-                            ],
-                            visible: (values: any) => values.type === "envelope"
-                        }
-                    ]
-                },
-
-                values: {
-                    type: "table",
-                    name: "",
-                    description: "",
-                    duration: CONF_DEFAULT_ENVELOPE_LIST_DURATION,
-                    numSamples:
-                        this.props.appStore.instrument.listsMaxPointsProperty
-                }
-            })
-                .then(async result => {
-                    beginTransaction("Add instrument list");
-                    let listId =
-                        this.props.appStore.instrumentListStore.createObject({
-                            type: result.values.type,
-                            name: result.values.name,
-                            description: result.values.description,
-                            data: createEmptyListData(
-                                result.values.type,
-                                {
-                                    duration: result.values.duration,
-                                    numSamples: result.values.numSamples
-                                },
-                                this.props.appStore.instrument
-                            )
-                        });
-                    commitTransaction();
-
-                    await this.props.appStore.navigationStore.changeSelectedListId(
-                        listId
-                    );
-
-                    setTimeout(() => {
-                        let element = document.querySelector(
-                            `.EezStudio_InstrumentList_${listId}`
-                        );
-                        if (element) {
-                            element.scrollIntoView();
-                        }
-                    }, 10);
-                })
-                .catch(() => {});
-        };
-
-        removeList = () => {
-            confirm("Are you sure?", undefined, () => {
-                beginTransaction("Remove instrument list");
-                this.props.appStore.instrumentListStore.deleteObject(
-                    this.props.selectedList!.toJS()
-                );
-                commitTransaction();
-            });
-        };
-
         render() {
+            const appStore = this.props.appStore;
+            const filter = this.filter.trim().toLowerCase();
+            const lists = this.sortedLists.filter(
+                list => !filter || list.name.toLowerCase().indexOf(filter) != -1
+            );
+
             return (
-                <VerticalHeaderWithBody>
-                    <ToolbarHeader>
-                        <IconAction
-                            icon="material:add"
-                            iconSize={16}
-                            title="Add list"
-                            onClick={this.addList}
+                <section
+                    className="EezStudio_Term_Panel EezStudio_Term_ListPanel"
+                    aria-label="Lists"
+                >
+                    <div className="EezStudio_Term_PanelHeader">
+                        <span className="EezStudio_Term_ToolbarTitle">
+                            Lists
+                            <span className="EezStudio_Term_Badge">
+                                {this.sortedLists.length}
+                            </span>
+                        </span>
+                        <Button
+                            primary
+                            compact
+                            icon="plus"
+                            className="EezStudio_Term_PushRight"
+                            title="Add a list"
+                            onClick={() => addList(appStore)}
+                        >
+                            New
+                        </Button>
+                    </div>
+                    <div className="EezStudio_Term_PanelSearch">
+                        <ListSearch
+                            value={this.filter}
+                            onChange={action(value => (this.filter = value))}
+                            placeholder="Find list"
                         />
-                        <IconAction
-                            icon="material:delete"
-                            iconSize={16}
-                            title="Remove list"
-                            enabled={!!this.props.selectedList}
-                            onClick={this.removeList}
-                        />
-                    </ToolbarHeader>
-                    <Body tabIndex={0}>
-                        <ListComponent
-                            nodes={this.sortedLists}
-                            renderNode={node => (
-                                <div
-                                    className={
-                                        "EezStudio_InstrumentList_" + node.id
+                    </div>
+                    <div
+                        className="EezStudio_Term_ItemList"
+                        role="listbox"
+                        aria-label="Lists"
+                    >
+                        {lists.map(list => {
+                            const selected =
+                                this.props.selectedList !== undefined &&
+                                list.id === this.props.selectedList.id;
+                            return (
+                                <button
+                                    key={list.id}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={selected}
+                                    className={classNames(
+                                        "EezStudio_Term_ItemRow",
+                                        "EezStudio_InstrumentList_" + list.id,
+                                        { selected }
+                                    )}
+                                    title={
+                                        list.description
+                                            ? list.name +
+                                              "\n" +
+                                              list.description
+                                            : list.name
+                                    }
+                                    onClick={() =>
+                                        appStore.navigationStore.changeSelectedListId(
+                                            list.id
+                                        )
                                     }
                                 >
-                                    {node.data.name}
-                                </div>
-                            )}
-                            selectNode={node =>
-                                this.props.selectList(node.data)
-                            }
-                        />
-                    </Body>
-                </VerticalHeaderWithBody>
+                                    <TypeTag {...getListTypeTag(list)} />
+                                    <span className="EezStudio_Term_ItemName">
+                                        {list.name}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                        {lists.length == 0 && (
+                            <div className="EezStudio_Term_Empty">
+                                {this.sortedLists.length == 0
+                                    ? "No lists yet"
+                                    : "No list found"}
+                            </div>
+                        )}
+                    </div>
+                </section>
             );
         }
     }
 );
 
+// the selected list: its toolbar and the editor of the list
 export const DetailsView = observer(
     class DetailsView extends React.Component<{
-        appStore: IAppStore;
+        appStore: InstrumentAppStore;
         list: BaseList | undefined;
     }> {
         render() {
-            const { list } = this.props;
+            const { appStore, list } = this.props;
 
-            const description = list && list.description;
-            const modifiedAtStr =
-                list && list.modifiedAt
-                    ? formatDateTimeLong(list.modifiedAt)
-                    : undefined;
+            if (!list) {
+                return (
+                    <section
+                        className="EezStudio_Term_Panel EezStudio_Term_DetailPanel"
+                        aria-label="List"
+                    >
+                        <div className="EezStudio_Term_PanelHeader">
+                            <span className="EezStudio_Term_ToolbarTitle">
+                                List
+                            </span>
+                            <span className="EezStudio_Term_PushRight" />
+                            <ListsButtons appStore={appStore} />
+                        </div>
+                        <EmptyState title="Select a list or add a new one">
+                            <Button
+                                primary
+                                icon="plus"
+                                onClick={() => addList(appStore)}
+                            >
+                                New list
+                            </Button>
+                        </EmptyState>
+                    </section>
+                );
+            }
+
+            const modified = formatListModified(list);
+            const subtitle = [
+                list.description,
+                modified ? "Modified " + modified : undefined
+            ]
+                .filter(part => !!part)
+                .join(" · ");
 
             return (
-                <VerticalHeaderWithBody>
-                    {(description || modifiedAtStr) && (
-                        <Header className="EezStudio_PanelHeader EezStudio_ListHeader">
-                            <Icon icon="material:comment" />{" "}
-                            <span className="">{description}</span>{" "}
-                            {modifiedAtStr && (
-                                <span className="font-weight-light">
-                                    {description ? " - " : ""}Modified at{" "}
-                                    {modifiedAtStr}
+                <section
+                    className="EezStudio_Term_Panel EezStudio_Term_DetailPanel"
+                    aria-label={"List " + list.name}
+                >
+                    <div className="EezStudio_Term_PanelHeader">
+                        <div className="EezStudio_Term_PanelTitles">
+                            <span
+                                className="EezStudio_Term_ToolbarTitle EezStudio_Term_Ellipsis"
+                                title={list.name}
+                            >
+                                {list.name}
+                            </span>
+                            <TypeTag {...getListTypeTag(list)} />
+                            {subtitle && (
+                                <span
+                                    className="EezStudio_Term_PanelSubtitle"
+                                    title={subtitle}
+                                >
+                                    {subtitle}
                                 </span>
                             )}
-                        </Header>
-                    )}
-                    <Body>
-                        {list && list.renderDetailsView(this.props.appStore)}
-                    </Body>
-                </VerticalHeaderWithBody>
+                        </div>
+                        <ListsButtons appStore={appStore} />
+                    </div>
+                    <div className="EezStudio_Term_PanelBody EezStudio_Term_ListEditor">
+                        {list.renderDetailsView(appStore)}
+                    </div>
+                </section>
             );
         }
     }
@@ -295,25 +362,18 @@ export const ListsEditor = observer(
 
         render() {
             return (
-                <Splitter
-                    type="horizontal"
-                    sizes="240px|100%"
-                    persistId="instrument/lists/splitter"
-                >
-                    <MasterView
-                        appStore={this.props.appStore}
-                        selectedList={this.selectedList}
-                        selectList={action((list: BaseList) =>
-                            this.props.appStore.navigationStore.changeSelectedListId(
-                                list.id
-                            )
-                        )}
-                    />
-                    <DetailsView
-                        appStore={this.props.appStore}
-                        list={this.selectedList}
-                    />
-                </Splitter>
+                <Page>
+                    <div className="EezStudio_Term_MasterDetail">
+                        <ListsList
+                            appStore={this.props.appStore}
+                            selectedList={this.selectedList}
+                        />
+                        <DetailsView
+                            appStore={this.props.appStore}
+                            list={this.selectedList}
+                        />
+                    </div>
+                </Page>
             );
         }
     }
@@ -716,6 +776,20 @@ export const ListsButtons = observer(
             }
         };
 
+        removeList = () => {
+            const list = this.selectedList;
+            if (!list) {
+                return;
+            }
+            confirm(`Delete the list "${list.name}"?`, undefined, () => {
+                beginTransaction("Remove instrument list");
+                this.props.appStore.instrumentListStore.deleteObject(
+                    list.toJS()
+                );
+                commitTransaction();
+            });
+        };
+
         updateModifedAt() {
             const list = this.selectedList;
             if (list) {
@@ -738,58 +812,70 @@ export const ListsButtons = observer(
         }
 
         render() {
+            const connected =
+                this.props.appStore.instrument.connection.isConnected;
+            const selected = this.selectedList !== undefined;
+
             return (
-                <React.Fragment>
+                <>
                     {this.props.appStore.undoManager.modified && (
-                        <ButtonAction
-                            text="Save"
-                            icon="material:save"
-                            className="btn-secondary"
-                            title="Save changes"
+                        <Button
+                            icon="save"
+                            title="Save the changes"
                             onClick={() => {
                                 this.updateModifedAt();
                                 this.props.appStore.undoManager.commit();
                             }}
+                        >
+                            Save
+                        </Button>
+                    )}
+                    <Button
+                        title="Import a list from a CSV file"
+                        onClick={this.import}
+                    >
+                        Import
+                    </Button>
+                    <Button
+                        title="Export the list to a CSV file"
+                        disabled={!selected}
+                        onClick={this.export}
+                    >
+                        Export
+                    </Button>
+                    <Button
+                        icon="download"
+                        title={
+                            connected
+                                ? "Get the list from an instrument channel"
+                                : "Connect to get a list from the instrument"
+                        }
+                        disabled={!connected}
+                        onClick={this.getList}
+                    >
+                        Get
+                    </Button>
+                    <Button
+                        icon="upload"
+                        title={
+                            connected
+                                ? "Send the list to an instrument channel"
+                                : "Connect to send the list to the instrument"
+                        }
+                        disabled={!connected || !selected}
+                        onClick={this.sendList}
+                    >
+                        Send
+                    </Button>
+                    {selected && (
+                        <IconButton
+                            icon="trash"
+                            tone="danger"
+                            label="Delete list"
+                            onClick={this.removeList}
                         />
                     )}
-                    <ButtonAction
-                        key="import"
-                        text="Import"
-                        title="Import list from file"
-                        className="btn-secondary"
-                        onClick={this.import}
-                    />
-                    <ButtonAction
-                        key="export"
-                        text="Export"
-                        title="Export list to file"
-                        className="btn-secondary"
-                        enabled={this.selectedList !== undefined}
-                        onClick={this.export}
-                    />
-                    <ButtonAction
-                        key="get"
-                        text="Get"
-                        title="Get list from instrument channel"
-                        className="btn-secondary"
-                        enabled={
-                            this.props.appStore.instrument.connection
-                                .isConnected
-                        }
-                        onClick={this.getList}
-                    />
-                    <ButtonAction
-                        key="send"
-                        text="Send"
-                        title="Send list to instrument channel"
-                        className="btn-secondary"
-                        enabled={
-                            this.props.appStore.instrument.connection
-                                .isConnected && this.selectedList !== undefined
-                        }
-                        onClick={this.sendList}
-                    />
-                </React.Fragment>
+                </>
             );
         }
     }
@@ -801,6 +887,7 @@ export function render(appStore: InstrumentAppStore) {
     return <ListsEditor appStore={appStore} />;
 }
 
+// the actions are in the toolbar of the list
 export function toolbarButtonsRender(appStore: InstrumentAppStore) {
-    return appStore.instrument ? <ListsButtons appStore={appStore} /> : <div />;
+    return <div />;
 }

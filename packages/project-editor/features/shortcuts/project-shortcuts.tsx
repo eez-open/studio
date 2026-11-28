@@ -18,8 +18,9 @@ import type {
 } from "shortcuts/interfaces";
 import {
     Shortcuts as ShortcutsComponent,
-    ShortcutsToolbarButtons
+    addShortcut
 } from "shortcuts/shortcuts";
+import { ButtonAction } from "eez-studio-ui/action";
 import { ShortcutDialog } from "shortcuts/shortcut-dialog";
 
 import type { Project } from "project-editor/project/project";
@@ -151,14 +152,21 @@ export const ShortcutsEditor = observer(
             return (
                 <VerticalHeaderWithBody className="EezStudio_ProjectEditor_Shortcuts">
                     <ToolbarHeader>
-                        <ShortcutsToolbarButtons
-                            shortcutsStore={this.shortcutsStore}
+                        <ButtonAction
+                            text="Add Shortcut"
+                            title="Add shortcut"
+                            onClick={() =>
+                                addShortcut(this.shortcutsStore, undefined)
+                            }
+                            className="btn-primary"
                         />
                     </ToolbarHeader>
                     <Body tabIndex={0}>
-                        <ShortcutsComponent
-                            shortcutsStore={this.shortcutsStore}
-                        />
+                        <div className="EezStudio_TermTokens EezStudio_Term_TableWrap">
+                            <ShortcutsComponent
+                                shortcutsStore={this.shortcutsStore}
+                            />
+                        </div>
                     </Body>
                 </VerticalHeaderWithBody>
             );

@@ -1,20 +1,15 @@
 import React from "react";
-import {
-    observable,
-    computed,
-    action,
-    IObservableValue,
-    makeObservable,
-    runInAction
-} from "mobx";
+import { observable, computed, action, makeObservable } from "mobx";
 import { observer } from "mobx-react";
 import classNames from "classnames";
 
-import { Toolbar } from "eez-studio-ui/toolbar";
-import { IconAction, ButtonAction } from "eez-studio-ui/action";
 import { confirm } from "eez-studio-ui/dialog-electron";
-import { Icon } from "eez-studio-ui/icon";
 import { Table, IColumn, IRow } from "eez-studio-ui/table";
+
+import { capitalize } from "eez-studio-shared/string";
+
+import { IconButton, Kbd, SvgIcon } from "instrument/window/terminal/ui";
+import { getScriptTypeTag, TypeTag } from "instrument/window/terminal/panels";
 
 import { extensions } from "eez-studio-shared/extensions/extensions";
 
@@ -57,137 +52,59 @@ export function selectShortcutById(
 
 ////////////////////////////////////////////////////////////////////////////////
 
-const showExtensionShortcuts = observable.box<boolean>();
+// the shortcuts of the instrument extensions are shown (kept)
+export const showExtensionShortcuts = observable.box<boolean>(
+    window.localStorage.getItem("Shortcuts_showExtensionShortcuts") != "false"
+);
+
+export const setShowExtensionShortcuts = action((show: boolean) => {
+    showExtensionShortcuts.set(show);
+    window.localStorage.setItem(
+        "Shortcuts_showExtensionShortcuts",
+        show ? "true" : "false"
+    );
+});
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export const ShortcutsToolbarButtons = observer(
-    class ShortcutsToolbarButtons extends React.Component<
+// a new shortcut through the shortcut dialog, then selected and in view
+export function addShortcut(
+    shortcutsStore: IShortcutsStore,
+    groupsStore: IGroupsStore | undefined
+) {
+    showShortcutDialog(
+        shortcutsStore,
+        groupsStore,
         {
-            shortcutsStore: IShortcutsStore;
-            groupsStore?: IGroupsStore;
-            shortcutsOrGroups?: IObservableValue<boolean>;
+            name: "",
+            action: {
+                type: shortcutsStore.isScpiInstrument
+                    ? "scpi-commands"
+                    : "commands",
+                data: ""
+            },
+            keybinding: "",
+            groupName: "",
+            showInToolbar: true,
+            toolbarButtonPosition: 1,
+            toolbarButtonColor: DEFAULT_TOOLBAR_BUTTON_COLOR,
+            requiresConfirmation: false,
+            selected: false
         },
-        {}
-    > {
-        constructor(props: any) {
-            super(props);
+        shortcut => {
+            let id = shortcutsStore.addShortcut!(shortcut);
 
-            makeObservable(this, {
-                showGroups: action
-            });
+            selectShortcutById(shortcutsStore, id);
 
-            showExtensionShortcuts.set(
-                window.localStorage.getItem(
-                    "Shortcuts_showExtensionShortcuts"
-                ) == "false"
-                    ? false
-                    : true
-            );
-        }
-
-        addShortcut = () => {
-            showShortcutDialog(
-                this.props.shortcutsStore,
-                this.props.groupsStore,
-                {
-                    name: "",
-                    action: {
-                        type: this.props.shortcutsStore.isScpiInstrument
-                            ? "scpi-commands"
-                            : "commands",
-                        data: ""
-                    },
-                    keybinding: "",
-                    groupName: "",
-                    showInToolbar: true,
-                    toolbarButtonPosition: 1,
-                    toolbarButtonColor: DEFAULT_TOOLBAR_BUTTON_COLOR,
-                    requiresConfirmation: false,
-                    selected: false
-                },
-                shortcut => {
-                    let id = this.props.shortcutsStore.addShortcut!(shortcut);
-
-                    selectShortcutById(this.props.shortcutsStore, id);
-
-                    setTimeout(() => {
-                        let element = document.querySelector(`.shortcut-${id}`);
-                        if (element) {
-                            element.scrollIntoView();
-                        }
-                    }, 10);
+            setTimeout(() => {
+                let element = document.querySelector(`.shortcut-${id}`);
+                if (element) {
+                    element.scrollIntoView({ block: "nearest" });
                 }
-            );
-        };
-
-        showGroups = () => {
-            this.props.shortcutsOrGroups!.set(false);
-        };
-
-        render() {
-            let buttons = [];
-
-            if (this.props.groupsStore) {
-                buttons.push(
-                    <div
-                        key="show-extension-shortcuts-checkbox"
-                        className="form-check"
-                        style={{ minHeight: 0, marginBottom: 0 }}
-                    >
-                        <label className="form-check-label">
-                            <input
-                                type="checkbox"
-                                className="form-check-input"
-                                checked={showExtensionShortcuts.get()}
-                                onChange={action(event => {
-                                    runInAction(() =>
-                                        showExtensionShortcuts.set(
-                                            event.target.checked
-                                        )
-                                    );
-                                    window.localStorage.setItem(
-                                        "Shortcuts_showExtensionShortcuts",
-                                        showExtensionShortcuts.get()
-                                            ? "true"
-                                            : "false"
-                                    );
-                                })}
-                            />
-                            Show IEXT shortcuts
-                        </label>
-                    </div>
-                );
-            }
-
-            if (this.props.shortcutsStore.addShortcut) {
-                buttons.push(
-                    <ButtonAction
-                        key="addShortcut"
-                        text="Add Shortcut"
-                        title="Add shortcut"
-                        onClick={this.addShortcut}
-                        className="btn-primary"
-                    />
-                );
-            }
-
-            if (this.props.shortcutsOrGroups) {
-                buttons.push(
-                    <ButtonAction
-                        key="groups"
-                        text="Show Groups"
-                        title="Show groups"
-                        onClick={this.showGroups}
-                        className="btn-secondary"
-                    />
-                );
-            }
-
-            return buttons;
+            }, 10);
         }
-    }
-);
+    );
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -199,11 +116,7 @@ const Keybinding = observer(
             }
             return this.props.keybinding
                 .split("+")
-                .map(part => (
-                    <div key={part} className="EezStudio_Keybinding_Part">
-                        {part}
-                    </div>
-                ))
+                .map(part => <Kbd key={part}>{capitalize(part)}</Kbd>)
                 .reduce(
                     (
                         result: JSX.Element[],
@@ -214,7 +127,14 @@ const Keybinding = observer(
                         result.push(element);
 
                         if (index < array.length - 1) {
-                            result.push(<span key={"plus" + index}> + </span>);
+                            result.push(
+                                <span
+                                    key={"plus" + index}
+                                    className="EezStudio_Term_KbdPlus"
+                                >
+                                    +
+                                </span>
+                            );
                         }
 
                         return result;
@@ -238,6 +158,7 @@ class ShortcutRow implements IRow {
         makeObservable(this, {
             shortcut: computed,
             colorComponent: computed,
+            actionComponent: computed,
             group: computed,
             groupComponent: computed,
             keybindingComponent: computed,
@@ -275,12 +196,24 @@ class ShortcutRow implements IRow {
 
     get colorComponent() {
         return (
-            <div
-                style={{
-                    backgroundColor: this.shortcut.showInToolbar
-                        ? this.shortcut.toolbarButtonColor
-                        : "transparent"
-                }}
+            <span
+                className={classNames("EezStudio_Term_ShortcutStripe", {
+                    off: !this.shortcut.showInToolbar
+                })}
+                style={
+                    this.shortcut.showInToolbar
+                        ? {
+                              backgroundColor:
+                                  this.shortcut.toolbarButtonColor ||
+                                  DEFAULT_TOOLBAR_BUTTON_COLOR
+                          }
+                        : undefined
+                }
+                title={
+                    this.shortcut.showInToolbar
+                        ? "In the shortcut bar"
+                        : "Not in the shortcut bar"
+                }
             />
         );
     }
@@ -374,9 +307,15 @@ class ShortcutRow implements IRow {
         return this.shortcut.requiresConfirmation ? 1 : 0;
     }
 
+    get actionComponent() {
+        return <TypeTag {...getScriptTypeTag(this.shortcut.action.type)} />;
+    }
+
     get confirmationComponent() {
         return (
-            this.shortcut.requiresConfirmation && <Icon icon="material:check" />
+            this.shortcut.requiresConfirmation && (
+                <SvgIcon icon="check" className="EezStudio_Term_CellCheck" />
+            )
         );
     }
 
@@ -385,7 +324,11 @@ class ShortcutRow implements IRow {
     }
 
     get toolbarComponent() {
-        return this.shortcut.showInToolbar && <Icon icon="material:check" />;
+        return (
+            this.shortcut.showInToolbar && (
+                <SvgIcon icon="check" className="EezStudio_Term_CellCheck" />
+            )
+        );
     }
 
     get toolbarPosition() {
@@ -408,11 +351,13 @@ class ShortcutRow implements IRow {
     get actions() {
         return (
             this.props.shortcutsStore.addShortcut && (
-                <Toolbar>
-                    <IconAction
-                        icon="material:edit"
-                        title="Edit shortcut"
-                        onClick={() => {
+                <div className="EezStudio_Term_RowActions">
+                    <IconButton
+                        icon="edit"
+                        compact
+                        label="Edit shortcut"
+                        onClick={event => {
+                            event.stopPropagation();
                             showShortcutDialog(
                                 this.props.shortcutsStore,
                                 this.props.groupsStore,
@@ -425,18 +370,25 @@ class ShortcutRow implements IRow {
                             );
                         }}
                     />
-                    <IconAction
-                        icon="material:delete"
-                        title="Delete shortcut"
-                        onClick={() => {
-                            confirm("Are you sure?", undefined, () => {
-                                this.props.shortcutsStore.deleteShortcut!(
-                                    this.shortcut
-                                );
-                            });
+                    <IconButton
+                        icon="trash"
+                        compact
+                        tone="danger"
+                        label="Delete shortcut"
+                        onClick={event => {
+                            event.stopPropagation();
+                            confirm(
+                                `Delete the shortcut "${this.shortcut.name}"?`,
+                                undefined,
+                                () => {
+                                    this.props.shortcutsStore.deleteShortcut!(
+                                        this.shortcut
+                                    );
+                                }
+                            );
                         }}
                     />
-                </Toolbar>
+                </div>
             )
         );
     }
@@ -472,6 +424,8 @@ export const Shortcuts = observer(
         {
             shortcutsStore: IShortcutsStore;
             groupsStore?: IGroupsStore;
+            // only the shortcuts with this in the name, group or action
+            filter?: string;
         },
         {}
     > {
@@ -528,12 +482,12 @@ export const Shortcuts = observer(
             });
             result.push({
                 name: "toolbar",
-                title: "Show in Shortcuts bar",
+                title: "In shortcut bar",
                 sortEnabled: true
             });
             result.push({
                 name: "toolbarPosition",
-                title: "Shortcuts bar position",
+                title: "Bar position",
                 sortEnabled: true
             });
 
@@ -551,9 +505,20 @@ export const Shortcuts = observer(
         get rows() {
             let result: (IShortcut | IShortcut[])[] = [];
 
+            const filter = (this.props.filter ?? "").trim().toLowerCase();
+
             const sorted = Array.from(
                 this.props.shortcutsStore.shortcuts.values()
             )
+                .filter(
+                    shortcut =>
+                        !filter ||
+                        shortcut.name.toLowerCase().indexOf(filter) != -1 ||
+                        String(shortcut.action.data ?? "")
+                            .toLowerCase()
+                            .indexOf(filter) != -1 ||
+                        shortcut.groupName.toLowerCase().indexOf(filter) != -1
+                )
                 .filter(
                     shortcut =>
                         !this.props.groupsStore ||

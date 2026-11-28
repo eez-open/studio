@@ -4,15 +4,12 @@ import {
     computed,
     action,
     runInAction,
-    IObservableValue,
     makeObservable
 } from "mobx";
 import { observer } from "mobx-react";
 import classNames from "classnames";
 import { countBy } from "lodash-es";
 
-import { Toolbar } from "eez-studio-ui/toolbar";
-import { IconAction, ButtonAction } from "eez-studio-ui/action";
 import { showDialog } from "eez-studio-ui/dialog";
 import { confirm } from "eez-studio-ui/dialog-electron";
 import { Table, IColumn, IRow } from "eez-studio-ui/table";
@@ -21,78 +18,38 @@ import { IGroup, IGroupsStore, IShortcutsStore } from "shortcuts/interfaces";
 import { GroupDialog } from "shortcuts/group-dialog";
 import { SHORTCUTS_GROUP_NAME_FOR_EXTENSION_PREFIX } from "shortcuts/shortcuts-store";
 
+import { IconButton } from "instrument/window/terminal/ui";
+
 ////////////////////////////////////////////////////////////////////////////////
 
 const selectedGroupId = observable.box<string>();
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export const GroupsToolbarButtons = observer(
-    class GroupsToolbarButtons extends React.Component<
-        {
-            shortcutsOrGroups: IObservableValue<boolean>;
-            groupsStore: IGroupsStore;
-        },
-        {}
-    > {
-        constructor(props: any) {
-            super(props);
+// a new group through the group dialog, then selected and in view
+export function addGroup(groupsStore: IGroupsStore) {
+    showDialog(
+        <GroupDialog
+            groupsStore={groupsStore}
+            group={{
+                id: "",
+                name: ""
+            }}
+            callback={(group: IGroup) => {
+                let groupId = groupsStore.addGroup(group);
 
-            makeObservable(this, {
-                showShortcuts: action
-            });
-        }
+                runInAction(() => selectedGroupId.set(groupId));
 
-        addGroup = () => {
-            showDialog(
-                <GroupDialog
-                    groupsStore={this.props.groupsStore}
-                    group={{
-                        id: "",
-                        name: ""
-                    }}
-                    callback={(group: IGroup) => {
-                        let groupId = this.props.groupsStore.addGroup(group);
-
-                        runInAction(() => selectedGroupId.set(groupId));
-
-                        setTimeout(() => {
-                            let element = document.querySelector(
-                                `.group-${groupId}`
-                            );
-                            if (element) {
-                                element.scrollIntoView();
-                            }
-                        }, 10);
-                    }}
-                />
-            );
-        };
-
-        showShortcuts = () => {
-            this.props.shortcutsOrGroups.set(true);
-        };
-
-        render() {
-            return [
-                <ButtonAction
-                    key="addGroup"
-                    text="Add Group"
-                    title="Add group"
-                    onClick={this.addGroup}
-                    className="btn-success"
-                />,
-                <ButtonAction
-                    key="shortcuts"
-                    text="Show Shortcuts"
-                    title="Show shortcuts"
-                    onClick={this.showShortcuts}
-                    className="btn-secondary"
-                />
-            ];
-        }
-    }
-);
+                setTimeout(() => {
+                    let element = document.querySelector(`.group-${groupId}`);
+                    if (element) {
+                        element.scrollIntoView({ block: "nearest" });
+                    }
+                }, 10);
+            }}
+        />
+    );
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -130,6 +87,8 @@ class GroupRow implements IRow {
             this.props.groupsStore.isGroupEnabled && (
                 <input
                     type="checkbox"
+                    className="form-check-input"
+                    aria-label="The shortcuts of the group in this instrument"
                     checked={
                         this.props.groupsStore.isGroupEnabled &&
                         this.props.groupsStore.isGroupEnabled(this.props.group)
@@ -155,18 +114,27 @@ class GroupRow implements IRow {
 
     get actions() {
         return (
-            <Toolbar>
-                <IconAction
-                    icon="material:edit"
-                    title="Edit group"
-                    onClick={this.editGroup}
+            <div className="EezStudio_Term_RowActions">
+                <IconButton
+                    icon="edit"
+                    compact
+                    label="Edit group"
+                    onClick={event => {
+                        event.stopPropagation();
+                        this.editGroup();
+                    }}
                 />
-                <IconAction
-                    icon="material:delete"
-                    title="Delete group"
-                    onClick={this.deleteGroup}
+                <IconButton
+                    icon="trash"
+                    compact
+                    tone="danger"
+                    label="Delete group"
+                    onClick={event => {
+                        event.stopPropagation();
+                        this.deleteGroup();
+                    }}
                 />
-            </Toolbar>
+            </div>
         );
     }
 
@@ -236,11 +204,18 @@ class ExtensionGroupRow implements IRow {
     }
 
     get isGroupEnabledComponent() {
-        return <input type="checkbox" checked={true} disabled={true} />;
+        return (
+            <input
+                type="checkbox"
+                className="form-check-input"
+                checked={true}
+                disabled={true}
+            />
+        );
     }
 
     get name() {
-        return "<IEXT shortcuts>";
+        return "Extension shortcuts";
     }
 
     get actions() {
@@ -268,6 +243,8 @@ export const Groups = observer(
     class Groups extends React.Component<{
         groupsStore: IGroupsStore;
         shortcutsStore: IShortcutsStore;
+        // only the groups with this in the name
+        filter?: string;
     }> {
         constructor(props: {
             groupsStore: IGroupsStore;
@@ -300,7 +277,7 @@ export const Groups = observer(
             });
             result.push({
                 name: "numShortcuts",
-                title: "# Shortcuts",
+                title: "Shortcuts",
                 sortEnabled: true
             });
             result.push({
@@ -329,16 +306,23 @@ export const Groups = observer(
         }
 
         get rows() {
+            const filter = (this.props.filter ?? "").trim().toLowerCase();
+            const matches = (name: string) =>
+                !filter || name.toLowerCase().indexOf(filter) != -1;
             return [
-                new ExtensionGroupRow(this.numExtensionShortcuts),
-                ...Array.from(this.props.groupsStore.groups.values()).map(
-                    group =>
-                        new GroupRow({
-                            groupsStore: this.props.groupsStore,
-                            group,
-                            numShortcuts: this.numShortcuts[group.name] || 0
-                        })
-                )
+                ...(matches("Extension shortcuts")
+                    ? [new ExtensionGroupRow(this.numExtensionShortcuts)]
+                    : []),
+                ...Array.from(this.props.groupsStore.groups.values())
+                    .filter(group => matches(group.name))
+                    .map(
+                        group =>
+                            new GroupRow({
+                                groupsStore: this.props.groupsStore,
+                                group,
+                                numShortcuts: this.numShortcuts[group.name] || 0
+                            })
+                    )
             ];
         }
 

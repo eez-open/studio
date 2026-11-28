@@ -464,6 +464,11 @@
     font-weight: 600;
 }
 
+.EezStudio_Term_Badge.warn {
+    background: var(--tint-list-bg);
+    color: var(--tint-list);
+}
+
 .EezStudio_Term_Check {
     margin: 0;
     display: inline-flex;
@@ -649,6 +654,8 @@
     padding: 10px;
 }
 
+// narrow (the side panel under the history) and low: scrolls instead of
+// running over the shortcut bar
 .EezStudio_Terminal_Main {
     flex: 1 1 0;
     min-height: 0;
@@ -656,6 +663,8 @@
     flex-wrap: wrap;
     align-items: stretch;
     gap: 10px;
+    overflow-x: hidden;
+    overflow-y: auto;
     container-type: inline-size;
 }
 
@@ -1560,6 +1569,10 @@
     .EezStudio_Terminal_FeedWrap {
         min-height: 260px;
     }
+
+    .EezStudio_Term_SidePanelContent {
+        min-height: 160px;
+    }
 }
 
 // the title of a side panel with one part only (the deleted items)
@@ -2225,4 +2238,467 @@
 
 .EezStudio_Term_Button.EezStudio_Term_AddShortcut {
     margin-left: auto;
+}
+
+// Pages in the design of the Terminal: Scripts, Shortcuts, Lists
+
+.EezStudio_Term_PushRight {
+    margin-left: auto;
+}
+
+.EezStudio_Term_Ellipsis {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+// a list of items on the left, the selected item on the right
+.EezStudio_Term_MasterDetail {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    gap: 10px;
+}
+
+.EezStudio_Term_Panel {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-panel);
+    color: var(--text);
+}
+
+.EezStudio_Term_ListPanel {
+    flex: 0 0 260px;
+}
+
+.EezStudio_Term_DetailPanel,
+.EezStudio_Term_TablePanel {
+    flex: 1 1 0;
+}
+
+.EezStudio_Term_PanelHeader {
+    flex-shrink: 0;
+    min-height: 53px;
+    padding: 10px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid var(--border);
+
+    > .EezStudio_Term_ToolbarTitle.EezStudio_Term_Ellipsis {
+        display: block;
+        flex: 0 1 auto;
+    }
+}
+
+.EezStudio_Term_PanelHeaderSearch {
+    flex: 1 1 200px;
+    min-width: 160px;
+    max-width: 360px;
+    display: flex;
+}
+
+// the name, the type and the description in one line
+.EezStudio_Term_PanelTitles {
+    flex: 1 1 200px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    .EezStudio_Term_ToolbarTitle {
+        display: block;
+        flex: 0 1 auto;
+    }
+}
+
+.EezStudio_Term_PanelSubtitle {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.EezStudio_Term_PanelSearch {
+    flex-shrink: 0;
+    padding: 10px 10px 4px;
+    display: flex;
+}
+
+.EezStudio_Term_ItemList {
+    flex: 1 1 0;
+    min-height: 0;
+    padding: 6px 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow: auto;
+}
+
+.EezStudio_Term_ItemRow {
+    flex-shrink: 0;
+    width: 100%;
+    min-height: 34px;
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover {
+        background: var(--bg-subtle);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+    }
+
+    &.selected {
+        border-color: var(--active-row-border);
+        background: var(--active-row-bg);
+    }
+
+    .EezStudio_Term_Kbd {
+        flex-shrink: 0;
+    }
+}
+
+.EezStudio_Term_ItemName {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.EezStudio_Term_ItemRow.selected .EezStudio_Term_ItemName {
+    font-weight: 600;
+}
+
+// the type of a script or a list
+.EezStudio_Term_TypeTag {
+    flex-shrink: 0;
+    min-width: 34px;
+    padding: 2px 5px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    line-height: 1.3;
+    text-align: center;
+    text-transform: uppercase;
+    white-space: nowrap;
+
+    &.tint-accent {
+        background: var(--tint-wave-bg);
+        color: var(--tint-wave);
+    }
+
+    &.tint-amber {
+        background: var(--tint-list-bg);
+        color: var(--tint-list);
+    }
+
+    &.tint-green {
+        background: var(--tint-chart-bg);
+        color: var(--tint-chart);
+    }
+
+    &.tint-gray {
+        background: var(--tint-file-bg);
+        color: var(--tint-file);
+    }
+}
+
+// the content of a panel fills the rest of it
+.EezStudio_Term_PanelBody {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+
+    > .EezStudio_BB3_ScriptsContainer {
+        position: absolute;
+        inset: 0;
+        width: auto;
+        height: auto;
+    }
+
+    > .EezStudio_Splitter,
+    > .EezStudio_VerticalHeaderWithBody {
+        flex: 1 1 0;
+        min-height: 0;
+    }
+}
+
+.EezStudio_Term_EmptyState {
+    flex: 1 1 0;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    color: var(--text-3);
+    font-size: 13px;
+    text-align: center;
+}
+
+.EezStudio_Term_ErrorStrip {
+    flex-shrink: 0;
+    padding: 6px 8px 6px 12px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    border-bottom: 1px solid var(--border);
+    background: var(--error-bg);
+    color: var(--error);
+
+    pre {
+        flex: 1 1 0;
+        min-width: 0;
+        margin: 0;
+        padding-top: 4px;
+        color: inherit;
+        font-family: var(--mono);
+        font-size: 12px;
+        white-space: pre-wrap;
+    }
+}
+
+.EezStudio_Term_KbdPlus {
+    margin: 0 3px;
+    color: var(--text-4);
+    font-size: 11px;
+}
+
+.EezStudio_Term_CellCheck {
+    color: var(--accent);
+}
+
+.EezStudio_Term_ShortcutStripe.off {
+    border: 1px dashed var(--border-strong);
+}
+
+// the actions of a row show on hover, when selected and with the focus
+.EezStudio_Term_RowActions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    opacity: 0;
+
+    &:focus-within {
+        opacity: 1;
+    }
+}
+
+// the tables (shortcuts, groups) in the design of the Terminal
+.EezStudio_Term_TableWrap {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: auto;
+    outline: 0;
+    background: var(--bg-panel);
+
+    > .EezStudio_Table.table {
+        --bs-table-bg: transparent;
+        --bs-table-color: var(--text);
+        width: 100%;
+        margin: 0;
+        border-collapse: separate;
+        border-spacing: 0;
+        background: transparent;
+        color: var(--text);
+        font-size: 13px;
+        outline: 0;
+
+        > thead > tr > th {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            padding: 9px 12px;
+            border-bottom: 1px solid var(--border) !important;
+            background-color: var(--bg-panel);
+            color: var(--text-3);
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+
+            &.sort-enabled {
+                padding-left: 28px;
+                background-position: 8px center;
+            }
+        }
+
+        > tbody > tr > td {
+            height: 41px;
+            padding: 6px 12px;
+            border-bottom: 1px solid var(--line-subtle);
+            color: var(--text);
+            vertical-align: middle;
+        }
+
+        > tbody > tr:hover,
+        &:focus > tbody > tr:hover {
+            background-color: var(--bg-subtle);
+            color: var(--text);
+        }
+
+        > tbody > tr.selected,
+        &:focus > tbody > tr.selected {
+            background-color: var(--active-row-bg);
+            color: var(--text);
+
+            > td {
+                color: var(--text);
+            }
+        }
+
+        > tbody > tr:hover .EezStudio_Term_RowActions,
+        > tbody > tr.selected .EezStudio_Term_RowActions {
+            opacity: 1;
+        }
+
+        .colColor {
+            width: 28px;
+            padding-right: 0;
+
+            .EezStudio_Term_ShortcutStripe {
+                display: inline-block;
+                height: 18px;
+                vertical-align: middle;
+            }
+        }
+
+        .colConfirmation,
+        .colToolbar,
+        .colToolbarPosition,
+        .colNumShortcuts,
+        .colIsGroupEnabled,
+        .colActions {
+            width: 1%;
+        }
+
+        .colActions {
+            text-align: right;
+        }
+
+        .form-check-input {
+            margin: 0;
+            vertical-align: middle;
+        }
+    }
+}
+
+// the editors of the lists (charts, table) in the panel of the list
+.EezStudio_Term_ListEditor {
+    .EezStudio_ListChartViewHeader,
+    .EezStudio_ToolbarHeader {
+        min-height: 48px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border);
+        background-color: var(--bg-panel);
+    }
+
+    .EezStudio_ToolbarHeader {
+        justify-content: flex-start;
+    }
+
+    .btn.btn-secondary,
+    .btn.btn-default {
+        --bs-btn-padding-y: 0;
+        height: 32px;
+        padding: 0 12px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        background: var(--bg-panel);
+        color: var(--text);
+        font-size: 13px;
+        box-shadow: none;
+
+        &:hover,
+        &:focus,
+        &.show {
+            border-color: var(--border-strong);
+            background: var(--bg-app);
+            color: var(--text);
+        }
+
+        &:disabled,
+        &.disabled {
+            background: var(--bg-subtle);
+            color: var(--text-3);
+        }
+    }
+
+    .form-select {
+        height: 32px;
+        border-color: var(--border-strong);
+        border-radius: var(--radius-sm);
+        background-color: var(--bg-panel);
+        color: var(--text);
+        font-size: 13px;
+    }
+
+    .EezStudio_TableListEditorTable {
+        border-bottom-color: var(--line);
+
+        th,
+        td:first-child {
+            background-color: var(--bg-subtle);
+            color: var(--text-3);
+        }
+
+        th {
+            padding: 7px 4px;
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+
+        td,
+        th {
+            border-color: var(--line);
+        }
+
+        td {
+            padding: 6px 4px;
+            color: var(--text);
+            font-variant-numeric: tabular-nums;
+        }
+
+        td.EezStudio_CellTd.selected {
+            background-color: var(--accent-bg);
+            color: var(--text);
+            box-shadow: inset 0 0 0 2px var(--accent);
+        }
+
+        td.EezStudio_CellTd:focus {
+            outline: 0;
+        }
+    }
 }

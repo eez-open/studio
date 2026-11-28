@@ -35,7 +35,11 @@ export const ExtensionShortcuts = observer(
         }
 
         render() {
-            return <Shortcuts shortcutsStore={this.shortcutsStore} />;
+            return (
+                <div className="EezStudio_TermTokens EezStudio_Term_TableWrap">
+                    <Shortcuts shortcutsStore={this.shortcutsStore} />
+                </div>
+            );
         }
     }
 );
