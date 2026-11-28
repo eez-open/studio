@@ -2,12 +2,15 @@ import React from "react";
 import { computed, makeObservable } from "mobx";
 import { observer } from "mobx-react";
 
-import { formatDuration, formatDateTimeLong } from "eez-studio-shared/util";
+import { formatDuration } from "eez-studio-shared/util";
 
 import type { IAppStore } from "instrument/window/history/history";
 import { HistoryItem } from "instrument/window/history/item";
-import { PreventDraggable } from "../helper";
 import { HistoryItemInstrumentInfo } from "../HistoryItemInstrumentInfo";
+import {
+    ConnectionDivider,
+    formatConnectionDuration
+} from "instrument/window/history/feed";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -46,34 +49,24 @@ export const DisconnectedHistoryItemComponent = observer(
 
         render() {
             return (
-                <div className="EezStudio_DisconnectedHistoryItem">
-                    <p>
-                        <HistoryItemInstrumentInfo
-                            appStore={this.props.appStore}
-                            historyItem={this.props.historyItem}
-                        />
-                        <small className="EezStudio_HistoryItemDate">
-                            {formatDateTimeLong(this.props.historyItem.date)}
-                        </small>
-                        <PreventDraggable tag="span">
-                            <span>
-                                DISCONNECTED
-                                {this.message.duration !== undefined
-                                    ? " after " +
-                                      formatDuration(this.message.duration)
-                                    : ""}
-                            </span>
-
-                            {this.message.error && (
-                                <span className="text-danger">
-                                    / {this.message.error}
-                                </span>
-                            )}
-                        </PreventDraggable>
-                    </p>
-                    {this.props.historyItem.getSourceDescriptionElement(
-                        this.props.appStore
-                    )}
+                <div className="EezStudio_Feed_DividerItem">
+                    <HistoryItemInstrumentInfo
+                        appStore={this.props.appStore}
+                        historyItem={this.props.historyItem}
+                    />
+                    <ConnectionDivider
+                        kind="disconnected"
+                        text={
+                            "Disconnected" +
+                            (this.message.duration !== undefined
+                                ? " · connection lasted " +
+                                  formatConnectionDuration(
+                                      this.message.duration
+                                  )
+                                : "")
+                        }
+                        error={this.message.error}
+                    />
                 </div>
             );
         }
@@ -91,7 +84,7 @@ export class DisconnectedHistoryItem extends HistoryItem {
             }
         }
 
-        let text = "DISCONNECTED";
+        let text = "Disconnected";
         if (message.duration !== undefined) {
             text += " after " + formatDuration(message.duration);
         }

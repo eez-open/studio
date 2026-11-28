@@ -2,16 +2,12 @@ import React from "react";
 import { computed, makeObservable } from "mobx";
 import { observer } from "mobx-react";
 
-import { formatDateTimeLong } from "eez-studio-shared/util";
 import { IStore } from "eez-studio-shared/store";
-
-import { Icon } from "eez-studio-ui/icon";
 
 import type { IAppStore } from "instrument/window/history/history";
 import { HistoryItem } from "instrument/window/history/item";
 import { IActivityLogEntry } from "instrument/window/history/activity-log";
-import { HistoryItemInstrumentInfo } from "../HistoryItemInstrumentInfo";
-import { PLOTTER_ICON } from "project-editor/ui-components/icons";
+import { AttachmentCard } from "instrument/window/history/feed";
 import { DlogWaveform } from "instrument/window/waveform/dlog";
 import {
     EMPTY_DLOG,
@@ -222,26 +218,15 @@ export const PlotterHistoryItemComponent = observer(
             }
 
             return (
-                <div className="EezStudio_PlotterHistoryItem">
-                    <Icon className="me-3" icon={PLOTTER_ICON} size={48} />
-                    <div>
-                        <p>
-                            <HistoryItemInstrumentInfo
-                                appStore={this.props.appStore}
-                                historyItem={this.props.historyItem}
-                            />
-                            <small className="EezStudio_HistoryItemDate">
-                                {formatDateTimeLong(
-                                    this.props.historyItem.date
-                                )}
-                            </small>
-                        </p>
-                        {this.props.historyItem.getSourceDescriptionElement(
-                            this.props.appStore
-                        )}
-                        {body}
-                    </div>
-                </div>
+                <AttachmentCard
+                    appStore={this.props.appStore}
+                    historyItem={this.props.historyItem}
+                    icon="chart"
+                    tint="chart"
+                    title="Plotter"
+                    body={body}
+                    noNote={true}
+                />
             );
         }
     }

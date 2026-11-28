@@ -1,87 +1,74 @@
 import React from "react";
 import { observer } from "mobx-react";
 
-import { formatDateTimeLong } from "eez-studio-shared/util";
 import { beginTransaction, commitTransaction } from "eez-studio-shared/store";
 
 import { Balloon } from "eez-studio-ui/balloon";
 import { PropertyList, StaticRichTextProperty } from "eez-studio-ui/properties";
-import { Toolbar } from "eez-studio-ui/toolbar";
-import { IconAction } from "eez-studio-ui/action";
 
 import { logUpdate } from "instrument/window/history/activity-log";
 
-import { showEditNoteDialog } from "instrument/window/note-dialog";
-
 import type { IAppStore } from "instrument/window/history/history";
 import { HistoryItem } from "instrument/window/history/item";
-import { PreventDraggable } from "instrument/window/history/helper";
 import { HistoryItemInstrumentInfo } from "../HistoryItemInstrumentInfo";
+import { deleteHistoryItem } from "instrument/window/history/feed";
+import { NoteStrip } from "instrument/window/terminal/ui";
 
 ////////////////////////////////////////////////////////////////////////////////
 
+// a note on its own: a note strip, edited in place
 export const NoteHistoryItemComponent = observer(
     class NoteHistoryItemComponent extends React.Component<
         {
             appStore: IAppStore;
             historyItem: NoteHistoryItem;
         },
-        {}
+        { editing: boolean }
     > {
-        handleEditNote = () => {
-            showEditNoteDialog(this.props.historyItem.message, note => {
-                beginTransaction("Edit note");
-                logUpdate(
-                    this.props.appStore.history.options.store,
-                    {
-                        id: this.props.historyItem.id,
-                        oid: this.props.appStore.history.oid,
-                        message: note
-                    },
-                    {
-                        undoable: true
-                    }
-                );
-                commitTransaction();
-            });
+        state = { editing: false };
+
+        onSave = (note: string | undefined) => {
+            this.setState({ editing: false });
+
+            if (note == undefined) {
+                // the text removed: the note is deleted
+                deleteHistoryItem(this.props.appStore, this.props.historyItem);
+                return;
+            }
+
+            if (note == this.props.historyItem.message) {
+                return;
+            }
+
+            beginTransaction("Edit note");
+            logUpdate(
+                this.props.appStore.history.options.store,
+                {
+                    id: this.props.historyItem.id,
+                    oid: this.props.appStore.history.oid,
+                    message: note
+                },
+                {
+                    undoable: true
+                }
+            );
+            commitTransaction();
         };
 
         render() {
             return (
-                <div
-                    className="EezStudio_NoteHistoryItem"
-                    onDoubleClick={this.handleEditNote}
-                >
-                    <Balloon>
-                        <p>
-                            <HistoryItemInstrumentInfo
-                                appStore={this.props.appStore}
-                                historyItem={this.props.historyItem}
-                            />
-                            <small className="EezStudio_HistoryItemDate">
-                                {formatDateTimeLong(
-                                    this.props.historyItem.date
-                                )}
-                            </small>
-                        </p>
-                        {this.props.historyItem.getSourceDescriptionElement(
-                            this.props.appStore
-                        )}
-                        <PreventDraggable tag="div">
-                            <PropertyList>
-                                <StaticRichTextProperty
-                                    value={this.props.historyItem.message}
-                                />
-                            </PropertyList>
-                        </PreventDraggable>
-                    </Balloon>
-                    <Toolbar>
-                        <IconAction
-                            icon="material:edit"
-                            title="Edit note"
-                            onClick={this.handleEditNote}
-                        />
-                    </Toolbar>
+                <div className="EezStudio_Feed_NoteItem">
+                    <HistoryItemInstrumentInfo
+                        appStore={this.props.appStore}
+                        historyItem={this.props.historyItem}
+                    />
+                    <NoteStrip
+                        note={this.props.historyItem.message}
+                        editing={this.state.editing}
+                        onEdit={() => this.setState({ editing: true })}
+                        onSave={this.onSave}
+                        onCancel={() => this.setState({ editing: false })}
+                    />
                 </div>
             );
         }

@@ -10,10 +10,7 @@ import {
 import { observer } from "mobx-react";
 import { clipboard, nativeImage, SaveDialogOptions } from "electron";
 
-import {
-    formatTransferSpeed,
-    formatDateTimeLong
-} from "eez-studio-shared/util";
+import { formatTransferSpeed } from "eez-studio-shared/util";
 import {
     writeBinaryData,
     getFileName,
@@ -26,11 +23,7 @@ import { formatBytes } from "eez-studio-shared/formatBytes";
 import * as notification from "eez-studio-ui/notification";
 
 import type { IStore } from "eez-studio-shared/store";
-import { SAMPLING_RATE_UNIT } from "eez-studio-shared/units";
-
-import { Toolbar } from "eez-studio-ui/toolbar";
-import { IconAction, TextAction } from "eez-studio-ui/action";
-import { Icon } from "eez-studio-ui/icon";
+import { SAMPLING_RATE_UNIT, TIME_UNIT } from "eez-studio-shared/units";
 
 import pdfToPng from "pdf-services/pdf-to-png";
 
@@ -42,8 +35,15 @@ import type { IAppStore } from "instrument/window/history/history";
 import { HistoryItem } from "instrument/window/history/item";
 import { HistoryItemPreview } from "instrument/window/history/item-preview";
 
-import { HistoryItemInstrumentInfo } from "../HistoryItemInstrumentInfo";
-import { PLOTTER_ICON } from "project-editor/ui-components/icons";
+import {
+    AttachmentCard,
+    CardAction,
+    CardTag,
+    CardTint,
+    getThemeColor,
+    openFileExternally
+} from "instrument/window/history/feed";
+import { IconName, showToast } from "instrument/window/terminal/ui";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -314,10 +314,10 @@ export const FileHistoryItemComponent = observer(
             const image = this.props.historyItem.getClipboardImage();
             if (image) {
                 clipboard.writeImage(image);
-                notification.success("Image copied to the clipboard");
+                showToast("Image copied to the clipboard");
             } else if (this.props.historyItem.isText) {
                 clipboard.writeText(this.props.historyItem.data.toString());
-                notification.success("Text copied to the clipboard");
+                showToast("Text copied to the clipboard");
             }
         };
 
@@ -344,204 +344,406 @@ export const FileHistoryItemComponent = observer(
             }
         }
 
+        onOpenExternally = () => {
+            const historyItem = this.props.historyItem;
+            const fileName =
+                (historyItem.sourceFilePath &&
+                    getFileName(historyItem.sourceFilePath)) ||
+                historyItem.id +
+                    (historyItem.fileExtension
+                        ? "." + historyItem.fileExtension
+                        : "");
+            openFileExternally(fileName, historyItem.data);
+        };
+
         render() {
-            let body;
+            const historyItem = this.props.historyItem;
+            const appStore = this.props.appStore;
+
+            const info = getFileCardInfo(historyItem);
+
+            let body: React.ReactNode;
+            let preview: React.ReactNode;
+            let actions: CardAction[] = [];
+            let tint = info.tint;
+            let canOpen = false;
+            let onOpen: (() => void) | undefined;
+            let finished = false;
+
             if (
-                !this.props.historyItem.state ||
-                this.props.historyItem.state === "init" ||
-                this.props.historyItem.state === "upload-filesize" ||
-                this.props.historyItem.state === "upload-start"
+                !historyItem.state ||
+                historyItem.state === "init" ||
+                historyItem.state === "upload-filesize" ||
+                historyItem.state === "upload-start"
             ) {
-                body = <div>{this.getDirectionInfo()}</div>;
-            } else if (this.props.historyItem.state === "progress") {
-                let percent = this.props.historyItem.expectedDataLength
+                body = (
+                    <div className="EezStudio_Feed_CardStatus">
+                        {this.getDirectionInfo()}
+                    </div>
+                );
+            } else if (historyItem.state === "progress") {
+                let percent = historyItem.expectedDataLength
                     ? Math.floor(
-                          (100 * this.props.historyItem.dataLength) /
-                              this.props.historyItem.expectedDataLength
+                          (100 * historyItem.dataLength) /
+                              historyItem.expectedDataLength
                       )
                     : 0;
                 let progress;
-                if (this.props.historyItem.expectedDataLength) {
+                if (historyItem.expectedDataLength) {
                     let transferSpeed = formatTransferSpeed(
-                        this.props.historyItem.transferSpeed
+                        historyItem.transferSpeed
                     );
-                    progress = `${percent}% (${this.props.historyItem.dataLength} of ${this.props.historyItem.expectedDataLength}) ${transferSpeed}`;
+                    progress = `${percent}% (${historyItem.dataLength} of ${historyItem.expectedDataLength}) ${transferSpeed}`;
                 } else {
-                    progress = `${this.props.historyItem.dataLength} bytes`;
+                    progress = `${historyItem.dataLength} bytes`;
                 }
                 body = (
-                    <div>
+                    <div className="EezStudio_Feed_CardStatus">
                         <div>{this.getDirectionInfo()}</div>
                         <div>{progress}</div>
-                        {this.props.historyItem.direction === "upload" && (
-                            <Toolbar>
-                                <TextAction
-                                    text="Abort"
-                                    title="Abort file transfer"
-                                    onClick={this.onAbortFileTransfer}
-                                />
-                            </Toolbar>
-                        )}
+                        {historyItem.expectedDataLength ? (
+                            <div
+                                className="EezStudio_Feed_CardProgress"
+                                role="progressbar"
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-valuenow={percent}
+                            >
+                                <div style={{ width: percent + "%" }} />
+                            </div>
+                        ) : null}
                     </div>
                 );
+                if (historyItem.direction === "upload") {
+                    actions.push({
+                        label: "Abort",
+                        icon: "abort",
+                        title: "Abort file transfer",
+                        onClick: this.onAbortFileTransfer
+                    });
+                }
             } else if (
-                this.props.historyItem.state === "error" ||
-                this.props.historyItem.state === "upload-error"
+                historyItem.state === "error" ||
+                historyItem.state === "upload-error" ||
+                historyItem.state === "timeout" ||
+                historyItem.state === "abort"
             ) {
+                tint = "error";
                 body = (
-                    <div className="text-danger">
-                        <div>Failed!</div>
-                        <div>{this.props.historyItem.error}</div>
+                    <div className="EezStudio_Feed_CardStatus error">
+                        <div>
+                            {historyItem.state === "timeout"
+                                ? "Timeout!"
+                                : historyItem.state === "abort"
+                                  ? "Aborted!"
+                                  : "Failed!"}
+                        </div>
+                        {historyItem.error && <div>{historyItem.error}</div>}
                     </div>
                 );
-            } else if (this.props.historyItem.state === "timeout") {
-                body = (
-                    <div className="text-danger">
-                        <div>Timeout!</div>
-                    </div>
-                );
-            } else if (this.props.historyItem.state === "abort") {
-                body = (
-                    <div className="text-danger">
-                        <div>Aborted!</div>
-                    </div>
-                );
-            } else if (this.props.historyItem.transferSucceeded) {
-                let preview: JSX.Element | null = null;
-                let actions;
+            } else if (historyItem.transferSucceeded) {
+                finished = historyItem.state !== "live";
 
-                if (this.props.historyItem.fileType) {
-                    preview = this.props.historyItem.getPreviewElement(
-                        this.props.appStore
-                    );
-
-                    if (this.props.historyItem.state !== "live") {
-                        actions = (
-                            <Toolbar>
-                                {this.props.historyItem.direction !=
-                                    "plotter" && (
-                                    <IconAction
-                                        icon="material:save"
-                                        title="Save file"
-                                        onClick={this.onSave}
-                                    />
-                                )}
-                                {this.props.historyItem.convertToCsv && (
-                                    <IconAction
-                                        icon="material:save"
-                                        title="Save as CSV file"
-                                        onClick={this.onSaveAsCsv}
-                                        overlayText={"CSV"}
-                                        enabled={!this.onSaveAsCsvInProgress}
-                                    />
-                                )}
-                                {(this.props.historyItem.isImage ||
-                                    this.props.historyItem.isText) && (
-                                    <IconAction
-                                        icon="material:content_copy"
-                                        title="Copy to clipboard"
-                                        onClick={this.onCopy}
-                                    />
-                                )}
-                                {this.props.historyItem.renderAddNoteAction(
-                                    this.props.appStore
-                                )}
-                                {this.props.historyItem.renderAddMediaNoteAction(
-                                    this.props.appStore
-                                )}
-                            </Toolbar>
-                        );
-                    }
+                if (historyItem.fileType) {
+                    preview = historyItem.getPreviewElement(appStore);
                 }
 
-                body = (
-                    <div>
-                        <div className="EezStudio_HistoryItemText mb-1">
-                            {this.props.historyItem.sourceFilePath && (
-                                <div
-                                    style={{
-                                        display: "flex",
-                                        alignItems: "center"
-                                    }}
-                                >
-                                    <div>
-                                        {this.props.historyItem.sourceFilePath}
-                                    </div>
-                                    {this.props.historyItem
-                                        .destinationFilePath && (
-                                        <React.Fragment>
-                                            <Icon icon="material:arrow_forward" />
-                                            <div>
-                                                {
-                                                    this.props.historyItem
-                                                        .destinationFilePath
-                                                }
-                                            </div>
-                                        </React.Fragment>
-                                    )}
-                                </div>
-                            )}
-                            <div className="mb-1">
-                                {(this.props.historyItem.fileTypeAsDisplayString
-                                    ? this.props.historyItem
-                                          .fileTypeAsDisplayString + ", "
-                                    : "") +
-                                    formatBytes(
-                                        this.props.historyItem.fileLength
-                                    )}
-                            </div>
-                            {this.props.historyItem.description}
+                if (historyItem.description && !info.isDlog) {
+                    body = (
+                        <div className="EezStudio_Feed_CardDescription">
+                            {historyItem.description}
                         </div>
-                        {preview}
-                        {actions}
-                        {this.props.historyItem.renderNote(this.props.appStore)}
-                        {this.props.historyItem.renderMediaNote(
-                            this.props.appStore
-                        )}
+                    );
+                }
+
+                if (finished) {
+                    if (preview) {
+                        canOpen = true;
+                    } else if (historyItem.direction != "plotter") {
+                        canOpen = true;
+                        onOpen = this.onOpenExternally;
+                    }
+
+                    if (historyItem.direction != "plotter") {
+                        actions.push({
+                            label: "Save",
+                            icon: "save",
+                            title: "Save file",
+                            onClick: this.onSave
+                        });
+                    }
+                    if (historyItem.convertToCsv) {
+                        actions.push({
+                            label: "Export CSV",
+                            icon: "file",
+                            title: "Save as CSV file",
+                            onClick: this.onSaveAsCsv,
+                            disabled: this.onSaveAsCsvInProgress
+                        });
+                    }
+                    if (historyItem.isImage || historyItem.isText) {
+                        actions.push({
+                            label: "Copy",
+                            icon: "copy",
+                            title: "Copy to clipboard",
+                            onClick: this.onCopy
+                        });
+                    }
+                }
+            } else {
+                body = (
+                    <div className="EezStudio_Feed_CardStatus">
+                        {historyItem.state}
                     </div>
                 );
-            } else {
-                body = this.props.historyItem.state;
             }
 
             return (
-                <div className="EezStudio_FileHistoryItem">
-                    <Icon
-                        className="me-3"
-                        icon={
-                            this.props.historyItem.direction === "upload"
-                                ? "material:file_upload"
-                                : this.props.historyItem.direction ===
-                                  "download"
-                                ? "material:file_download"
-                                : this.props.historyItem.direction === "plotter"
-                                ? PLOTTER_ICON
-                                : "material:attach_file"
-                        }
-                        size={48}
-                    />
-                    <div>
-                        <p>
-                            <HistoryItemInstrumentInfo
-                                appStore={this.props.appStore}
-                                historyItem={this.props.historyItem}
-                            />
-                            <small className="EezStudio_HistoryItemDate">
-                                {formatDateTimeLong(
-                                    this.props.historyItem.date
-                                )}
-                            </small>
-                        </p>
-                        {this.props.historyItem.getSourceDescriptionElement(
-                            this.props.appStore
-                        )}
-                        {body}
-                    </div>
-                </div>
+                <AttachmentCard
+                    appStore={appStore}
+                    historyItem={historyItem}
+                    icon={info.icon}
+                    tint={tint}
+                    title={info.title}
+                    titleTooltip={info.titleTooltip}
+                    subtitle={info.subtitle}
+                    tags={finished ? info.tags : undefined}
+                    body={body}
+                    preview={preview}
+                    previewHeight={info.previewHeight}
+                    openWithPreview={canOpen && !onOpen}
+                    onOpen={canOpen ? onOpen : undefined}
+                    actions={actions}
+                    audioNote={finished}
+                    noNote={!finished && historyItem.note == undefined}
+                />
             );
         }
     }
 );
+
+////////////////////////////////////////////////////////////////////////////////
+
+const imageSizes = new Map<string, { width: number; height: number }>();
+
+function getImageSize(historyItem: FileHistoryItem) {
+    const key = historyItem.id + "/" + historyItem.fileLength;
+    let size = imageSizes.get(key);
+    if (!size) {
+        try {
+            const image = historyItem.getClipboardImage();
+            if (image) {
+                size = image.getSize();
+                imageSizes.set(key, size);
+            }
+        } catch (err) {}
+    }
+    return size;
+}
+
+function getNoteText(note: string | undefined) {
+    if (!note) {
+        return "";
+    }
+    try {
+        const ops = JSON.parse(note);
+        if (Array.isArray(ops)) {
+            return ops
+                .map(op => (typeof op.insert == "string" ? op.insert : ""))
+                .join("")
+                .trim();
+        }
+    } catch (err) {}
+    return note;
+}
+
+function getFormatName(historyItem: FileHistoryItem) {
+    const fileType = historyItem.fileType;
+    if (!fileType) {
+        return "unknown";
+    }
+    const mime = typeof fileType === "string" ? fileType : fileType.mime;
+    return mime.replace(/^(application|image|text|audio|video)\//, "");
+}
+
+// The title, subtitle and tags of the card: readable names from the type,
+// the file name for the generic files.
+function getFileCardInfo(historyItem: FileHistoryItem): {
+    icon: IconName;
+    tint: CardTint;
+    title: string;
+    titleTooltip?: string;
+    subtitle: string;
+    tags: CardTag[];
+    isDlog: boolean;
+    previewHeight?: number;
+} {
+    const fileName = historyItem.sourceFilePath
+        ? getFileName(historyItem.sourceFilePath)
+        : undefined;
+
+    const subtitleParts = [getFormatName(historyItem)];
+    if (historyItem.fileLength) {
+        subtitleParts.push(formatBytes(historyItem.fileLength));
+    }
+    if (historyItem.direction == "download") {
+        subtitleParts.push("Downloaded from instrument");
+    } else if (historyItem.direction == "upload") {
+        subtitleParts.push(
+            "Uploaded to instrument" +
+                (historyItem.destinationFilePath
+                    ? ": " + historyItem.destinationFilePath
+                    : "")
+        );
+    }
+    const subtitle = subtitleParts.join(" · ");
+
+    const titleTooltip =
+        historyItem.sourceFilePath +
+        (historyItem.destinationFilePath
+            ? " -> " + historyItem.destinationFilePath
+            : "");
+
+    const tags: CardTag[] = [];
+
+    if (historyItem.direction == "plotter") {
+        return {
+            icon: "chart",
+            tint: "chart",
+            title: "Plotter",
+            subtitle,
+            tags,
+            isDlog: false
+        };
+    }
+
+    // a DLOG recording (duck typed, see waveform/dlog.tsx)
+    const dlog = (historyItem as any).dlog as
+        | {
+              xAxis: { step: number; unit: any };
+              yAxes: {
+                  label?: string;
+                  unit: any;
+                  fieldColor?: string;
+                  channelColor?: string;
+              }[];
+              length: number;
+          }
+        | undefined;
+    if (
+        historyItem.fileType &&
+        typeof historyItem.fileType != "string" &&
+        historyItem.fileType.mime == "application/eez-dlog" &&
+        dlog
+    ) {
+        if (dlog.xAxis.step > 0 && dlog.length > 0) {
+            if (dlog.xAxis.unit?.name == TIME_UNIT.name) {
+                tags.push({
+                    label: SAMPLING_RATE_UNIT.formatValue(
+                        1 / dlog.xAxis.step,
+                        3
+                    ),
+                    title: "Sample rate"
+                });
+            }
+            tags.push({
+                label: dlog.xAxis.unit.formatValue(
+                    (dlog.length - 1) * dlog.xAxis.step,
+                    3
+                ),
+                title: "Duration"
+            });
+        }
+        dlog.yAxes.forEach(yAxis => {
+            tags.push({
+                label:
+                    yAxis.label ||
+                    yAxis.unit?.unitSymbol ||
+                    yAxis.unit?.name ||
+                    "?",
+                color: getThemeColor(yAxis.fieldColor ?? yAxis.channelColor),
+                title: "Channel"
+            });
+        });
+
+        return {
+            icon: "wave",
+            tint: "wave",
+            title: fileName
+                ? `${fileName} · waveform data`
+                : "Scope capture · waveform data",
+            titleTooltip: fileName ? titleTooltip : undefined,
+            subtitle,
+            tags,
+            isDlog: true,
+            // a chart per channel: 110 px each (and the time axis)
+            previewHeight: Math.max(
+                260,
+                Math.min(460, 110 * dlog.yAxes.length + 40)
+            )
+        };
+    }
+
+    if (historyItem.isImage) {
+        const size = getImageSize(historyItem);
+
+        // a screenshot of the BB3+ scope: "BB3+ scope screenshot, rate, span"
+        const scopeMatch = getNoteText(historyItem.note).match(
+            /^BB3\+ scope screenshot, ([^,]+), (.+)$/m
+        );
+        if (scopeMatch) {
+            tags.push({ label: scopeMatch[1], title: "Sample rate" });
+            tags.push({ label: scopeMatch[2], title: "Time shown" });
+        }
+        if (size) {
+            tags.push({
+                label: `${size.width} × ${size.height}`,
+                title: "Pixel size"
+            });
+        }
+
+        return {
+            icon: "image",
+            tint: "image",
+            title: scopeMatch
+                ? "Screenshot · Scope"
+                : (fileName ?? "Screenshot"),
+            titleTooltip: fileName ? titleTooltip : undefined,
+            subtitle,
+            tags,
+            isDlog: false
+        };
+    }
+
+    // a waveform (raw samples, CSV)
+    if ((historyItem as any).waveformDefinition) {
+        return {
+            icon: "wave",
+            tint: "wave",
+            title: fileName ? `${fileName} · waveform data` : "Waveform data",
+            titleTooltip: fileName ? titleTooltip : undefined,
+            subtitle,
+            tags,
+            isDlog: false
+        };
+    }
+
+    return {
+        icon: "file",
+        tint: "file",
+        title:
+            fileName ??
+            (historyItem.isPdf
+                ? "PDF document"
+                : historyItem.isText
+                  ? "Text file"
+                  : "File"),
+        titleTooltip: fileName ? titleTooltip : undefined,
+        subtitle,
+        tags,
+        isDlog: false
+    };
+}
 
 export class FileHistoryItem extends HistoryItem {
     constructor(store: IStore, activityLogEntry: IActivityLogEntry) {
@@ -621,6 +823,36 @@ export class FileHistoryItem extends HistoryItem {
         );
         // nativeImage supports only PNG and JPEG
         return image.isEmpty() ? undefined : image;
+    }
+
+    get cardTitle() {
+        return getFileCardInfo(this).title;
+    }
+
+    get cardIcon() {
+        return getFileCardInfo(this).icon;
+    }
+
+    getThumbnailElement(appStore: IAppStore): React.ReactNode {
+        if (!this.transferSucceeded || !this.data) {
+            return undefined;
+        }
+        if (this.isImage) {
+            return (
+                <img
+                    src={
+                        "data:image/" +
+                        this.fileExtension +
+                        ";base64," +
+                        Buffer.from(this.data, "binary").toString("base64")
+                    }
+                    draggable="false"
+                    alt=""
+                />
+            );
+        }
+        // the chart previews don't scale down to a thumbnail: the card icon
+        return undefined;
     }
 
     getPreviewElement(appStore: IAppStore): JSX.Element | null {

@@ -2,14 +2,12 @@ import React from "react";
 import { computed, makeObservable } from "mobx";
 import { observer } from "mobx-react";
 
-import { formatDateTimeLong } from "eez-studio-shared/util";
-
 import { getConnectionParametersInfo } from "instrument/connection/connection-renderer";
 
 import type { IAppStore } from "instrument/window/history/history";
 import { HistoryItem } from "instrument/window/history/item";
-import { PreventDraggable } from "../helper";
 import { HistoryItemInstrumentInfo } from "../HistoryItemInstrumentInfo";
+import { ConnectionDivider } from "instrument/window/history/feed";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -45,34 +43,24 @@ export const ConnectFailedHistoryItemComponent = observer(
         }
 
         render() {
+            const address = this.message.connectionParameters
+                ? getConnectionParametersInfo(this.message.connectionParameters)
+                : "";
             return (
-                <div className="EezStudio_ConnectFailedHistoryItem">
-                    <p>
-                        <HistoryItemInstrumentInfo
-                            appStore={this.props.appStore}
-                            historyItem={this.props.historyItem}
-                        />
-                        <small className="EezStudio_HistoryItemDate">
-                            {formatDateTimeLong(this.props.historyItem.date)}
-                        </small>
-                        <PreventDraggable tag="span">
-                            <span className="text-danger">
-                                CONNECT
-                                {this.message.connectionParameters
-                                    ? " to " +
-                                      getConnectionParametersInfo(
-                                          this.message.connectionParameters
-                                      )
-                                    : " "}{" "}
-                                failed
-                                {this.message.error &&
-                                    ": " + this.message.error}
-                            </span>
-                        </PreventDraggable>
-                    </p>
-                    {this.props.historyItem.getSourceDescriptionElement(
-                        this.props.appStore
-                    )}
+                <div className="EezStudio_Feed_DividerItem">
+                    <HistoryItemInstrumentInfo
+                        appStore={this.props.appStore}
+                        historyItem={this.props.historyItem}
+                    />
+                    <ConnectionDivider
+                        kind="failed"
+                        text={
+                            address
+                                ? `Could not connect to ${address}`
+                                : "Could not connect"
+                        }
+                        error={this.message.error}
+                    />
                 </div>
             );
         }

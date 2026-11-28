@@ -17,20 +17,14 @@ import {
     logUpdate
 } from "instrument/window/history/activity-log";
 import type { IAppStore } from "instrument/window/history/history";
-import {
-    showAddNoteDialog,
-    showEditNoteDialog
-} from "instrument/window/note-dialog";
 import { Balloon } from "eez-studio-ui/balloon";
 import {
     MediaPlayer,
     PreventDraggable
 } from "instrument/window/history/helper";
 import { PropertyList, StaticRichTextProperty } from "eez-studio-ui/properties";
-import { Toolbar } from "eez-studio-ui/toolbar";
 import { IconAction } from "eez-studio-ui/action";
 import { showAddAudioDialog } from "instrument/window/media-dialogs";
-import { RECORD_AUDIO_ICON } from "project-editor/ui-components/icons";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -199,6 +193,42 @@ export class HistoryItem implements IHistoryItem {
         return undefined;
     }
 
+    // the title of the item in a card (Scrapbook)
+    get cardTitle(): string {
+        const titles: { [type: string]: string } = {
+            "activity-log/note": "Note",
+            "activity-log/media": "Recording",
+            "instrument/chart": "Chart",
+            "instrument/plotly": "Chart",
+            "instrument/plotter": "Plotter",
+            "instrument/tabulator": "Table",
+            "instrument/list": "List",
+            "instrument/script": "Script",
+            "instrument/request": "Command",
+            "instrument/answer": "Response"
+        };
+        return titles[this.type] ?? this.type.replace(/^.*\//, "");
+    }
+
+    get cardIcon(): string {
+        const icons: { [type: string]: string } = {
+            "activity-log/note": "note",
+            "activity-log/media": "mic",
+            "instrument/chart": "chart",
+            "instrument/plotly": "chart",
+            "instrument/plotter": "chart",
+            "instrument/tabulator": "table",
+            "instrument/list": "list",
+            "instrument/script": "script"
+        };
+        return icons[this.type] ?? "file";
+    }
+
+    // a small picture of the item (Scrapbook), undefined: the card icon
+    getThumbnailElement(appStore: IAppStore): React.ReactNode {
+        return undefined;
+    }
+
     getSourceDescriptionElement(appStore: IAppStore) {
         if (this.sid && appStore.history.options.store.getSourceDescription) {
             const source = appStore.history.options.store.getSourceDescription(
@@ -230,76 +260,6 @@ export class HistoryItem implements IHistoryItem {
             {
                 undoable: true
             }
-        );
-    }
-
-    onAddNote(appStore: IAppStore) {
-        showAddNoteDialog(note => {
-            beginTransaction("Add note");
-            this.setNote(appStore, note);
-            commitTransaction();
-        });
-    }
-
-    onEditNote(appStore: IAppStore) {
-        showEditNoteDialog(this.note!, note => {
-            if (this.note !== note) {
-                beginTransaction("Edit note");
-                this.setNote(appStore, note);
-                commitTransaction();
-            }
-        });
-    }
-
-    onDeleteNote(appStore: IAppStore) {
-        beginTransaction("Delete note");
-        this.setNote(appStore, undefined);
-        commitTransaction();
-    }
-
-    renderAddNoteAction(appStore: IAppStore) {
-        if (this.note != undefined) {
-            return null;
-        }
-
-        return (
-            <IconAction
-                icon="material:comment"
-                title="Add note"
-                onClick={() => this.onAddNote(appStore)}
-            />
-        );
-    }
-
-    renderNote(appStore: IAppStore) {
-        if (this.note == undefined) {
-            return null;
-        }
-        return (
-            <div
-                className="EezStudio_HistoryItem_Note"
-                onDoubleClick={() => this.onEditNote(appStore)}
-            >
-                <Balloon>
-                    <PreventDraggable tag="div">
-                        <PropertyList>
-                            <StaticRichTextProperty value={this.note} />
-                        </PropertyList>
-                    </PreventDraggable>
-                </Balloon>
-                <Toolbar>
-                    <IconAction
-                        icon="material:edit"
-                        title="Edit note"
-                        onClick={() => this.onEditNote(appStore)}
-                    />
-                    <IconAction
-                        icon="material:delete"
-                        title="Delete note"
-                        onClick={() => this.onDeleteNote(appStore)}
-                    />
-                </Toolbar>
-            </div>
         );
     }
 
@@ -355,20 +315,6 @@ export class HistoryItem implements IHistoryItem {
         beginTransaction("Delete audio note");
         this.setMediaNote(appStore, undefined);
         commitTransaction();
-    }
-
-    renderAddMediaNoteAction(appStore: IAppStore) {
-        if (this.mediaNote != undefined) {
-            return null;
-        }
-
-        return (
-            <IconAction
-                icon={RECORD_AUDIO_ICON}
-                title="Add audio note"
-                onClick={() => this.onAddMediaNote(appStore)}
-            />
-        );
     }
 
     get mediaNoteData() {

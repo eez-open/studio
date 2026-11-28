@@ -1,11 +1,10 @@
 import { Menu, MenuItem } from "@electron/remote";
 import { clipboard } from "electron";
 import React from "react";
+import { flushSync } from "react-dom";
 import { IObservableValue, action, makeObservable, runInAction } from "mobx";
 import { observer } from "mobx-react";
 import classNames from "classnames";
-
-import { Icon } from "eez-studio-ui/icon";
 
 import type {
     History,
@@ -14,12 +13,20 @@ import type {
 } from "instrument/window/history/history";
 import type { IHistoryItem } from "instrument/window/history/item";
 import { historySessions, SESSION_FREE_ID } from "./session/store";
-import { VisibleAnimationFrameLoop } from "eez-studio-shared/dom";
+import {
+    buildFeed,
+    DayHeading,
+    FeedDay,
+    FeedRow,
+    formatDayHeading,
+    formatFeedTime,
+    getRowDate,
+    getRowItems,
+    isScrapbookItemType,
+    ScpiBlock
+} from "instrument/window/history/feed";
 
 ////////////////////////////////////////////////////////////////////////////////
-
-const CONF_AUTO_RELOAD_TIMEOUT = 1000 / 30;
-const CONF_AUTO_RELOAD_Y_THRESHOLD = 20;
 
 // mouse has to move this many pixels before rubber band selection starts,
 // so a simple click on the empty space still deselects all items
@@ -104,7 +111,7 @@ function formatClipboardText(historyItem: IHistoryItem, text: string) {
 // Single selected image is copied as image, otherwise the text of all
 // selected items (in chronological order) is copied, one item per line.
 // Single item is copied as is, without prompt or indentation.
-function copyHistoryItemsToClipboard(historyItems: IHistoryItem[]) {
+export function copyHistoryItemsToClipboard(historyItems: IHistoryItem[]) {
     if (historyItems.length == 1) {
         const image = historyItems[0].getClipboardImage();
         if (image) {
@@ -138,24 +145,281 @@ function copyHistoryItemsToClipboard(historyItems: IHistoryItem[]) {
     }
 }
 
+interface IItemsListProps {
+    appStore: IAppStore;
+    selection: ISelection;
+    selectHistoryItemsSpecification:
+        | SelectHistoryItemsSpecification
+        | undefined;
+    getAllItemsBetween: (
+        fromItem: IHistoryItem,
+        toItem: IHistoryItem
+    ) => IHistoryItem[];
+    isDeletedItemsHistory: boolean;
+    deleteSelectedHistoryItems: () => void;
+    showInHistory?: () => void;
+}
+
+// One row of the list: one history item, or more of them shown together
+// (a command and its response). Selection, context menu and drag work on all
+// the items of the row.
+export const ItemEnclosure = observer(
+    class ItemEnclosure extends React.Component<
+        IItemsListProps & {
+            items: IHistoryItem[];
+            viewType: "chat" | "thumbs";
+            thumbnailSize?: number;
+            showCheckbox: boolean;
+            className?: string;
+            children?: React.ReactNode;
+            // the key of the row in the virtual list (measured)
+            feedKey?: string;
+            // can be dragged to the scrapbook (default: yes)
+            draggable?: boolean;
+        }
+    > {
+        get primary() {
+            return this.props.items[0];
+        }
+
+        get selected() {
+            return this.props.items.every(item => item.selected);
+        }
+
+        // shown selected when one of its items is (e.g. a search result)
+        get highlighted() {
+            return this.props.items.some(item => item.selected);
+        }
+
+        render() {
+            const { items, viewType } = this.props;
+            const historyItem = this.primary;
+
+            const className = classNames(
+                "EezStudio_HistoryItemEnclosure",
+                items.map(item => `EezStudio_HistoryItem_${item.id}`),
+                {
+                    selected:
+                        !this.props.selectHistoryItemsSpecification &&
+                        this.highlighted,
+                    disablePreview: this.props.showCheckbox
+                },
+                viewType,
+                this.props.className
+            );
+
+            let style;
+            if (viewType === "thumbs") {
+                style = {
+                    "--historyItemThumbnailSize":
+                        this.props.thumbnailSize + "px"
+                } as React.CSSProperties;
+            }
+
+            return (
+                <div
+                    className={className}
+                    style={style}
+                    data-history-item-id={historyItem.id}
+                    data-history-item-ids={items.map(item => item.id).join(",")}
+                    data-feed-key={this.props.feedKey}
+                    onMouseDown={event => {
+                        if (event.target instanceof HTMLAnchorElement) {
+                            // ignore <a>
+                            return;
+                        }
+
+                        if (this.props.selectHistoryItemsSpecification) {
+                            return;
+                        }
+
+                        // this is to prevent text selection with the SHIFT key
+                        if (event.shiftKey) {
+                            event.preventDefault();
+                        }
+                    }}
+                    onClick={event => {
+                        if (this.props.selectHistoryItemsSpecification) {
+                            return;
+                        }
+
+                        if (event.target instanceof HTMLAnchorElement) {
+                            // ignore <a>
+                            return;
+                        }
+
+                        if (
+                            $(event.target).parents("#EezStudio_ModalContent")
+                                .length
+                        ) {
+                            // ignore clicks on history items with preview in zoom mode
+                            return;
+                        }
+
+                        let historyItems;
+                        if (event.ctrlKey) {
+                            if (this.selected) {
+                                historyItems =
+                                    this.props.selection.items.filter(
+                                        item => items.indexOf(item) == -1
+                                    );
+                            } else {
+                                historyItems =
+                                    this.props.selection.items.concat(
+                                        items.filter(
+                                            item =>
+                                                this.props.selection.items.indexOf(
+                                                    item
+                                                ) == -1
+                                        )
+                                    );
+                            }
+                        } else if (event.shiftKey) {
+                            if (this.props.selection.items.length > 0) {
+                                historyItems = this.props.getAllItemsBetween(
+                                    this.props.selection.items[0],
+                                    items[items.length - 1]
+                                );
+                            } else {
+                                historyItems = items.slice();
+                            }
+                        } else {
+                            historyItems = items.slice();
+                        }
+
+                        this.props.selection.selectItems(historyItems);
+
+                        event.preventDefault();
+                    }}
+                    onContextMenu={event => {
+                        event.preventDefault();
+                        event.stopPropagation();
+
+                        if (this.props.selectHistoryItemsSpecification) {
+                            return;
+                        }
+
+                        if (!this.selected) {
+                            this.props.selection.selectItems(items.slice());
+                        }
+
+                        const menu = new Menu();
+
+                        if (this.props.isDeletedItemsHistory) {
+                            menu.append(
+                                new MenuItem({
+                                    label: "Restore",
+                                    click: () => {
+                                        this.props.appStore.deletedItemsHistory.restoreSelectedHistoryItems();
+                                    }
+                                })
+                            );
+                            menu.append(
+                                new MenuItem({
+                                    label: "Purge",
+                                    click: () => {
+                                        this.props.appStore.deletedItemsHistory.deleteSelectedHistoryItems();
+                                    }
+                                })
+                            );
+                        } else {
+                            if (
+                                (this.props.showInHistory &&
+                                    historyItem.sid ==
+                                        historySessions.selectedSession.id) ||
+                                (historyItem.sid == null &&
+                                    historySessions.selectedSession.id ==
+                                        SESSION_FREE_ID)
+                            ) {
+                                if (this.props.showInHistory) {
+                                    menu.append(
+                                        new MenuItem({
+                                            label: "Show in History",
+                                            click: this.props.showInHistory
+                                        })
+                                    );
+                                }
+                            }
+
+                            menu.append(
+                                new MenuItem({
+                                    label: "Copy",
+                                    click: () => {
+                                        copyHistoryItemsToClipboard(
+                                            this.props.selection.items
+                                        );
+                                    }
+                                })
+                            );
+
+                            menu.append(
+                                new MenuItem({
+                                    label: "Delete",
+                                    click: () => {
+                                        this.props.deleteSelectedHistoryItems();
+                                    }
+                                })
+                            );
+                        }
+
+                        menu.popup({});
+                    }}
+                    draggable={this.props.draggable ?? true}
+                    onDragStart={event => {
+                        if (this.props.draggable === false) {
+                            return;
+                        }
+                        if (
+                            event.target instanceof HTMLVideoElement ||
+                            event.target instanceof HTMLAudioElement
+                        ) {
+                            return;
+                        }
+
+                        event.stopPropagation();
+                        event.dataTransfer.effectAllowed = "copy";
+                        event.dataTransfer.setData(
+                            CLIPBOARD_DATA_TYPE,
+                            historyItem.id
+                        );
+                    }}
+                    onDrag={() => false}
+                >
+                    {this.props.showCheckbox && (
+                        <input
+                            type="checkbox"
+                            aria-label="Select"
+                            checked={this.props.appStore.isHistoryItemSelected(
+                                historyItem.id
+                            )}
+                            onChange={event => {
+                                items.forEach(item =>
+                                    this.props.appStore.selectHistoryItem(
+                                        item.id,
+                                        event.target.checked
+                                    )
+                                );
+                            }}
+                        />
+                    )}
+                    <ErrorBoundary id={historyItem.id}>
+                        {this.props.children}
+                    </ErrorBoundary>
+                </div>
+            );
+        }
+    }
+);
+
+// the items as thumbnails (one enclosure per item)
 export const HistoryItems = observer(
-    class HistoryItems extends React.Component<{
-        appStore: IAppStore;
-        historyItems: IHistoryItem[];
-        selection: ISelection;
-        selectHistoryItemsSpecification:
-            | SelectHistoryItemsSpecification
-            | undefined;
-        getAllItemsBetween: (
-            fromItem: IHistoryItem,
-            toItem: IHistoryItem
-        ) => IHistoryItem[];
-        isDeletedItemsHistory: boolean;
-        deleteSelectedHistoryItems: () => void;
-        viewType: "chat" | "thumbs";
-        thumbnailSize: number;
-        showInHistory?: () => void;
-    }> {
+    class HistoryItems extends React.Component<
+        IItemsListProps & {
+            historyItems: IHistoryItem[];
+            viewType: "chat" | "thumbs";
+            thumbnailSize: number;
+        }
+    > {
         render() {
             return this.props.historyItems.map(historyItem => {
                 let element = historyItem.getListItemElement(
@@ -180,235 +444,128 @@ export const HistoryItems = observer(
                     }
                 }
 
-                let className = classNames(
-                    `EezStudio_HistoryItemEnclosure EezStudio_HistoryItem_${historyItem.id}`,
-                    {
-                        selected:
-                            !this.props.selectHistoryItemsSpecification &&
-                            historyItem.selected,
-                        disablePreview: showCheckbox
-                    },
-                    this.props.viewType
-                );
-
-                let style;
-                if (this.props.viewType === "thumbs") {
-                    style = {
-                        "--historyItemThumbnailSize":
-                            this.props.thumbnailSize + "px"
-                    } as React.CSSProperties;
-                }
-
                 return (
-                    <div
+                    <ItemEnclosure
                         key={historyItem.id}
-                        className={className}
-                        style={style}
-                        data-history-item-id={historyItem.id}
-                        onMouseDown={event => {
-                            if (event.target instanceof HTMLAnchorElement) {
-                                // ignore <a>
-                                return;
-                            }
-
-                            if (this.props.selectHistoryItemsSpecification) {
-                                return;
-                            }
-
-                            // this is to prevent text selection with the SHIFT key
-                            if (event.shiftKey) {
-                                event.preventDefault();
-                            }
-                        }}
-                        onClick={event => {
-                            if (this.props.selectHistoryItemsSpecification) {
-                                return;
-                            }
-
-                            if (event.target instanceof HTMLAnchorElement) {
-                                // ignore <a>
-                                return;
-                            }
-
-                            if (
-                                $(event.target).parents(
-                                    "#EezStudio_ModalContent"
-                                ).length
-                            ) {
-                                // ignore clicks on history items with preview in zoom mode
-                                return;
-                            }
-
-                            let historyItems;
-                            if (event.ctrlKey) {
-                                if (historyItem.selected) {
-                                    historyItems =
-                                        this.props.selection.items.slice();
-                                    historyItems.splice(
-                                        historyItems.indexOf(historyItem),
-                                        1
-                                    );
-                                } else {
-                                    historyItems =
-                                        this.props.selection.items.concat([
-                                            historyItem
-                                        ]);
-                                }
-                            } else if (event.shiftKey) {
-                                if (this.props.selection.items.length > 0) {
-                                    historyItems =
-                                        this.props.getAllItemsBetween(
-                                            this.props.selection.items[0],
-                                            historyItem
-                                        );
-                                } else {
-                                    historyItems = [historyItem];
-                                }
-                            } else {
-                                historyItems = [historyItem];
-                            }
-
-                            this.props.selection.selectItems(historyItems);
-
-                            event.preventDefault();
-                        }}
-                        onContextMenu={event => {
-                            event.preventDefault();
-                            event.stopPropagation();
-
-                            if (this.props.selectHistoryItemsSpecification) {
-                                return;
-                            }
-
-                            if (!historyItem.selected) {
-                                this.props.selection.selectItems([historyItem]);
-                            }
-
-                            const menu = new Menu();
-
-                            if (this.props.isDeletedItemsHistory) {
-                                menu.append(
-                                    new MenuItem({
-                                        label: "Restore",
-                                        click: () => {
-                                            this.props.appStore.deletedItemsHistory.restoreSelectedHistoryItems();
-                                        }
-                                    })
-                                );
-                                menu.append(
-                                    new MenuItem({
-                                        label: "Purge",
-                                        click: () => {
-                                            this.props.appStore.deletedItemsHistory.deleteSelectedHistoryItems();
-                                        }
-                                    })
-                                );
-                            } else {
-                                console.log(
-                                    historyItem.sid,
-                                    historySessions.selectedSession.id
-                                );
-
-                                if (
-                                    (this.props.showInHistory &&
-                                        historyItem.sid ==
-                                            historySessions.selectedSession
-                                                .id) ||
-                                    (historyItem.sid == null &&
-                                        historySessions.selectedSession.id ==
-                                            SESSION_FREE_ID)
-                                ) {
-                                    menu.append(
-                                        new MenuItem({
-                                            label: "Show in History",
-                                            click: this.props.showInHistory
-                                        })
-                                    );
-                                }
-
-                                menu.append(
-                                    new MenuItem({
-                                        label: "Delete",
-                                        click: () => {
-                                            this.props.deleteSelectedHistoryItems();
-                                        }
-                                    })
-                                );
-                            }
-
-                            menu.popup({});
-                        }}
-                        draggable={true}
-                        onDragStart={event => {
-                            console.log(event);
-                            if (
-                                event.target instanceof HTMLVideoElement ||
-                                event.target instanceof HTMLAudioElement
-                            ) {
-                                return;
-                            }
-
-                            event.stopPropagation();
-                            event.dataTransfer.effectAllowed = "copy";
-                            event.dataTransfer.setData(
-                                CLIPBOARD_DATA_TYPE,
-                                historyItem.id
-                            );
-                        }}
-                        onDrag={() => false}
+                        {...this.props}
+                        items={[historyItem]}
+                        showCheckbox={showCheckbox}
                     >
-                        {showCheckbox && (
-                            <input
-                                type="checkbox"
-                                checked={this.props.appStore.isHistoryItemSelected(
-                                    historyItem.id
-                                )}
-                                onChange={event => {
-                                    this.props.appStore.selectHistoryItem(
-                                        historyItem.id,
-                                        event.target.checked
-                                    );
-                                }}
-                            />
-                        )}
-                        <ErrorBoundary id={historyItem.id}>
-                            {element}
-                        </ErrorBoundary>
-                    </div>
+                        {element}
+                    </ItemEnclosure>
                 );
             });
         }
     }
 );
 
-class LoadMoreButton extends React.Component<{
-    icon: string;
-    loadMore: () => void;
-}> {
-    render() {
-        const { icon, loadMore } = this.props;
+// The items as the feed: a section per day with a sticky heading, every row
+// with its time.
+////////////////////////////////////////////////////////////////////////////////
+// The feed as a virtual list.
+//
+// Only the rows near the view are rendered, the others are replaced by empty
+// space of their height: measured when the row was rendered, else estimated
+// from the rows of the same kind. The loaded items are a window of the whole
+// history, loaded in blocks before the view comes near its first or its last
+// item (and freed at the other end).
+//
+// The position is kept as an anchor: either "at the end" (new items come into
+// view) or "this row at this distance from the top of the view". After every
+// change (items loaded or freed, a row measured, a chart drawn, the window
+// resized) the scroll position is set from the anchor, so the rows in view
+// don't move. The anchor is taken again when the user scrolls.
 
-        return (
-            <button
-                className="btn btn-secondary"
-                onClick={loadMore}
-                style={{ marginTop: 15, marginBottom: 15 }}
-            >
-                <Icon icon={icon} /> More
-            </button>
-        );
+// the rendered rows reach this far above and below the view (at least)
+const CONF_OVERSCAN = 600;
+// more items are loaded when the view is this close to the first or the last
+// loaded item (at least, two view heights)
+const CONF_LOAD_DISTANCE = 800;
+// the sticky day heading covers the top of the view
+const CONF_STICKY_HEADING_HEIGHT = 44;
+// at most this many renders in a row while measuring
+const CONF_MAX_SYNC_RENDERS = 10;
+
+const DEFAULT_HEIGHTS: { [kind: string]: number } = {
+    heading: 44,
+    pair: 84,
+    scpi: 48,
+    divider: 32,
+    note: 52,
+    card: 330
+};
+
+function getEstimateKind(row: FeedRow) {
+    if (row.kind == "pair") {
+        return "pair";
     }
+    const type = row.item.type;
+    if (type == "instrument/request" || type == "instrument/answer") {
+        return "scpi";
+    }
+    if (
+        type == "instrument/connected" ||
+        type == "instrument/disconnected" ||
+        type == "instrument/connect-failed" ||
+        type == "instrument/created" ||
+        type == "instrument/restored" ||
+        type == "instrument/deleted"
+    ) {
+        return "divider";
+    }
+    if (type == "activity-log/note") {
+        return "note";
+    }
+    return "card";
 }
 
-////////////////////////////////////////////////////////////////////////////////
+interface ILayoutItem {
+    key: string;
+    kind: string;
+    dayIndex: number;
+    // undefined for the day heading
+    row: FeedRow | undefined;
+}
+
+// the rows (and day headings) in a column, positions in the list content
+interface IFeedLayout {
+    days: FeedDay[];
+    items: ILayoutItem[];
+    tops: Float64Array;
+    heights: Float64Array;
+    total: number;
+    // layout index of the heading and of the last row of each day
+    dayStart: number[];
+    dayEnd: number[];
+    keyIndex: Map<string, number>;
+    // history item id -> layout index of its row
+    itemIndex: Map<string, number>;
+}
+
+type Anchor =
+    | { type: "bottom" }
+    | { type: "first" }
+    | {
+          type: "item";
+          key: string;
+          // the first history item of the row: the row it is in when the
+          // rows change (a response with its command)
+          itemId: string | undefined;
+          index: number;
+          offset: number;
+      };
+
+function getLayoutItemId(item: ILayoutItem) {
+    return item.row ? getRowItems(item.row)[0].id : undefined;
+}
 
 interface IRubberBand {
     // Start point in the scroll content coordinates. Vertical coordinate is
-    // relative to the anchor item, so it stays in place when items are
+    // relative to the anchor row, so it stays in place when items are
     // loaded (or removed) above it while scrolling.
     startX: number;
     startY: number;
-    anchorItemId: string | undefined;
+    anchorKey: string | undefined;
     anchorOffsetY: number;
 
     // last known mouse position in the client coordinates
@@ -430,32 +587,58 @@ function isSameSelection(a: IHistoryItem[], b: IHistoryItem[]) {
     return a.length == b.length && a.every((item, i) => item === b[i]);
 }
 
-export class HistoryListComponentClass extends React.Component<{
-    appStore: IAppStore;
-    history: History;
-    jumpToPresentCondition: IObservableValue<boolean>;
-}> {
-    autoScrollLoop = new VisibleAnimationFrameLoop(
-        () => this.div,
-        () => this.autoScroll()
-    );
-
-    fromBottom: number | undefined;
-    fromTop: number | undefined = 0;
-
-    autoReloadEnabled: boolean = true;
-    timeOfLastAutoLoad: number;
-
-    lastScrollHeight: number;
-    lastClientHeight: number;
-
-    findCenterItemTimeut: any;
-    lastItemInTheCenterId: string | undefined;
+export class HistoryListComponentClass extends React.Component<
+    {
+        appStore: IAppStore;
+        history: History;
+        jumpToPresentCondition: IObservableValue<boolean>;
+        onScroll?: () => void;
+    },
+    { version: number }
+> {
+    state = { version: 0 };
 
     ref = React.createRef<HTMLDivElement>();
 
+    // measured heights by row (or day heading) key
+    heights = new Map<string, number>();
+    // average measured height per row kind, for the estimates
+    kindStats = new Map<string, { sum: number; count: number }>();
+
+    layout: IFeedLayout | undefined;
+    // the rendered layout items
+    range = { first: 0, last: -1 };
+
+    anchor: Anchor = { type: "bottom" };
+    // the scroll position set by the list (its scroll event is not the user's)
+    expectedScrollTop: number | undefined;
+    // show this item when it is in the layout
+    pendingShowItemId: string | undefined;
+    pendingShowAttempts = 0;
+
+    loading = false;
+    lastEmptyLoad = 0;
+
+    syncRenders = 0;
+    syncRendersResetScheduled = false;
+
+    resizeObserver: ResizeObserver | undefined;
+    observedElements = new Set<Element>();
+
+    // the row with the keyboard focus stays rendered (an edited note)
+    focusedKey: string | undefined;
+
+    centerTimeout: any;
+    lastItemInTheCenterId: string | undefined;
+
+    mounted = false;
+
     get div() {
-        return this.ref.current!.parentElement as Element;
+        return this.ref.current!.parentElement as HTMLElement;
+    }
+
+    get isVisible() {
+        return !!this.ref.current && this.div.clientHeight > 0;
     }
 
     constructor(props: any) {
@@ -467,35 +650,689 @@ export class HistoryListComponentClass extends React.Component<{
     }
 
     componentDidMount() {
-        this.autoScrollLoop.start();
-        this.div.addEventListener("scroll", this.onScroll);
-        this.div.addEventListener("mousedown", this.onRubberBandMouseDown);
-        document.addEventListener("copy", this.onCopy);
+        this.mounted = true;
+        this.props.history.listViews.add(this);
 
-        this.lastItemInTheCenterId = undefined;
+        const div = this.div;
+        // the list keeps its rows in place itself
+        div.style.overflowAnchor = "none";
+        div.addEventListener("scroll", this.onScroll);
+        div.addEventListener("mousedown", this.onRubberBandMouseDown);
+        document.addEventListener("copy", this.onCopy);
+        this.ref.current!.addEventListener("focusin", this.onFocusIn);
+        this.ref.current!.addEventListener("focusout", this.onFocusOut);
+
+        this.resizeObserver = new ResizeObserver(this.onResize);
+        this.resizeObserver.observe(div);
+
+        this.afterRender();
     }
 
-    componentDidUpdate(prevProps: any) {
+    componentDidUpdate(prevProps: { history: History }) {
         if (this.props.history != prevProps.history) {
-            this.fromBottom = undefined;
-            this.fromTop = 0;
+            prevProps.history.listViews.delete(this);
+            this.props.history.listViews.add(this);
+            this.anchor = { type: "bottom" };
         }
-
-        // // make sure scroll bar is recalculated after render
-        // $(this.div).css("overflow", "hidden");
-        // setTimeout(() => {
-        //     $(this.div).css("overflow", "auto");
-        // }, 1);
-
-        this.lastItemInTheCenterId = undefined;
+        this.afterRender();
     }
 
     componentWillUnmount() {
-        this.autoScrollLoop.stop();
-        this.div.removeEventListener("scroll", this.onScroll);
-        this.div.removeEventListener("mousedown", this.onRubberBandMouseDown);
+        this.mounted = false;
+        this.props.history.listViews.delete(this);
+
+        const div = this.div;
+        div.removeEventListener("scroll", this.onScroll);
+        div.removeEventListener("mousedown", this.onRubberBandMouseDown);
         document.removeEventListener("copy", this.onCopy);
+        this.ref.current?.removeEventListener("focusin", this.onFocusIn);
+        this.ref.current?.removeEventListener("focusout", this.onFocusOut);
+
+        this.resizeObserver?.disconnect();
+        this.observedElements.clear();
+
+        if (this.centerTimeout) {
+            clearTimeout(this.centerTimeout);
+        }
+
         this.endRubberBand();
+    }
+
+    requestUpdate() {
+        if (this.mounted) {
+            this.setState(state => ({ version: state.version + 1 }));
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////
+    // layout
+
+    getHeight(key: string, kind: string) {
+        const height = this.heights.get(key);
+        if (height != undefined) {
+            return height;
+        }
+        const stats = this.kindStats.get(kind);
+        if (stats && stats.count > 0) {
+            return stats.sum / stats.count;
+        }
+        return DEFAULT_HEIGHTS[kind] ?? 60;
+    }
+
+    buildLayout(days: FeedDay[]): IFeedLayout {
+        const items: ILayoutItem[] = [];
+        const dayStart: number[] = [];
+        const dayEnd: number[] = [];
+        const keyIndex = new Map<string, number>();
+        const itemIndex = new Map<string, number>();
+
+        days.forEach((day, dayIndex) => {
+            dayStart.push(items.length);
+            const headingKey = "day-" + day.key;
+            keyIndex.set(headingKey, items.length);
+            items.push({
+                key: headingKey,
+                kind: "heading",
+                dayIndex,
+                row: undefined
+            });
+            for (const row of day.rows) {
+                keyIndex.set(row.key, items.length);
+                for (const item of getRowItems(row)) {
+                    itemIndex.set(item.id, items.length);
+                }
+                items.push({
+                    key: row.key,
+                    kind: getEstimateKind(row),
+                    dayIndex,
+                    row
+                });
+            }
+            dayEnd.push(items.length - 1);
+        });
+
+        const layout: IFeedLayout = {
+            days,
+            items,
+            tops: new Float64Array(items.length),
+            heights: new Float64Array(items.length),
+            total: 0,
+            dayStart,
+            dayEnd,
+            keyIndex,
+            itemIndex
+        };
+        this.updatePositions(layout);
+        return layout;
+    }
+
+    // tops and heights from the measured (or estimated) heights
+    updatePositions(layout: IFeedLayout) {
+        let top = 0;
+        for (let i = 0; i < layout.items.length; i++) {
+            const item = layout.items[i];
+            const height = this.getHeight(item.key, item.kind);
+            layout.tops[i] = top;
+            layout.heights[i] = height;
+            top += height;
+        }
+        layout.total = top;
+    }
+
+    // index of the layout item at the content position y
+    findIndexAt(layout: IFeedLayout, y: number) {
+        let low = 0;
+        let high = layout.items.length - 1;
+        if (high < 0) {
+            return -1;
+        }
+        while (low < high) {
+            const mid = (low + high + 1) >> 1;
+            if (layout.tops[mid] <= y) {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
+        }
+        return low;
+    }
+
+    // position of the list content in the scroll content
+    get contentOffset() {
+        const container = this.ref.current;
+        if (!container) {
+            return 0;
+        }
+        const div = this.div;
+        return (
+            container.getBoundingClientRect().top -
+            div.getBoundingClientRect().top +
+            div.scrollTop
+        );
+    }
+
+    get viewHeight() {
+        const height = this.ref.current ? this.div.clientHeight : 0;
+        return height > 0 ? height : 800;
+    }
+
+    // the anchor of a "show the first item" request is the first item
+    resolveAnchor(layout: IFeedLayout) {
+        if (this.anchor.type == "first" && layout.items.length > 0) {
+            this.anchor = {
+                type: "item",
+                key: layout.items[0].key,
+                itemId: getLayoutItemId(layout.items[0]),
+                index: 0,
+                offset: 0
+            };
+        }
+    }
+
+    getAnchorIndex(layout: IFeedLayout, anchor: Anchor & { type: "item" }) {
+        const index = layout.keyIndex.get(anchor.key);
+        if (index != undefined) {
+            return index;
+        }
+        // the row joined with another: the row with its item
+        if (anchor.itemId != undefined) {
+            const itemIndex = layout.itemIndex.get(anchor.itemId);
+            if (itemIndex != undefined) {
+                return itemIndex;
+            }
+        }
+        // the row is gone (deleted, freed): its place
+        return Math.max(0, Math.min(anchor.index, layout.items.length - 1));
+    }
+
+    // top of the view in the list content, as the anchor wants it
+    getAnchorViewTop(layout: IFeedLayout) {
+        const anchor = this.anchor;
+        if (anchor.type == "bottom") {
+            return Math.max(0, layout.total - this.viewHeight + 16);
+        }
+        if (anchor.type == "first" || layout.items.length == 0) {
+            return 0;
+        }
+        const index = this.getAnchorIndex(layout, anchor);
+        return layout.tops[index] - anchor.offset;
+    }
+
+    // the layout items to render: the view (as the anchor wants it) and the
+    // overscan above and below
+    computeRange(layout: IFeedLayout) {
+        const n = layout.items.length;
+        if (n == 0) {
+            return { first: 0, last: -1 };
+        }
+
+        const viewHeight = this.viewHeight;
+        const overscan = Math.max(CONF_OVERSCAN, viewHeight);
+        const viewTop = this.getAnchorViewTop(layout);
+
+        let first = this.findIndexAt(layout, viewTop - overscan);
+        let last = this.findIndexAt(layout, viewTop + viewHeight + overscan);
+
+        if (this.focusedKey) {
+            const focused = layout.keyIndex.get(this.focusedKey);
+            if (focused != undefined) {
+                if (focused < first && first - focused < 50) {
+                    first = focused;
+                } else if (focused > last && focused - last < 50) {
+                    last = focused;
+                }
+            }
+        }
+
+        return { first: Math.max(0, first), last: Math.min(n - 1, last) };
+    }
+
+    // the rendered rows still cover the view and half of the overscan
+    isRangeSufficient() {
+        const layout = this.layout;
+        if (!layout || layout.items.length == 0) {
+            return true;
+        }
+        const viewHeight = this.viewHeight;
+        const margin = Math.max(CONF_OVERSCAN, viewHeight) / 2;
+        const viewTop = this.div.scrollTop - this.contentOffset;
+        const { first, last } = this.range;
+        if (first > last) {
+            return false;
+        }
+        const renderedTop = layout.tops[first];
+        const renderedBottom = layout.tops[last] + layout.heights[last];
+        return (
+            (first == 0 || renderedTop <= viewTop - margin) &&
+            (last == layout.items.length - 1 ||
+                renderedBottom >= viewTop + viewHeight + margin)
+        );
+    }
+
+    ////////////////////////////////////////////////////////////////////////////
+    // measuring and keeping the position
+
+    // heights of the rendered rows, true if one has changed
+    measure() {
+        const container = this.ref.current;
+        if (!container || !this.isVisible || !this.layout) {
+            return false;
+        }
+
+        let changed = false;
+        container
+            .querySelectorAll<HTMLElement>("[data-feed-key]")
+            .forEach(element => {
+                const key = element.dataset.feedKey!;
+                const height = element.getBoundingClientRect().height;
+                if (height <= 0) {
+                    return;
+                }
+                const previous = this.heights.get(key);
+                if (
+                    previous == undefined ||
+                    Math.abs(previous - height) > 0.5
+                ) {
+                    this.heights.set(key, height);
+                    changed = true;
+
+                    const index = this.layout!.keyIndex.get(key);
+                    if (index != undefined && previous == undefined) {
+                        const kind = this.layout!.items[index].kind;
+                        let stats = this.kindStats.get(kind);
+                        if (!stats) {
+                            stats = { sum: 0, count: 0 };
+                            this.kindStats.set(kind, stats);
+                        }
+                        stats.sum += height;
+                        stats.count++;
+                    }
+                }
+            });
+
+        if (changed) {
+            this.updatePositions(this.layout);
+        }
+
+        return changed;
+    }
+
+    // the scroll position from the anchor
+    applyAnchor() {
+        const layout = this.layout;
+        if (!layout || !this.isVisible) {
+            return;
+        }
+
+        this.resolveAnchor(layout);
+
+        const anchor = this.anchor;
+        if (anchor.type == "item" && !layout.keyIndex.has(anchor.key)) {
+            const index = this.getAnchorIndex(layout, anchor);
+            if (index < layout.items.length) {
+                this.anchor = {
+                    ...anchor,
+                    key: layout.items[index].key,
+                    itemId: getLayoutItemId(layout.items[index]),
+                    index
+                };
+            }
+        }
+
+        const div = this.div;
+        const max = Math.max(0, div.scrollHeight - div.clientHeight);
+
+        let scrollTop;
+        if (this.anchor.type == "bottom") {
+            scrollTop = max;
+        } else {
+            scrollTop = Math.max(
+                0,
+                Math.min(
+                    max,
+                    this.contentOffset + this.getAnchorViewTop(layout)
+                )
+            );
+        }
+
+        if (Math.abs(div.scrollTop - scrollTop) >= 1) {
+            this.expectedScrollTop = scrollTop;
+            div.scrollTop = scrollTop;
+        }
+    }
+
+    // the anchor from the scroll position (the user scrolled)
+    captureAnchor() {
+        const layout = this.layout;
+        if (!layout || !this.isVisible) {
+            return;
+        }
+
+        const div = this.div;
+        if (
+            !this.props.history.navigator.hasNewer &&
+            div.scrollTop + div.clientHeight >= div.scrollHeight - 2
+        ) {
+            this.anchor = { type: "bottom" };
+            return;
+        }
+
+        if (layout.items.length == 0) {
+            this.anchor = { type: "bottom" };
+            return;
+        }
+
+        const viewTop = div.scrollTop - this.contentOffset;
+        let index = this.findIndexAt(layout, viewTop);
+        // a row rather than a day heading (it is shown sticky)
+        if (
+            layout.items[index].kind == "heading" &&
+            index + 1 < layout.items.length &&
+            layout.items[index + 1].dayIndex == layout.items[index].dayIndex
+        ) {
+            index++;
+        }
+        this.anchor = {
+            type: "item",
+            key: layout.items[index].key,
+            itemId: getLayoutItemId(layout.items[index]),
+            index,
+            offset: layout.tops[index] - viewTop
+        };
+    }
+
+    // the row (with the item) in view, the nearest edge
+    resolvePendingShow() {
+        const layout = this.layout;
+        const itemId = this.pendingShowItemId;
+        if (!layout || itemId == undefined || !this.isVisible) {
+            return false;
+        }
+
+        const index = layout.itemIndex.get(itemId);
+        if (index == undefined) {
+            // not in the layout yet, or not shown (a filter)
+            if (++this.pendingShowAttempts > 5) {
+                this.pendingShowItemId = undefined;
+            }
+            return false;
+        }
+        this.pendingShowItemId = undefined;
+
+        const viewHeight = this.viewHeight;
+        const viewTop = this.getAnchorViewTop(layout);
+        const top = layout.tops[index];
+        const height = layout.heights[index];
+
+        const visibleTop = viewTop + CONF_STICKY_HEADING_HEIGHT;
+        const visibleBottom = viewTop + viewHeight;
+        if (top >= visibleTop && top + height <= visibleBottom) {
+            return false;
+        }
+
+        let offset;
+        if (
+            top < visibleTop ||
+            height > viewHeight - CONF_STICKY_HEADING_HEIGHT - 12
+        ) {
+            offset = CONF_STICKY_HEADING_HEIGHT + 4;
+        } else {
+            offset = viewHeight - height - 8;
+        }
+
+        this.anchor = {
+            type: "item",
+            key: layout.items[index].key,
+            itemId: getLayoutItemId(layout.items[index]),
+            index,
+            offset
+        };
+        return true;
+    }
+
+    afterRender() {
+        if (!this.isVisible || !this.layout) {
+            return;
+        }
+
+        this.observeRenderedElements();
+
+        if (this.syncRenders < CONF_MAX_SYNC_RENDERS) {
+            // heights of the new rows: render again with them
+            if (this.measure() || this.resolvePendingShow()) {
+                this.syncRender();
+                return;
+            }
+
+            this.applyAnchor();
+
+            // the view is not covered by the rendered rows
+            if (!this.isRangeSufficient()) {
+                this.syncRender();
+                return;
+            }
+        } else {
+            this.applyAnchor();
+        }
+
+        this.updateJumpToPresent();
+        this.updateDayInView();
+        this.scheduleLoad();
+    }
+
+    // a render from componentDidUpdate is done before the paint
+    syncRender() {
+        this.syncRenders++;
+        if (!this.syncRendersResetScheduled) {
+            this.syncRendersResetScheduled = true;
+            requestAnimationFrame(() => {
+                this.syncRendersResetScheduled = false;
+                this.syncRenders = 0;
+            });
+        }
+        this.requestUpdate();
+    }
+
+    observeRenderedElements() {
+        const container = this.ref.current;
+        const resizeObserver = this.resizeObserver;
+        if (!container || !resizeObserver) {
+            return;
+        }
+        const elements = new Set<Element>(
+            Array.from(container.querySelectorAll("[data-feed-key]"))
+        );
+        for (const element of this.observedElements) {
+            if (!elements.has(element)) {
+                resizeObserver.unobserve(element);
+                this.observedElements.delete(element);
+            }
+        }
+        for (const element of elements) {
+            if (!this.observedElements.has(element)) {
+                resizeObserver.observe(element);
+                this.observedElements.add(element);
+            }
+        }
+    }
+
+    // a rendered row changed its height (a chart drawn, an image loaded, a
+    // response expanded) or the view was resized: the rows in view stay in
+    // place, now, before the paint
+    onResize = () => {
+        if (!this.isVisible || !this.layout) {
+            return;
+        }
+        this.observeRenderedElements();
+        const changed = this.measure();
+        this.applyAnchor();
+        if (changed || !this.isRangeSufficient()) {
+            this.requestUpdate();
+        }
+        this.updateJumpToPresent();
+        this.updateDayInView();
+        this.scheduleLoad();
+    };
+
+    onScroll = () => {
+        if (!this.isVisible) {
+            // hiding the view resets the scroll position
+            return;
+        }
+
+        const div = this.div;
+        const own =
+            this.expectedScrollTop != undefined &&
+            Math.abs(div.scrollTop - this.expectedScrollTop) < 1;
+        this.expectedScrollTop = undefined;
+
+        if (!own) {
+            this.captureAnchor();
+        }
+
+        // the rows coming into view are rendered (and measured) before the
+        // paint, the view is never empty while scrolling
+        if (!this.isRangeSufficient()) {
+            flushSync(() => this.requestUpdate());
+        }
+
+        this.updateJumpToPresent();
+        this.updateDayInView(!own);
+        this.scheduleLoad();
+        this.scheduleCenterItem();
+
+        this.props.onScroll?.();
+    };
+
+    onFocusIn = (event: FocusEvent) => {
+        const element = (event.target as Element | null)?.closest?.(
+            "[data-feed-key]"
+        ) as HTMLElement | null;
+        this.focusedKey = element?.dataset.feedKey;
+    };
+
+    onFocusOut = () => {
+        this.focusedKey = undefined;
+    };
+
+    updateJumpToPresent() {
+        const div = this.div;
+        const jumpToPresentCondition =
+            div.scrollHeight - (div.scrollTop + div.clientHeight) >
+            div.clientHeight;
+        if (jumpToPresentCondition != this.props.jumpToPresentCondition.get()) {
+            runInAction(() =>
+                this.props.jumpToPresentCondition.set(jumpToPresentCondition)
+            );
+        }
+    }
+
+    // the day of the first row under the sticky day heading at the top of the
+    // view is the selected day of the calendar
+    updateDayInView(scrolledByUser = false) {
+        const layout = this.layout;
+        if (!layout || !this.isVisible) {
+            return;
+        }
+        let day: Date | undefined;
+        if (layout.items.length > 0) {
+            const y =
+                this.div.scrollTop -
+                this.contentOffset +
+                CONF_STICKY_HEADING_HEIGHT;
+            const index = this.findIndexAt(layout, y);
+            day = layout.days[layout.items[index].dayIndex].date;
+        }
+        this.props.history.calendar.setDayInView(day, scrolledByUser);
+    }
+
+    // the item in the center of the view
+    scheduleCenterItem() {
+        if (this.centerTimeout) {
+            clearTimeout(this.centerTimeout);
+        }
+        this.centerTimeout = setTimeout(() => {
+            this.centerTimeout = undefined;
+            const layout = this.layout;
+            if (!layout || !this.isVisible || layout.items.length == 0) {
+                return;
+            }
+            const y =
+                this.div.scrollTop -
+                this.contentOffset +
+                this.div.clientHeight / 2;
+            let index = this.findIndexAt(layout, y);
+            let row = layout.items[index].row;
+            if (!row && index + 1 < layout.items.length) {
+                row = layout.items[index + 1].row;
+            }
+            if (row) {
+                const itemId = getRowItems(row)[0].id;
+                if (itemId !== this.lastItemInTheCenterId) {
+                    this.lastItemInTheCenterId = itemId;
+                    this.props.history.setItemInTheCenterOfTheView(itemId);
+                }
+            }
+        }, 100);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////
+    // loading more items before the view comes to the first or the last one
+
+    scheduleLoad() {
+        if (this.loading || !this.isVisible || !this.layout) {
+            return;
+        }
+        if (Date.now() - this.lastEmptyLoad < 1000) {
+            return;
+        }
+
+        const navigator = this.props.history.navigator;
+        const layout = this.layout;
+        const viewHeight = this.div.clientHeight;
+        const distance = Math.max(CONF_LOAD_DISTANCE, 2 * viewHeight);
+        const viewTop = this.div.scrollTop - this.contentOffset;
+
+        if (navigator.hasOlder && viewTop < distance) {
+            this.load("older");
+        } else if (
+            navigator.hasNewer &&
+            layout.total - (viewTop + viewHeight) < distance
+        ) {
+            this.load("newer");
+        }
+    }
+
+    async load(direction: "older" | "newer") {
+        this.loading = true;
+        const count = this.props.history.items.length;
+        const first = this.props.history.items[0];
+        const last = this.props.history.items[count - 1];
+        try {
+            if (direction == "older") {
+                await this.props.history.navigator.loadOlder();
+            } else {
+                await this.props.history.navigator.loadNewer();
+            }
+        } catch (err) {
+            console.error(err);
+        } finally {
+            this.loading = false;
+        }
+
+        const items = this.props.history.items;
+        if (
+            items.length == count &&
+            items[0] === first &&
+            items[items.length - 1] === last
+        ) {
+            // nothing came: not again right away
+            this.lastEmptyLoad = Date.now();
+        }
+
+        // the list is rendered again with the new items (that loads more if
+        // needed), but not if nothing came
+        setTimeout(() => this.scheduleLoad(), 0);
     }
 
     ////////////////////////////////////////////////////////////////////////////
@@ -514,14 +1351,15 @@ export class HistoryListComponentClass extends React.Component<{
             return;
         }
 
-        // start only on the empty space, mouse down on the item is used for
-        // drag & drop and text selection
+        // not on the rows that can be dragged (to the scrapbook), the controls
+        // and the text of the commands and responses (selected with the
+        // mouse): elsewhere also on the rows
         const target = event.target;
         if (!(target instanceof Element)) {
             return;
         }
         const excluded = target.closest(
-            ".EezStudio_HistoryItemEnclosure, button, a, input, textarea, select, [contenteditable]"
+            '.EezStudio_HistoryItemEnclosure[draggable="true"], button, a, input, textarea, select, [contenteditable], pre'
         );
         if (excluded && this.div.contains(excluded)) {
             return;
@@ -546,13 +1384,22 @@ export class HistoryListComponentClass extends React.Component<{
         }
 
         const startY = event.clientY - top + this.div.scrollTop;
-        const anchor = this.findAnchorItem(startY);
+
+        let anchorKey: string | undefined;
+        let anchorOffsetY = 0;
+        const layout = this.layout;
+        if (layout && layout.items.length > 0) {
+            const y = startY - this.contentOffset;
+            const index = this.findIndexAt(layout, y);
+            anchorKey = layout.items[index].key;
+            anchorOffsetY = y - layout.tops[index];
+        }
 
         this.rubberBand = {
             startX: event.clientX - left + this.div.scrollLeft,
             startY,
-            anchorItemId: anchor?.id,
-            anchorOffsetY: anchor ? startY - anchor.top : 0,
+            anchorKey,
+            anchorOffsetY,
             clientX: event.clientX,
             clientY: event.clientY,
             active: false,
@@ -689,13 +1536,8 @@ export class HistoryListComponentClass extends React.Component<{
                 )
             );
 
-            const scrollTop = this.div.scrollTop;
-            this.div.scrollTop = scrollTop + Math.sign(distance) * speed;
-            if (this.div.scrollTop != scrollTop) {
-                // update fromTop/fromBottom right away, otherwise autoScroll
-                // could restore the old scroll position before scroll event
-                this.onScroll(undefined);
-            }
+            this.div.scrollTop =
+                this.div.scrollTop + Math.sign(distance) * speed;
         }
 
         // also handles scrolling with the mouse wheel and loading of more items
@@ -708,6 +1550,7 @@ export class HistoryListComponentClass extends React.Component<{
 
     updateRubberBand() {
         const rubberBand = this.rubberBand;
+        const layout = this.layout;
         if (!rubberBand || !rubberBand.active || !rubberBand.element) {
             return;
         }
@@ -716,14 +1559,14 @@ export class HistoryListComponentClass extends React.Component<{
         const { left, top } = this.getViewportOrigin();
         const width = div.clientWidth;
         const height = div.clientHeight;
+        const contentOffset = this.contentOffset;
 
-        if (rubberBand.anchorItemId != undefined) {
-            const anchorElement = this.getItemElement(rubberBand.anchorItemId);
-            if (anchorElement) {
+        if (layout && rubberBand.anchorKey != undefined) {
+            const index = layout.keyIndex.get(rubberBand.anchorKey);
+            if (index != undefined) {
                 rubberBand.startY =
-                    anchorElement.getBoundingClientRect().top -
-                    top +
-                    div.scrollTop +
+                    contentOffset +
+                    layout.tops[index] +
                     rubberBand.anchorOffsetY;
             }
         }
@@ -751,25 +1594,24 @@ export class HistoryListComponentClass extends React.Component<{
         style.width = visibleRight - visibleLeft + "px";
         style.height = visibleBottom - visibleTop + "px";
 
-        // find all the items intersecting the rubber band
+        // the rows intersecting the rubber band (from the layout: the rows
+        // out of the view are not rendered), they span the whole width
         const intersectingItemIds = new Set<string>();
-        this.ref.current
-            ?.querySelectorAll<HTMLElement>("[data-history-item-id]")
-            .forEach(element => {
-                const rect = element.getBoundingClientRect();
-                const itemX1 = rect.left - left + div.scrollLeft;
-                const itemY1 = rect.top - top + div.scrollTop;
-                const itemX2 = itemX1 + rect.width;
-                const itemY2 = itemY1 + rect.height;
-                if (
-                    itemX1 <= x2 &&
-                    itemX2 >= x1 &&
-                    itemY1 <= y2 &&
-                    itemY2 >= y1
-                ) {
-                    intersectingItemIds.add(element.dataset.historyItemId!);
+        if (layout && layout.items.length > 0) {
+            let index = this.findIndexAt(layout, y1 - contentOffset);
+            for (; index < layout.items.length; index++) {
+                const rowTop = contentOffset + layout.tops[index];
+                if (rowTop > y2) {
+                    break;
                 }
-            });
+                const row = layout.items[index].row;
+                if (row && rowTop + layout.heights[index] >= y1) {
+                    getRowItems(row).forEach(item =>
+                        intersectingItemIds.add(item.id)
+                    );
+                }
+            }
+        }
 
         let historyItems = this.props.history.items.filter(historyItem =>
             intersectingItemIds.has(historyItem.id)
@@ -798,34 +1640,6 @@ export class HistoryListComponentClass extends React.Component<{
             left: rect.left + this.div.clientLeft,
             top: rect.top + this.div.clientTop
         };
-    }
-
-    getItemElement(id: string) {
-        return this.ref.current?.querySelector<HTMLElement>(
-            `[data-history-item-id="${id}"]`
-        );
-    }
-
-    // first item below given point (in the scroll content coordinates),
-    // or the last item if there is no such item
-    findAnchorItem(y: number) {
-        const { top } = this.getViewportOrigin();
-        const elements =
-            this.ref.current?.querySelectorAll<HTMLElement>(
-                "[data-history-item-id]"
-            ) ?? [];
-        let anchor: { id: string; top: number } | undefined;
-        for (const element of Array.from(elements)) {
-            const rect = element.getBoundingClientRect();
-            anchor = {
-                id: element.dataset.historyItemId!,
-                top: rect.top - top + this.div.scrollTop
-            };
-            if (rect.bottom - top + this.div.scrollTop >= y) {
-                break;
-            }
-        }
-        return anchor;
     }
 
     // Ctrl/Cmd+C (or Edit > Copy) fires "copy" event on the focused element,
@@ -857,201 +1671,204 @@ export class HistoryListComponentClass extends React.Component<{
         copyHistoryItemsToClipboard(this.props.history.selection.items);
     };
 
+    ////////////////////////////////////////////////////////////////////////////
+    // used by the history view
+
+    // the end of the list is in view
+    isAtBottom() {
+        if (!this.ref.current) {
+            return true;
+        }
+        const div = this.div;
+        return div.scrollHeight - (div.scrollTop + div.clientHeight) < 16;
+    }
+
+    // the first item at the top (a day selected in the calendar)
     moveToTop() {
-        this.fromBottom = 0;
-        this.fromTop = undefined;
+        this.anchor = { type: "first" };
+        this.pendingShowItemId = undefined;
+        this.requestUpdate();
     }
 
     moveToBottom() {
-        this.fromBottom = undefined;
-        this.fromTop = 0;
+        this.anchor = { type: "bottom" };
+        this.pendingShowItemId = undefined;
+        this.requestUpdate();
     }
 
     showHistoryItem(historyItem: IHistoryItem) {
-        this.autoReloadEnabled = false;
-
-        let c = 0;
-
-        const scrollIntoView = () => {
-            const element = $(this.div).find(
-                `.EezStudio_HistoryItem_${historyItem.id}`
-            )[0];
-            if (element) {
-                element.scrollIntoView({ block: "nearest" });
-            }
-            if (++c < 5) {
-                setTimeout(scrollIntoView, 10);
-            } else {
-                this.autoReloadEnabled = true;
-            }
-        };
-
-        scrollIntoView();
+        this.pendingShowItemId = historyItem.id;
+        this.pendingShowAttempts = 0;
+        this.requestUpdate();
     }
 
-    // runs only while visible, see autoScrollLoop
-    autoScroll = () => {
-        if (this.fromBottom !== undefined) {
-            if (this.fromBottom != this.div.scrollTop) {
-                this.div.scrollTop = this.fromBottom;
-            }
-        } else if (this.fromTop !== undefined) {
-            let scrollTop =
-                this.div.scrollHeight - this.div.clientHeight - this.fromTop;
-            if (scrollTop != this.div.scrollTop) {
-                this.div.scrollTop = scrollTop;
-            }
+    ////////////////////////////////////////////////////////////////////////////
+    // rendering
+
+    getAllItemsBetween = (fromItem: IHistoryItem, toItem: IHistoryItem) =>
+        this.props.history.getAllItemsBetween(fromItem, toItem);
+
+    deleteSelectedHistoryItems = () =>
+        this.props.history.deleteSelectedHistoryItems();
+
+    // the rows shown: in the selection of the items for a chart only those
+    // that can be in the chart
+    getDays() {
+        const days = buildFeed(this.props.history.items);
+
+        const specification =
+            this.props.appStore.selectHistoryItemsSpecification;
+        if (specification && specification.historyItemType === "chart") {
+            return days
+                .map(day => ({
+                    ...day,
+                    rows: day.rows.filter(
+                        row =>
+                            row.kind == "item" && row.item.canBePartOfMultiChart
+                    )
+                }))
+                .filter(day => day.rows.length > 0);
         }
 
-        const jumpToPresentCondition =
-            this.div.scrollHeight -
-                (this.div.scrollTop + this.div.clientHeight) >
-            this.div.clientHeight;
-        if (jumpToPresentCondition != this.props.jumpToPresentCondition.get()) {
-            runInAction(() =>
-                this.props.jumpToPresentCondition.set(jumpToPresentCondition)
-            );
-        }
+        return days;
+    }
 
-        // automatically load more content
-        const time = Date.now();
-        if (
-            this.autoReloadEnabled &&
-            this.div.clientHeight > 0 &&
-            this.div.scrollHeight >= this.div.clientHeight &&
-            (this.timeOfLastAutoLoad === undefined ||
-                time - this.timeOfLastAutoLoad > CONF_AUTO_RELOAD_TIMEOUT)
-        ) {
-            this.timeOfLastAutoLoad = Date.now();
+    renderRow(row: FeedRow) {
+        const { appStore } = this.props;
 
-            if (
-                this.props.history.navigator.hasOlder &&
-                this.div.scrollTop < CONF_AUTO_RELOAD_Y_THRESHOLD
-            ) {
-                this.loadOlder();
-            }
-            if (
-                this.props.history.navigator.hasNewer &&
-                this.div.scrollHeight -
-                    (this.div.scrollTop + this.div.clientHeight) <
-                    CONF_AUTO_RELOAD_Y_THRESHOLD
-            ) {
-                this.loadNewer();
-            }
-        }
-    };
-
-    onScroll = (event: any) => {
-        if (
-            this.div.scrollHeight === this.lastScrollHeight &&
-            this.div.clientHeight === this.lastClientHeight
-        ) {
-            if (this.fromBottom !== undefined) {
-                this.fromBottom = this.div.scrollTop;
-            } else if (this.fromTop !== undefined) {
-                this.fromTop =
-                    this.div.scrollHeight -
-                    this.div.clientHeight -
-                    this.div.scrollTop;
-            }
-        }
-
-        this.lastScrollHeight = this.div.scrollHeight;
-        this.lastClientHeight = this.div.clientHeight;
-
-        // find item in the center of the view
-        if (this.findCenterItemTimeut) {
-            clearTimeout(this.findCenterItemTimeut);
-        }
-        this.findCenterItemTimeut = setTimeout(() => {
-            this.findCenterItemTimeut = undefined;
-            const itemElements = $(this.div).find(
-                ".EezStudio_HistoryItemEnclosure"
-            );
-            if (itemElements.length > 0) {
-                let foundItemElement = itemElements[0];
-                const rect = foundItemElement.getBoundingClientRect();
-                let minDistance = Math.abs(
-                    this.div.clientHeight - (rect.top + rect.height / 2)
-                );
-
-                for (let i = 1; i < itemElements.length; ++i) {
-                    const rect = itemElements[i].getBoundingClientRect();
-                    const distance = Math.abs(
-                        this.div.clientHeight / 2 - (rect.top + rect.height / 2)
-                    );
-                    if (distance < minDistance) {
-                        minDistance = distance;
-                        foundItemElement = itemElements[i];
-                    }
-                }
-
-                const matches = foundItemElement.className.match(
-                    /EezStudio_HistoryItem_(\d*)/
-                );
-                if (matches && matches.length >= 1) {
-                    const itemId = matches[1];
-                    if (itemId !== this.lastItemInTheCenterId) {
-                        // found it
-                        this.props.history.setItemInTheCenterOfTheView(itemId);
-                    }
-                }
-            }
-        }, 100);
-    };
-
-    loadOlder = async () => {
-        this.autoReloadEnabled = false;
-
-        this.fromBottom = undefined;
-        this.fromTop = undefined;
-
-        // when we load older items, we don't want scroll position to change
-
-        // find first item above scrollTop
-        let firstItem: HTMLDivElement | undefined;
-
-        const items = this.div.children[0].children;
-        for (let i = 0; i < items.length; ++i) {
-            const item = items[i] as HTMLDivElement;
-            if (
-                item.className.indexOf("EezStudio_HistoryItemEnclosure") !==
-                    -1 &&
-                item.offsetTop > this.div.scrollTop
-            ) {
-                firstItem = item;
-                break;
-            }
-        }
-
-        if (firstItem) {
-            // remember offset of the firstItem from scrollTop
-            let offset = firstItem.offsetTop - this.div.scrollTop;
-
-            await this.props.history.navigator.loadOlder();
-
-            window.setTimeout(() => {
-                // make sure firstItem is again at the same offset
-                this.div.scrollTop = firstItem!.offsetTop - offset;
-
-                this.autoReloadEnabled = true;
-            }, 5);
+        let element: React.ReactNode;
+        if (row.kind == "item") {
+            element = row.item.getListItemElement(appStore, "chat");
         } else {
-            await this.props.history.navigator.loadOlder();
+            element = (
+                <ScpiBlock
+                    appStore={appStore}
+                    request={row.request}
+                    answer={row.answer}
+                />
+            );
         }
-    };
 
-    loadNewer = () => {
-        this.fromBottom = undefined;
-        this.fromTop = undefined;
+        const kindClass =
+            row.kind == "item"
+                ? "EezStudio_FeedRow_" + row.item.type.replace(/[^a-z]+/gi, "_")
+                : "EezStudio_FeedRow_" + row.kind;
 
-        this.props.history.navigator.loadNewer();
-    };
+        return (
+            <ItemEnclosure
+                key={row.key}
+                feedKey={row.key}
+                appStore={appStore}
+                items={getRowItems(row)}
+                selection={this.props.history.selection}
+                selectHistoryItemsSpecification={
+                    appStore.selectHistoryItemsSpecification
+                }
+                getAllItemsBetween={this.getAllItemsBetween}
+                isDeletedItemsHistory={
+                    this.props.history === appStore.deletedItemsHistory
+                }
+                deleteSelectedHistoryItems={this.deleteSelectedHistoryItems}
+                viewType="chat"
+                draggable={
+                    row.kind == "item" && isScrapbookItemType(row.item.type)
+                }
+                showCheckbox={!!appStore.selectHistoryItemsSpecification}
+                className={classNames("EezStudio_FeedRow", kindClass)}
+            >
+                <div className="EezStudio_FeedRow_Time">
+                    {formatFeedTime(getRowDate(row))}
+                </div>
+                <div className="EezStudio_FeedRow_Content">{element}</div>
+            </ItemEnclosure>
+        );
+    }
+
+    renderRows() {
+        const layout = this.layout!;
+        const { first, last } = this.range;
+        if (first > last) {
+            return null;
+        }
+
+        const space = (key: string, height: number) =>
+            height > 0 ? (
+                <div
+                    key={key}
+                    className="EezStudio_Feed_VSpace"
+                    style={{ height }}
+                    aria-hidden="true"
+                />
+            ) : null;
+
+        const bottomOf = (index: number) =>
+            layout.tops[index] + layout.heights[index];
+
+        const firstDay = layout.items[first].dayIndex;
+        const lastDay = layout.items[last].dayIndex;
+
+        const children: React.ReactNode[] = [];
+
+        // the days before the rendered ones
+        children.push(space("before", layout.tops[layout.dayStart[firstDay]]));
+
+        for (let dayIndex = firstDay; dayIndex <= lastDay; dayIndex++) {
+            const day = layout.days[dayIndex];
+            const start = layout.dayStart[dayIndex];
+            const end = layout.dayEnd[dayIndex];
+
+            // the heading is rendered with any row of its day (it is sticky)
+            const from = Math.max(first, start + 1);
+            const to = Math.min(last, end);
+
+            const rows: React.ReactNode[] = [];
+            let spaceBefore = 0;
+            let spaceAfter = 0;
+            if (start + 1 <= end) {
+                if (from <= to) {
+                    spaceBefore = layout.tops[from] - layout.tops[start + 1];
+                    spaceAfter = bottomOf(end) - bottomOf(to);
+                    for (let i = from; i <= to; i++) {
+                        rows.push(this.renderRow(layout.items[i].row!));
+                    }
+                } else {
+                    spaceAfter = bottomOf(end) - layout.tops[start + 1];
+                }
+            }
+
+            children.push(
+                <section
+                    key={day.key}
+                    className="EezStudio_Feed_Day"
+                    aria-label={formatDayHeading(day.date)}
+                >
+                    <DayHeading date={day.date} feedKey={"day-" + day.key} />
+                    {space("before", spaceBefore)}
+                    {rows}
+                    {space("after", spaceAfter)}
+                </section>
+            );
+        }
+
+        // the days after the rendered ones
+        children.push(
+            space("after", layout.total - bottomOf(layout.dayEnd[lastDay]))
+        );
+
+        return children;
+    }
 
     render() {
+        this.state.version;
+
+        const layout = this.buildLayout(this.getDays());
+        this.layout = layout;
+        this.resolveAnchor(layout);
+        this.range = this.computeRange(layout);
+
         return (
             <div
-                className="EezStudio_HistoryListComponentContainer"
+                className="EezStudio_HistoryListComponentContainer EezStudio_TermTokens"
                 ref={this.ref}
                 onClick={event => {
                     if (
@@ -1063,41 +1880,7 @@ export class HistoryListComponentClass extends React.Component<{
                     }
                 }}
             >
-                {this.props.history.navigator.hasOlder && (
-                    <LoadMoreButton
-                        icon="material:expand_less"
-                        loadMore={this.loadOlder}
-                    />
-                )}
-                <HistoryItems
-                    appStore={this.props.appStore}
-                    historyItems={this.props.history.items}
-                    selection={this.props.history.selection}
-                    selectHistoryItemsSpecification={
-                        this.props.appStore.selectHistoryItemsSpecification
-                    }
-                    getAllItemsBetween={(
-                        fromItem: IHistoryItem,
-                        toItem: IHistoryItem
-                    ) =>
-                        this.props.history.getAllItemsBetween(fromItem, toItem)
-                    }
-                    isDeletedItemsHistory={
-                        this.props.history ===
-                        this.props.appStore.deletedItemsHistory
-                    }
-                    deleteSelectedHistoryItems={() =>
-                        this.props.history.deleteSelectedHistoryItems()
-                    }
-                    viewType="chat"
-                    thumbnailSize={480}
-                />
-                {this.props.history.navigator.hasNewer && (
-                    <LoadMoreButton
-                        icon="material:expand_more"
-                        loadMore={this.loadNewer}
-                    />
-                )}
+                {this.renderRows()}
             </div>
         );
     }

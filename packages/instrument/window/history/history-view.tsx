@@ -21,7 +21,11 @@ import * as notification from "eez-studio-ui/notification";
 
 import { extensions } from "eez-studio-shared/extensions/extensions";
 
-import { log } from "instrument/window/history/activity-log";
+import {
+    activityLogStore,
+    loadData,
+    log
+} from "instrument/window/history/activity-log";
 
 import type {
     IAppStore,
@@ -37,6 +41,13 @@ import { FiltersComponent } from "instrument/window/history/filters";
 import { Calendar } from "instrument/window/history/calendar";
 import { SessionList } from "instrument/window/history/session/list-view";
 import { Scrapbook } from "instrument/window/history/scrapbook";
+import { TerminalViewState } from "instrument/window/terminal/view-state";
+import { HistoryToolbar } from "instrument/window/terminal/history-toolbar";
+import {
+    SidePanel,
+    SCRAPBOOK_DATA_TYPE
+} from "instrument/window/terminal/side-panel";
+import { SvgIcon } from "instrument/window/terminal/ui";
 
 import { showAddNoteDialog } from "instrument/window/note-dialog";
 import {
@@ -531,6 +542,10 @@ export class HistoryViewComponent extends React.Component<{
     persistId: string;
     simple?: boolean;
     showSideBar: boolean;
+    // the Terminal: toolbar, feed and footer (the command input) in a panel,
+    // the side panel next to it
+    design?: "terminal";
+    footer?: React.ReactNode;
 }> {
     history: HistoryListComponentClass | null;
     sideDock: SideDockComponent2 | null;
@@ -538,14 +553,104 @@ export class HistoryViewComponent extends React.Component<{
 
     searchText: string = "";
 
+    _viewState: TerminalViewState | undefined;
+
+    // a scrapbook item dragged over the feed
+    dropActive = false;
+
     constructor(props: any) {
         super(props);
 
         makeObservable(this, {
             searchText: observable,
+            dropActive: observable,
             onSearchChange: action.bound
         });
     }
+
+    get isTerminalDesign() {
+        return this.props.design == "terminal" && !this.props.simple;
+    }
+
+    get viewState() {
+        if (
+            !this._viewState ||
+            this._viewState.oid != this.props.appStore.history.oid
+        ) {
+            this._viewState = new TerminalViewState(
+                this.props.appStore.history.oid
+            );
+        }
+        return this._viewState;
+    }
+
+    // the end of the feed is in view
+    isAtBottom() {
+        return this.history ? this.history.isAtBottom() : true;
+    }
+
+    // new instrument items came while the feed is not at its end
+    notifyNewItems() {
+        this.viewState.setNewItemsPending(true);
+    }
+
+    onFeedScroll = () => {
+        if (this._viewState?.newItemsPending && this.isAtBottom()) {
+            this._viewState.setNewItemsPending(false);
+        }
+    };
+
+    jumpToPresent = () => {
+        this._viewState?.setNewItemsPending(false);
+        if (this.props.appStore.history.navigator.hasNewer || !this.history) {
+            this.props.appStore.history.calendar.update();
+        } else {
+            this.history.moveToBottom();
+        }
+    };
+
+    // a scrapbook item dropped into the feed: a copy of it in this history
+    onFeedDragOver = action((event: React.DragEvent) => {
+        if (!event.dataTransfer.types.includes(SCRAPBOOK_DATA_TYPE)) {
+            return;
+        }
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        this.dropActive = true;
+    });
+
+    onFeedDragLeave = action((event: React.DragEvent) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+            this.dropActive = false;
+        }
+    });
+
+    onFeedDrop = action((event: React.DragEvent) => {
+        this.dropActive = false;
+        const itemId = event.dataTransfer.getData(SCRAPBOOK_DATA_TYPE);
+        if (!itemId) {
+            return;
+        }
+        event.preventDefault();
+        const entry = activityLogStore.findById(itemId);
+        if (!entry) {
+            return;
+        }
+        const history = this.props.appStore.history;
+        log(
+            history.options.store,
+            {
+                oid: history.oid,
+                type: entry.type,
+                message: entry.message,
+                data: entry.data ?? loadData(activityLogStore, itemId)
+            },
+            {
+                undoable: true,
+                transaction: "Add from scrapbook"
+            }
+        );
+    });
 
     componentDidMount() {
         if (!this.props.simple) {
@@ -622,6 +727,137 @@ export class HistoryViewComponent extends React.Component<{
 
         return null;
     };
+
+    renderSelectHistoryItemsHeader() {
+        const appStore = this.props.appStore;
+        return (
+            appStore.selectHistoryItemsSpecification && (
+                <div className="EezStudio_HistoryHeader EezStudio_SlideInDownTransition">
+                    <div>
+                        {appStore.selectedHistoryItems.size > 0 ? (
+                            `${appStore.selectedHistoryItems.size} selected`
+                        ) : (
+                            <span style={{ display: "flex" }}>
+                                {appStore.selectHistoryItemsSpecification
+                                    .loading && (
+                                    <Loader
+                                        size={24}
+                                        style={{ marginRight: 20 }}
+                                    />
+                                )}
+                                <span>
+                                    {
+                                        appStore.selectHistoryItemsSpecification
+                                            .message
+                                    }
+                                </span>
+                            </span>
+                        )}
+                    </div>
+                    <Toolbar>
+                        {appStore.selectedHistoryItems.size > 1 && (
+                            <ButtonAction
+                                text={
+                                    appStore.selectHistoryItemsSpecification
+                                        .okButtonText
+                                }
+                                title={
+                                    appStore.selectHistoryItemsSpecification
+                                        .okButtonTitle
+                                }
+                                className={
+                                    appStore.selectHistoryItemsSpecification
+                                        .alertDanger
+                                        ? "btn-danger"
+                                        : "btn-primary"
+                                }
+                                onClick={this.onSelectHistoryItemsOk}
+                            />
+                        )}
+                        <ButtonAction
+                            text="Cancel"
+                            title="Cancel"
+                            className="btn-secondary"
+                            onClick={this.onSelectHistoryItemsCancel}
+                        />
+                    </Toolbar>
+                </div>
+            )
+        );
+    }
+
+    renderTerminalDesign(historyComponent: JSX.Element) {
+        const appStore = this.props.appStore;
+        const viewState = this.viewState;
+        const showSidePanel =
+            this.props.showSideBar &&
+            (viewState.sidePanelOpen || appStore.history.search.searchActive);
+
+        const showPill =
+            viewState.newItemsPending ||
+            appStore.history.navigator.hasNewer ||
+            this.jumpToPresentCondition.get();
+
+        return (
+            <div className="EezStudio_Terminal_Main">
+                <section
+                    className="EezStudio_Terminal_HistoryPanel"
+                    aria-label="History"
+                >
+                    {this.props.showSideBar && (
+                        <HistoryToolbar
+                            appStore={appStore}
+                            viewState={viewState}
+                            showSidePanelToggle={true}
+                        />
+                    )}
+                    {this.renderSelectHistoryItemsHeader()}
+                    <div
+                        className={
+                            "EezStudio_Terminal_FeedWrap" +
+                            (this.dropActive ? " dropActive" : "")
+                        }
+                        onDragOver={this.onFeedDragOver}
+                        onDragLeave={this.onFeedDragLeave}
+                        onDrop={this.onFeedDrop}
+                    >
+                        <div
+                            className="EezStudio_HistoryBody EezStudio_Terminal_Feed"
+                            onClick={event => {
+                                if (
+                                    $(event.target).closest(
+                                        ".EezStudio_HistoryItemEnclosure"
+                                    ).length === 0
+                                ) {
+                                    // deselect all items
+                                    appStore.history.selection.selectItems([]);
+                                }
+                            }}
+                            tabIndex={0}
+                        >
+                            {historyComponent}
+                        </div>
+                        {showPill && (
+                            <button
+                                type="button"
+                                className="EezStudio_Terminal_NewItems"
+                                onClick={this.jumpToPresent}
+                            >
+                                {viewState.newItemsPending
+                                    ? "New items"
+                                    : "Jump to present"}
+                                <SvgIcon icon="arrowDown" size={13} />
+                            </button>
+                        )}
+                    </div>
+                    {this.props.footer}
+                </section>
+                {showSidePanel && (
+                    <SidePanel appStore={appStore} viewState={viewState} />
+                )}
+            </div>
+        );
+    }
 
     renderHistoryComponentWithTools(historyComponent: JSX.Element) {
         const appStore = this.props.appStore;
@@ -724,8 +960,13 @@ export class HistoryViewComponent extends React.Component<{
                 appStore={appStore}
                 history={appStore.history}
                 jumpToPresentCondition={this.jumpToPresentCondition}
+                onScroll={this.isTerminalDesign ? this.onFeedScroll : undefined}
             />
         );
+
+        if (this.isTerminalDesign) {
+            return this.renderTerminalDesign(historyComponent);
+        }
 
         if (this.props.simple || !this.props.showSideBar) {
             return historyComponent;
@@ -791,6 +1032,12 @@ export function showHistoryItem(
 }
 
 export function showSessionsList(navigationStore: INavigationStore) {
+    const historyView = navigationStore.mainHistoryView;
+    if (historyView && historyView.isTerminalDesign) {
+        historyView.viewState.openSessions();
+        return;
+    }
+
     const sideDock =
         navigationStore.mainHistoryView &&
         navigationStore.mainHistoryView.sideDock;

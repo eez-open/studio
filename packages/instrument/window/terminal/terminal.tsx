@@ -1,9 +1,9 @@
 import React from "react";
 import { observer } from "mobx-react";
-import { action, makeObservable, observable } from "mobx";
+import { action, makeObservable, observable, runInAction } from "mobx";
+import classNames from "classnames";
 
 import { Splitter } from "eez-studio-ui/splitter";
-import { IconAction } from "eez-studio-ui/action";
 import * as notification from "eez-studio-ui/notification";
 
 import type { InstrumentAppStore } from "instrument/window/app-store";
@@ -19,6 +19,7 @@ import { CommandsBrowser } from "instrument/window/terminal/commands-browser";
 import { parseScpi, SCPI_PART_QUERY } from "eez-studio-shared/scpi-parser";
 import { AppBar } from "instrument/window/app";
 import { TerminalState } from "instrument/window/terminal/terminalState";
+import { Button, IconButton } from "instrument/window/terminal/ui";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -88,6 +89,11 @@ const Input = observer(
             }
         }
 
+        focus(moveCursorToTheEnd: boolean) {
+            this.moveCursorToTheEnd = moveCursorToTheEnd;
+            this.input?.focus();
+        }
+
         handleHelpClick = () => {
             this.props.appStore.toggleHelpVisible();
         };
@@ -96,19 +102,22 @@ const Input = observer(
             this.props.terminalState.command = event.target.value;
         };
 
+        addToCommandsHistory(command: string) {
+            this.commandsHistory.push(command);
+            if (this.commandsHistory.length > CONF_COMMANDS_HISTORY_SIZE) {
+                this.commandsHistory.splice(0, 1);
+            }
+            window.localStorage.setItem(
+                `instrument/${this.props.appStore.history.oid}/window/terminal/commands-history`,
+                JSON.stringify(this.commandsHistory)
+            );
+
+            this.historyItemIndex = undefined;
+        }
+
         sendCommand() {
             if (this.props.terminalState.command) {
-                this.commandsHistory.push(this.props.terminalState.command);
-                if (this.commandsHistory.length > CONF_COMMANDS_HISTORY_SIZE) {
-                    this.commandsHistory.splice(0, 1);
-                }
-                window.localStorage.setItem(
-                    `instrument/${this.props.appStore.history.oid}/window/terminal/commands-history`,
-                    JSON.stringify(this.commandsHistory)
-                );
-
-                this.historyItemIndex = undefined;
-
+                this.addToCommandsHistory(this.props.terminalState.command);
                 this.props.sendCommand();
             }
         }
@@ -182,72 +191,96 @@ const Input = observer(
         };
 
         render() {
+            const instrument = this.props.appStore.instrument;
+            const isConnected = instrument.connection.isConnected;
+            const isScpi = instrument.commandsProtocol == "SCPI";
+            const command = this.props.terminalState.command;
+
             return (
-                <div className="EezStudio_InputContainer">
-                    <div>
-                        {this.props.showDocumentation && (
-                            <IconAction
-                                icon="material:help"
-                                onClick={this.handleHelpClick}
-                                title="Show/hide commands catalog"
-                            />
-                        )}
-                    </div>
-                    <div>
+                <div className="EezStudio_Term_CommandInput">
+                    {this.props.showDocumentation && (
+                        <IconButton
+                            icon="help"
+                            tone="accent"
+                            label="SCPI command help"
+                            pressed={this.props.appStore.helpVisible}
+                            onClick={this.handleHelpClick}
+                        />
+                    )}
+                    <div
+                        className={classNames("EezStudio_Term_CommandField", {
+                            disabled: !isConnected
+                        })}
+                    >
+                        <span
+                            className="EezStudio_Term_CommandPrompt"
+                            aria-hidden="true"
+                        >
+                            &gt;
+                        </span>
                         <input
                             ref={(ref: any) => (this.input = ref)}
-                            className="mousetrap form-control"
+                            className="mousetrap"
                             type="text"
+                            aria-label={isScpi ? "SCPI command" : "Command"}
+                            placeholder={
+                                isConnected
+                                    ? isScpi
+                                        ? "Type a SCPI command, e.g. MEAS:VOLT? CH1"
+                                        : "Type a command"
+                                    : "Connect to send commands"
+                            }
+                            spellCheck={false}
+                            autoComplete="off"
                             onKeyDown={this.handleKeyDown}
-                            value={this.props.terminalState.command}
+                            value={command}
                             onChange={this.handleChange}
-                            disabled={
-                                !this.props.appStore.instrument.connection
-                                    .isConnected
-                            }
+                            disabled={!isConnected}
                         />
-                    </div>
-                    {this.props.appStore.instrument.commandsProtocol !=
-                        "SCPI" && (
-                        <div style={{ paddingLeft: 8 }}>
-                            <select
-                                className="form-select form-control-sm"
-                                value={
-                                    this.props.appStore.instrument
-                                        .commandLineEnding
-                                }
-                                onChange={(
-                                    event: React.ChangeEvent<HTMLSelectElement>
-                                ) => {
-                                    this.props.appStore.instrument.setCommandLineEnding(
-                                        event.currentTarget.value as any
-                                    );
-                                }}
+                        {!command && isConnected && (
+                            <span
+                                className="EezStudio_Term_CommandHint"
+                                aria-hidden="true"
                             >
-                                <option value="no-line-ending">
-                                    No line ending
-                                </option>
-                                <option value="newline">Newline</option>
-                                <option value="carriage-return">
-                                    Carriage return
-                                </option>
-                                <option value="both-nl-and-cr">
-                                    Both NL &amp; CR
-                                </option>
-                            </select>
-                        </div>
-                    )}
-                    <div>
-                        <IconAction
-                            icon="material:play_arrow"
-                            onClick={this.handleSendCommandClick}
-                            enabled={
-                                this.props.appStore.instrument.connection
-                                    .isConnected
-                            }
-                            title="Run command"
-                        />
+                                ↑ ↓ history
+                            </span>
+                        )}
                     </div>
+                    {!isScpi && (
+                        <select
+                            className="form-select EezStudio_Term_LineEnding"
+                            aria-label="Line ending"
+                            value={instrument.commandLineEnding}
+                            onChange={(
+                                event: React.ChangeEvent<HTMLSelectElement>
+                            ) => {
+                                instrument.setCommandLineEnding(
+                                    event.currentTarget.value as any
+                                );
+                            }}
+                        >
+                            <option value="no-line-ending">
+                                No line ending
+                            </option>
+                            <option value="newline">Newline</option>
+                            <option value="carriage-return">
+                                Carriage return
+                            </option>
+                            <option value="both-nl-and-cr">
+                                Both NL &amp; CR
+                            </option>
+                        </select>
+                    )}
+                    <Button
+                        primary
+                        className="EezStudio_Term_SendButton"
+                        trailingIcon="arrowRight"
+                        onClick={this.handleSendCommandClick}
+                        disabled={!isConnected}
+                        title={isConnected ? "Send (Enter)" : "Not connected"}
+                    >
+                        Send
+                    </Button>
                 </div>
             );
         }
@@ -265,6 +298,8 @@ export class TerminalComponent extends React.Component<{
 
     terminalState: TerminalState;
 
+    input: InstanceType<typeof Input> | null = null;
+
     constructor(props: any) {
         super(props);
 
@@ -280,11 +315,63 @@ export class TerminalComponent extends React.Component<{
     };
 
     componentDidMount() {
-        this.props.appStore.terminal = this;
+        runInAction(() => {
+            this.props.appStore.terminal = this;
+        });
     }
 
     componentWillUnmount() {
-        this.props.appStore.terminal = null;
+        if (this.props.appStore.terminal === this) {
+            runInAction(() => {
+                this.props.appStore.terminal = null;
+            });
+        }
+    }
+
+    // used by the feed: "Run again"
+    get canRunCommand() {
+        return this.props.appStore.instrument.connection.isConnected;
+    }
+
+    runCommand(command: string) {
+        this.input?.addToCommandsHistory(command);
+        this.sendCommand(command);
+    }
+
+    // "Run again" with Shift: the command in the input, for editing
+    fillCommand(command: string) {
+        runInAction(() => {
+            this.terminalState.command = command;
+        });
+        this.input?.focus(true);
+    }
+
+    async sendCommand(command: string) {
+        const instrument = this.props.appStore.instrument;
+
+        try {
+            await instrument.connection.acquire(true);
+
+            let hasQuery = false;
+            if (instrument.commandsProtocol == "SCPI") {
+                try {
+                    const parts = parseScpi(command);
+                    hasQuery = !!parts.find(
+                        part => part.tag == SCPI_PART_QUERY
+                    );
+                } catch (err) {}
+            }
+
+            if (hasQuery) {
+                await instrument.connection.query(command);
+            } else {
+                await instrument.connection.send(command);
+            }
+        } catch (err: any) {
+            notification.error(err.toString());
+        } finally {
+            instrument.connection.release();
+        }
     }
 
     render() {
@@ -293,34 +380,16 @@ export class TerminalComponent extends React.Component<{
 
         const input = (
             <Input
+                ref={ref => {
+                    this.input = ref;
+                }}
                 appStore={appStore}
-                sendCommand={async () => {
-                    try {
-                        await instrument.connection.acquire(true);
-
-                        let hasQuery = false;
-                        if (instrument.commandsProtocol == "SCPI") {
-                            try {
-                                const parts = parseScpi(this.terminalState.command);
-                                hasQuery = !!parts.find(
-                                    part => part.tag == SCPI_PART_QUERY
-                                );
-                            } catch (err) {}
-                        }
-
-                        const command = this.terminalState.command;
+                sendCommand={() => {
+                    const command = this.terminalState.command;
+                    runInAction(() => {
                         this.terminalState.command = "";
-
-                        if (hasQuery) {
-                            await instrument.connection.query(command);
-                        } else {
-                            await instrument.connection.send(command);
-                        }
-                    } catch (err: any) {
-                        notification.error(err.toString());
-                    } finally {
-                        instrument.connection.release();
-                    }
+                    });
+                    this.sendCommand(command);
                 }}
                 sendFileToInstrumentHandler={
                     instrument.sendFileToInstrumentHandler
@@ -330,19 +399,9 @@ export class TerminalComponent extends React.Component<{
             />
         );
 
-        let history = (
-            <div className="EezStudio_TerminalBody">
-                <HistoryView
-                    appStore={this.props.appStore}
-                    persistId={"instrument/window/history"}
-                    showSideBar={this.props.showSideBar}
-                />
-            </div>
-        );
-
         const terminal = (
             <div
-                className="EezStudio_TerminalBodyContainer"
+                className="EezStudio_TerminalBodyContainer EezStudio_Terminal EezStudio_TermTokens"
                 onFocus={action(() => {
                     this.inFocus = true;
                 })}
@@ -354,18 +413,24 @@ export class TerminalComponent extends React.Component<{
                     <AppBar appStore={appStore} selectedItem={undefined} />
                 )}
 
-                {history}
-
-                {input}
-
-                {this.props.showShortcuts && (
-                    <ShortcutsToolbar
-                        appStore={appStore}
-                        executeShortcut={shortcut => {
-                            executeShortcut(this.props.appStore, shortcut);
-                        }}
+                <div className="EezStudio_Terminal_Content">
+                    <HistoryView
+                        appStore={this.props.appStore}
+                        persistId={"instrument/window/history"}
+                        showSideBar={this.props.showSideBar}
+                        design="terminal"
+                        footer={input}
                     />
-                )}
+
+                    {this.props.showShortcuts && (
+                        <ShortcutsToolbar
+                            appStore={appStore}
+                            executeShortcut={shortcut => {
+                                executeShortcut(this.props.appStore, shortcut);
+                            }}
+                        />
+                    )}
+                </div>
             </div>
         );
 

@@ -101,11 +101,8 @@ export class NavigationStore {
                     />
                 );
             },
-            renderToolbarButtons: () => {
-                const { DeletedHistoryItemsTools } =
-                    require("instrument/window/history/deleted-history-items-view") as typeof DeletedHistoryItemsModule;
-                return <DeletedHistoryItemsTools appStore={this.appStore} />;
-            }
+            // the actions are in the toolbar of the view
+            renderToolbarButtons: () => <div />
         };
 
         this.scriptsNavigationItem = {

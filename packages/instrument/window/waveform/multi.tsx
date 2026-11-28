@@ -11,7 +11,7 @@ import {
 } from "mobx";
 import { observer } from "mobx-react";
 
-import { objectEqual, formatDateTimeLong } from "eez-studio-shared/util";
+import { objectEqual } from "eez-studio-shared/util";
 import {
     beginTransaction,
     commitTransaction,
@@ -27,7 +27,7 @@ import {
     SelectFromListProperty
 } from "eez-studio-ui/properties";
 import { IListNode, ListItem } from "eez-studio-ui/list";
-import { Icon } from "eez-studio-ui/icon";
+import { AttachmentCard } from "instrument/window/history/feed";
 
 import {
     ChartMode,
@@ -106,27 +106,24 @@ export const ChartHistoryItemComponent = observer(
         setVisibleTimeoutId: any;
 
         render() {
+            const count = this.props.historyItem.linkedWaveforms.length;
             return (
-                <div className="EezStudio_ChartHistoryItem">
-                    <Icon
-                        className="me-3"
-                        icon={"material:insert_chart"}
-                        size={48}
-                    />
-                    <div>
-                        <p>
-                            <small className="EezStudio_HistoryItemDate">
-                                {formatDateTimeLong(
-                                    this.props.historyItem.date
-                                )}
-                            </small>
-                        </p>
+                <AttachmentCard
+                    appStore={this.props.appStore}
+                    historyItem={this.props.historyItem}
+                    icon="chart"
+                    tint="chart"
+                    title="Chart"
+                    subtitle={`${count} waveform${count == 1 ? "" : "s"}`}
+                    preview={
                         <ChartPreview
                             appStore={this.props.appStore}
                             data={this.props.historyItem}
                         />
-                    </div>
-                </div>
+                    }
+                    openWithPreview={true}
+                    audioNote={true}
+                />
             );
         }
     }

@@ -44,12 +44,7 @@ import {
     rowsToHistoryItems,
     updateHistoryItemClass
 } from "instrument/window/history/item-factory";
-import {
-    HistoryViewComponent,
-    moveToTopOfHistory,
-    moveToBottomOfHistory,
-    showHistoryItem
-} from "instrument/window/history/history-view";
+import type { HistoryViewComponent } from "instrument/window/history/history-view";
 import { FileHistoryItem } from "instrument/window/history/items/file";
 import type { ISelection } from "./list-component";
 import { getScrapbookStore } from "instrument/window/history/scrapbook";
@@ -64,7 +59,22 @@ import type { CommandsProtocolType } from "eez-studio-shared/extensions/extensio
 const CONF_START_SEARCH_TIMEOUT = 250;
 const CONF_SINGLE_SEARCH_LIMIT = 1;
 
-const CONF_MAX_NUM_OF_LOADED_ITEMS = 100;
+// the loaded window of the history (the list renders only the rows in view)
+const CONF_MAX_NUM_OF_LOADED_ITEMS = 500;
+
+// the items from the instrument: they don't scroll the Terminal feed to them
+// when it is not at its end
+const INSTRUMENT_TRAFFIC_TYPES = [
+    "instrument/request",
+    "instrument/answer",
+    "instrument/connected",
+    "instrument/disconnected",
+    "instrument/connect-failed",
+    "instrument/file-download",
+    "instrument/file-upload",
+    "instrument/received",
+    "instrument/plotter"
+];
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -102,6 +112,12 @@ export interface IScrapbookStore {
     onActivityLogEntryRemoved(activityLogEntry: IActivityLogEntry): void;
     deleteSelectedHistoryItems(): void;
     selectAllItems(appStore: IAppStore): void;
+}
+
+export interface IHistoryListView {
+    moveToTop(): void;
+    moveToBottom(): void;
+    showHistoryItem(historyItem: IHistoryItem): void;
 }
 
 export interface IInstrumentObject {
@@ -184,7 +200,14 @@ class HistoryCalendar {
     counters = new Map<string, number>();
     showFirstHistoryItemAsSelectedDay: boolean = false;
 
-    lastSelectedDay: Date;
+    lastSelectedDay: Date | undefined;
+
+    // the day shown at the top of the history list (its sticky heading): the
+    // selected day of the calendar, it follows the scrolling
+    dayInView: Date | undefined = undefined;
+    // a day clicked in the calendar stays selected until the user scrolls
+    // (the list can't bring a day near the end to the top)
+    dayInViewPinned = false;
 
     constructor(public history: History) {
         makeObservable(this, {
@@ -193,6 +216,8 @@ class HistoryCalendar {
             counters: observable,
             showFirstHistoryItemAsSelectedDay: observable,
             lastSelectedDay: observable,
+            dayInView: observable,
+            setDayInView: action,
             load: action,
             update: action,
             selectedDay: computed,
@@ -256,6 +281,12 @@ class HistoryCalendar {
     async update(selectedDay?: Date) {
         if (selectedDay) {
             this.lastSelectedDay = selectedDay;
+            this.dayInView = new Date(
+                selectedDay.getFullYear(),
+                selectedDay.getMonth(),
+                selectedDay.getDate()
+            );
+            this.dayInViewPinned = true;
             this.showFirstHistoryItemAsSelectedDay = false;
 
             const rows = await dbQuery(
@@ -287,11 +318,10 @@ class HistoryCalendar {
 
             this.history.displayRows(rows);
 
-            moveToTopOfHistory(
-                this.history.appStore.navigationStore.mainHistoryView
-            );
+            this.history.moveListsToTop();
         } else {
             this.lastSelectedDay = new Date();
+            this.dayInViewPinned = false;
             this.showFirstHistoryItemAsSelectedDay = false;
 
             // display most recent log items
@@ -321,13 +351,15 @@ class HistoryCalendar {
 
             this.history.displayRows(rows);
 
-            moveToBottomOfHistory(
-                this.history.appStore.navigationStore.mainHistoryView
-            );
+            this.history.moveListsToBottom();
         }
     }
 
     get selectedDay() {
+        if (this.dayInView) {
+            return this.dayInView;
+        }
+
         if (this.history.selection.items.length > 0) {
             return this.history.selection.items[0].date;
         }
@@ -337,7 +369,13 @@ class HistoryCalendar {
                 return this.lastSelectedDay;
             }
 
-            const dateFrom = this.history.items[0].date;
+            // the day (from its midnight) has loaded items
+            const firstDate = this.history.items[0].date;
+            const dateFrom = new Date(
+                firstDate.getFullYear(),
+                firstDate.getMonth(),
+                firstDate.getDate()
+            );
             const dateTo =
                 this.history.items[this.history.items.length - 1].date;
             if (
@@ -365,6 +403,19 @@ class HistoryCalendar {
                 this.history.navigator.lastHistoryItem &&
                 this.history.navigator.lastHistoryItem.date
             );
+        }
+    }
+
+    // from the list: after the user scrolled, or when the list changed
+    setDayInView(day: Date | undefined, scrolledByUser: boolean) {
+        if (this.dayInViewPinned) {
+            if (!scrolledByUser) {
+                return;
+            }
+            this.dayInViewPinned = false;
+        }
+        if (day?.getTime() !== this.dayInView?.getTime()) {
+            this.dayInView = day;
         }
     }
 
@@ -445,6 +496,7 @@ class HistorySearch {
             searchActive: observable,
             searchResults: observable,
             searchInProgress: observable,
+            searchText: observable,
             selectedSearchResult: observable,
             search: action,
             doSearch: action,
@@ -652,10 +704,7 @@ class HistorySearch {
                 runInAction(() => {
                     foundItem.historyItem.selected = true;
                 });
-                showHistoryItem(
-                    this.history.appStore.navigationStore.mainHistoryView,
-                    foundItem.historyItem
-                );
+                this.history.showItemInLists(foundItem.historyItem);
             } else {
                 console.warn("History item not found", searchResult);
             }
@@ -753,6 +802,7 @@ class HistoryNavigator {
 
     async loadOlder() {
         if (this.hasOlder) {
+            const generation = this.history.displayGeneration;
             const rows = await dbQuery(
                 "HistoryCalendar loadOlder" +
                     ((this.history as any).emptyTrash
@@ -780,6 +830,10 @@ class HistoryNavigator {
                     LIMIT ?`
             ).all(this.firstHistoryItemTime, CONF_ITEMS_BLOCK_SIZE);
 
+            if (generation != this.history.displayGeneration) {
+                return;
+            }
+
             rows.reverse();
 
             if (rows.length > 0) {
@@ -797,6 +851,7 @@ class HistoryNavigator {
 
     async loadNewer() {
         if (this.hasNewer) {
+            const generation = this.history.displayGeneration;
             const rows = await dbQuery(
                 "HistoryCalendar loadNewer" +
                     ((this.history as any).emptyTrash
@@ -823,6 +878,10 @@ class HistoryNavigator {
                         )
                     LIMIT ?`
             ).all(this.lastHistoryItemTime, CONF_ITEMS_BLOCK_SIZE);
+
+            if (generation != this.history.displayGeneration) {
+                return;
+            }
 
             if (rows.length > 0) {
                 runInAction(() => {
@@ -1198,6 +1257,19 @@ export class History {
         );
         this.calendar.incrementCounter(day);
 
+        // beyond the loaded items (an older part of the history is shown):
+        // it comes when the items up to it are loaded
+        if (this.items.length > 0) {
+            const first = this.items[0];
+            const last = this.items[this.items.length - 1];
+            if (
+                (this.navigator.hasNewer && historyItem.date > last.date) ||
+                (this.navigator.hasOlder && historyItem.date < first.date)
+            ) {
+                return historyItem;
+            }
+        }
+
         let j;
         for (j = 0; j < this.items.length; j++) {
             if (this.items[j].id == historyItem.id) {
@@ -1253,7 +1325,27 @@ export class History {
         return false;
     }
 
+    // incremented when the loaded items are replaced
+    displayGeneration = 0;
+
+    // the lists showing this history (the Terminal, the terminal of the
+    // Scripts, the deleted items): moved by the calendar and the search
+    listViews = new Set<IHistoryListView>();
+
+    moveListsToTop() {
+        this.listViews.forEach(list => list.moveToTop());
+    }
+
+    moveListsToBottom() {
+        this.listViews.forEach(list => list.moveToBottom());
+    }
+
+    showItemInLists(historyItem: IHistoryItem) {
+        this.listViews.forEach(list => list.showHistoryItem(historyItem));
+    }
+
     displayRows(rows: any[]) {
+        this.displayGeneration++;
         this.items.forEach(item => item.dispose());
         this.items = this.rowsToHistoryItems(rows);
         this.itemInTheCenterOfTheView = undefined;
@@ -1284,9 +1376,23 @@ export class History {
         }
     }
 
+    // the loaded items in the order of their date (and id)
+    sortItems() {
+        const compare = (a: IHistoryItem, b: IHistoryItem) =>
+            a.date.getTime() - b.date.getTime() ||
+            (Number(a.id) || 0) - (Number(b.id) || 0);
+        for (let i = 1; i < this.items.length; i++) {
+            if (compare(this.items[i - 1], this.items[i]) > 0) {
+                this.items = this.items.slice().sort(compare);
+                return;
+            }
+        }
+    }
+
     addRowsToEnd(items: IHistoryItem[]) {
         this.items.push(...items);
         this.removeDuplicates();
+        this.sortItems();
         this.freeSomeHistoryItemsFromTopIfTooMany();
     }
 
@@ -1300,6 +1406,7 @@ export class History {
     addRowsToStart(items: IHistoryItem[]) {
         this.items.splice(0, 0, ...items);
         this.removeDuplicates();
+        this.sortItems();
         this.freeSomeHistoryItemsFromBottomIfTooMany();
     }
 
@@ -1318,10 +1425,18 @@ export class History {
             this.addActivityLogEntry(activityLogEntry);
         } else {
             const historyItem = this.addActivityLogEntry(activityLogEntry);
-            showHistoryItem(
-                this.appStore.navigationStore.mainHistoryView,
-                historyItem
-            );
+            const historyView = this.appStore.navigationStore.mainHistoryView;
+            if (
+                historyView &&
+                historyView.isTerminalDesign &&
+                INSTRUMENT_TRAFFIC_TYPES.indexOf(historyItem.type) != -1 &&
+                this.items[this.items.length - 1] === historyItem &&
+                !historyView.isAtBottom()
+            ) {
+                historyView.notifyNewItems();
+            } else {
+                this.showItemInLists(historyItem);
+            }
         }
     }
 
@@ -1531,7 +1646,7 @@ export class History {
 
         this.displayRows(rows);
 
-        moveToTopOfHistory(this.appStore.navigationStore.mainHistoryView);
+        this.moveListsToTop();
     }
 
     getDirectionInfo(historyItem: FileHistoryItem) {

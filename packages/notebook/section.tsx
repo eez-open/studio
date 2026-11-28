@@ -45,10 +45,7 @@ import {
     HistoryTools,
     HistoryView
 } from "instrument/window/history/history-view";
-import {
-    DeletedHistoryItemsTools,
-    DeletedHistoryItemsView
-} from "instrument/window/history/deleted-history-items-view";
+import { DeletedHistoryItemsView } from "instrument/window/history/deleted-history-items-view";
 
 import {
     INotebook,
@@ -432,19 +429,10 @@ export const DetailsView = observer(
         render() {
             if (notebooksHomeSectionStore.showDeletedHistoryItems) {
                 return (
-                    <VerticalHeaderWithBody>
-                        <ToolbarHeader>
-                            <DeletedHistoryItemsTools
-                                appStore={notebooksHomeSectionStore.appStore!}
-                            />
-                        </ToolbarHeader>
-                        <Body>
-                            <DeletedHistoryItemsView
-                                appStore={notebooksHomeSectionStore.appStore!}
-                                persistId={"notebook/deleted-items"}
-                            />
-                        </Body>
-                    </VerticalHeaderWithBody>
+                    <DeletedHistoryItemsView
+                        appStore={notebooksHomeSectionStore.appStore!}
+                        persistId={"notebook/deleted-items"}
+                    />
                 );
             } else {
                 return (
@@ -455,11 +443,18 @@ export const DetailsView = observer(
                             />
                         </ToolbarHeader>
                         <Body>
-                            <HistoryView
-                                appStore={notebooksHomeSectionStore.appStore!}
-                                persistId={"notebook/items"}
-                                showSideBar={true}
-                            />
+                            <div className="EezStudio_Terminal EezStudio_TermTokens">
+                                <div className="EezStudio_Terminal_Content">
+                                    <HistoryView
+                                        appStore={
+                                            notebooksHomeSectionStore.appStore!
+                                        }
+                                        persistId={"notebook/items"}
+                                        showSideBar={true}
+                                        design="terminal"
+                                    />
+                                </div>
+                            </div>
                         </Body>
                     </VerticalHeaderWithBody>
                 );

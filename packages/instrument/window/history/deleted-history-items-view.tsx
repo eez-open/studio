@@ -1,226 +1,191 @@
+// The deleted history items (the trash), in the design of the Terminal: a
+// panel with the toolbar (back, search, restore, delete permanently, empty
+// trash) and the feed, the side panel with the calendar and the search
+// results.
+
 import React from "react";
-import { observable, action, makeObservable } from "mobx";
+import { observable } from "mobx";
 import { observer } from "mobx-react";
-import * as FlexLayout from "flexlayout-react";
 
-import { IconAction, ButtonAction } from "eez-studio-ui/action";
-import { layoutModels, SideDock2 } from "eez-studio-ui/side-dock";
-import { SearchInput } from "eez-studio-ui/search-input";
+import type { IAppStore } from "instrument/window/history/history";
+import { HistoryListComponent } from "instrument/window/history/list-component";
 
-import { IAppStore } from "instrument/window/history/history";
-import {
-    HistoryListComponent,
-    HistoryListComponentClass
-} from "instrument/window/history/list-component";
-import { SearchResults } from "instrument/window/history/search-results";
-import { Calendar } from "instrument/window/history/calendar";
+import { TerminalViewState } from "instrument/window/terminal/view-state";
+import { HistorySearchField } from "instrument/window/terminal/history-toolbar";
+import { SidePanel } from "instrument/window/terminal/side-panel";
+import { Button, IconButton } from "instrument/window/terminal/ui";
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export const DeletedHistoryItemsTools = observer(
-    class DeletedHistoryItemsTools extends React.Component<{
+const DeletedItemsToolbar = observer(
+    class DeletedItemsToolbar extends React.Component<{
         appStore: IAppStore;
+        viewState: TerminalViewState;
     }> {
         render() {
-            let actions = [];
+            const { appStore, viewState } = this.props;
+            const history = appStore.deletedItemsHistory;
+            const selected = history.selection.items.length;
+            const count = history.deletedCount;
 
-            if (
-                this.props.appStore.deletedItemsHistory.selection.items.length >
-                0
-            ) {
-                actions.push(
-                    <IconAction
-                        key="restore"
-                        icon="material:restore"
-                        title="Restore selected history items"
-                        style={{ marginLeft: 20 }}
-                        onClick={
-                            this.props.appStore.deletedItemsHistory
-                                .restoreSelectedHistoryItems
-                        }
-                    />,
-                    <IconAction
-                        key="purge"
-                        color="#dc3545"
-                        icon="material:delete_forever"
-                        title="Purge selected history items"
-                        onClick={
-                            this.props.appStore.deletedItemsHistory
-                                .deleteSelectedHistoryItems
-                        }
-                    />
-                );
-            } else {
-                actions.push(
-                    <ButtonAction
-                        key="emptyTrash"
-                        text="Empty Trash"
-                        icon="material:delete_forever"
-                        title="Purge all deleted history items"
-                        className="btn-sm btn-danger"
-                        onClick={
-                            this.props.appStore.deletedItemsHistory.emptyTrash
-                        }
-                    />
-                );
-            }
-
-            actions.push(
-                <span
-                    key="deletedItems"
-                    style={{ paddingLeft: 10, paddingRight: 20 }}
+            return (
+                <div
+                    className="EezStudio_Term_HistoryToolbar"
+                    role="toolbar"
+                    aria-label="Deleted items"
                 >
-                    {`${
-                        this.props.appStore.deletedItemsHistory.deletedCount
-                    } deleted ${
-                        this.props.appStore.deletedItemsHistory.deletedCount !==
-                        1
-                            ? "items"
-                            : "item"
-                    }`}
-                </span>
-            );
+                    <Button
+                        icon="arrowLeft"
+                        title="Back to the history"
+                        onClick={appStore.navigationStore.navigateToHistory}
+                    >
+                        Back
+                    </Button>
 
-            actions.push(
-                <ButtonAction
-                    key="back"
-                    icon="material:arrow_back"
-                    text="Back"
-                    title={"Go back to the terminal"}
-                    onClick={
-                        this.props.appStore.navigationStore.navigateToHistory
-                    }
-                    className="btn-secondary btn-sm"
-                />
-            );
+                    <span className="EezStudio_Term_ToolbarTitle">
+                        Deleted items
+                        <span className="EezStudio_Term_Badge">{count}</span>
+                    </span>
 
-            return actions;
+                    <HistorySearchField
+                        history={history}
+                        viewState={viewState}
+                    />
+
+                    {selected > 0 ? (
+                        <>
+                            <span className="EezStudio_Term_Caption">
+                                {selected} selected
+                            </span>
+                            <Button
+                                icon="restore"
+                                title="Restore the selected items to the history"
+                                onClick={history.restoreSelectedHistoryItems}
+                            >
+                                Restore
+                            </Button>
+                            <Button
+                                danger
+                                icon="trash"
+                                title="Delete the selected items permanently"
+                                onClick={history.deleteSelectedHistoryItems}
+                            >
+                                Delete permanently
+                            </Button>
+                        </>
+                    ) : (
+                        <Button
+                            danger
+                            icon="trash"
+                            title="Delete all the deleted items permanently"
+                            disabled={count == 0}
+                            onClick={history.emptyTrash}
+                        >
+                            Empty trash
+                        </Button>
+                    )}
+
+                    <IconButton
+                        className="EezStudio_Term_SidePanelToggle"
+                        icon="sidePanel"
+                        label={
+                            viewState.sidePanelOpen
+                                ? "Hide side panel"
+                                : "Show side panel"
+                        }
+                        pressed={viewState.sidePanelOpen}
+                        onClick={() =>
+                            viewState.setSidePanelOpen(!viewState.sidePanelOpen)
+                        }
+                    />
+                </div>
+            );
         }
     }
 );
 
-////////////////////////////////////////////////////////////////////////////////
-
 export const DeletedHistoryItemsView = observer(
     class DeletedHistoryItemsView extends React.Component<{
-        children?: React.ReactNode;
         appStore: IAppStore;
         persistId: string;
     }> {
-        history: HistoryListComponentClass | null;
-        searchText: string = "";
         jumpToPresentCondition = observable.box(false);
 
-        constructor(props: any) {
-            super(props);
+        _viewState: TerminalViewState | undefined;
 
-            makeObservable(this, {
-                searchText: observable,
-                onSearchChange: action.bound
-            });
-        }
-
-        onSelectHistoryItemsCancel = () => {
-            this.props.appStore.selectHistoryItems(undefined);
-        };
-
-        onSearchChange(event: any) {
-            this.searchText = $(event.target).val() as string;
-            this.props.appStore.deletedItemsHistory.search.search(
-                this.searchText
-            );
-        }
-
-        factory = (node: FlexLayout.TabNode) => {
-            var component = node.getComponent();
-
-            const appStore = this.props.appStore;
-
-            if (component === "SearchResults") {
-                return (
-                    <div
-                        style={{
-                            position: "absolute",
-                            width: "100%",
-                            height: "100%",
-                            display: "flex"
-                        }}
-                    >
-                        <SearchResults history={appStore.deletedItemsHistory} />
-                    </div>
-                );
-            } else if (component === "Calendar") {
-                return (
-                    <div
-                        style={{
-                            height: "100%",
-                            overflow: "auto"
-                        }}
-                    >
-                        <Calendar history={appStore.deletedItemsHistory} />
-                    </div>
-                );
+        // the side panel open or closed, kept apart from the Terminal's
+        get viewState() {
+            const oid = this.props.appStore.history.oid + "/deleted";
+            if (!this._viewState || this._viewState.oid != oid) {
+                this._viewState = new TerminalViewState(oid);
             }
-
-            return null;
-        };
+            return this._viewState;
+        }
 
         render() {
-            const historyComponent = (
-                <HistoryListComponent
-                    appStore={this.props.appStore}
-                    ref={ref => (this.history = ref)}
-                    history={this.props.appStore.deletedItemsHistory}
-                    jumpToPresentCondition={this.jumpToPresentCondition}
-                />
-            );
+            const appStore = this.props.appStore;
+            const history = appStore.deletedItemsHistory;
+            const viewState = this.viewState;
 
-            const historyComponentWithTools = (
-                <div className="EezStudio_DeletedHistoryContainer">
-                    <div
-                        className="EezStudio_HistoryBody"
-                        onClick={event => {
-                            if (
-                                $(event.target).closest(
-                                    ".EezStudio_HistoryItemEnclosure"
-                                ).length === 0
-                            ) {
-                                // deselect all items
-                                this.props.appStore.deletedItemsHistory.selection.selectItems(
-                                    []
-                                );
-                            }
-                        }}
-                        tabIndex={0}
-                    >
-                        {historyComponent}
-                    </div>
-                </div>
-            );
-
-            let input = (
-                <SearchInput
-                    searchText={this.searchText}
-                    onClear={action(() => {
-                        this.searchText = "";
-                    })}
-                    onChange={this.onSearchChange}
-                />
-            );
+            const showSidePanel =
+                viewState.sidePanelOpen || history.search.searchActive;
 
             return (
-                <SideDock2
-                    persistId={this.props.persistId + "/side-dock"}
-                    flexLayoutModel={layoutModels.getDeletedHistoryViewModel(
-                        this.props.appStore.deletedItemsHistory.search
-                            .searchActive
-                    )}
-                    factory={this.factory}
-                    header={input}
-                    width={420}
-                >
-                    {historyComponentWithTools}
-                </SideDock2>
+                <div className="EezStudio_Terminal EezStudio_TermTokens">
+                    <div className="EezStudio_Terminal_Content">
+                        <div className="EezStudio_Terminal_Main">
+                            <section
+                                className="EezStudio_Terminal_HistoryPanel"
+                                aria-label="Deleted items"
+                            >
+                                <DeletedItemsToolbar
+                                    appStore={appStore}
+                                    viewState={viewState}
+                                />
+                                <div className="EezStudio_Terminal_FeedWrap">
+                                    <div
+                                        className="EezStudio_HistoryBody EezStudio_Terminal_Feed"
+                                        onClick={event => {
+                                            if (
+                                                $(event.target).closest(
+                                                    ".EezStudio_HistoryItemEnclosure"
+                                                ).length === 0
+                                            ) {
+                                                // deselect all items
+                                                history.selection.selectItems(
+                                                    []
+                                                );
+                                            }
+                                        }}
+                                        tabIndex={0}
+                                    >
+                                        <HistoryListComponent
+                                            appStore={appStore}
+                                            history={history}
+                                            jumpToPresentCondition={
+                                                this.jumpToPresentCondition
+                                            }
+                                        />
+                                    </div>
+                                    {history.deletedCount == 0 &&
+                                        history.items.length == 0 && (
+                                            <div className="EezStudio_Term_FeedEmpty">
+                                                The trash is empty
+                                            </div>
+                                        )}
+                                </div>
+                            </section>
+                            {showSidePanel && (
+                                <SidePanel
+                                    appStore={appStore}
+                                    viewState={viewState}
+                                    history={history}
+                                    tabs={["calendar"]}
+                                />
+                            )}
+                        </div>
+                    </div>
+                </div>
             );
         }
     }

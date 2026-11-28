@@ -20,10 +20,7 @@ import {
     HistoryTools,
     HistoryView
 } from "instrument/window/history/history-view";
-import {
-    DeletedHistoryItemsTools,
-    DeletedHistoryItemsView
-} from "instrument/window/history/deleted-history-items-view";
+import { DeletedHistoryItemsView } from "instrument/window/history/deleted-history-items-view";
 
 import { tabs } from "home/tabs-store";
 import type { IUnit } from "eez-studio-shared/units";
@@ -145,18 +142,30 @@ export const HistorySection = observer(
         }
 
         render() {
-            const historyView = (
-                <HistoryView
-                    appStore={this.appStore}
-                    persistId={"home/history"}
-                    simple={this.props.simple}
-                    showSideBar={true}
-                />
-            );
-
             if (this.props.simple) {
-                return historyView;
+                return (
+                    <HistoryView
+                        appStore={this.appStore}
+                        persistId={"home/history"}
+                        simple={this.props.simple}
+                        showSideBar={true}
+                    />
+                );
             }
+
+            // the panels of the Terminal: toolbar, feed and side panel
+            const historyView = (
+                <div className="EezStudio_Terminal EezStudio_TermTokens">
+                    <div className="EezStudio_Terminal_Content">
+                        <HistoryView
+                            appStore={this.appStore}
+                            persistId={"home/history"}
+                            showSideBar={true}
+                            design="terminal"
+                        />
+                    </div>
+                </div>
+            );
 
             return (
                 <VerticalHeaderWithBody>
@@ -184,17 +193,10 @@ export const DeletedHistoryItemsSection = observer(
 
         render() {
             return (
-                <VerticalHeaderWithBody>
-                    <ToolbarHeader style={{ padding: 5 }}>
-                        <DeletedHistoryItemsTools appStore={getAppStore()} />
-                    </ToolbarHeader>
-                    <Body>
-                        <DeletedHistoryItemsView
-                            appStore={getAppStore()}
-                            persistId={"home/deleted-history-items"}
-                        />
-                    </Body>
-                </VerticalHeaderWithBody>
+                <DeletedHistoryItemsView
+                    appStore={getAppStore()}
+                    persistId={"home/deleted-history-items"}
+                />
             );
         }
     }

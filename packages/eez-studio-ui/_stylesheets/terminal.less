@@ -1,0 +1,2228 @@
+// The Terminal tab of the instrument window: history panel (toolbar, feed,
+// command input), side panel and shortcut bar. The design tokens are the
+// same as the Scope redesign so both tabs look like one app.
+
+.EezStudio_TermTokens {
+    --bg-app: #f5f6f8;
+    --bg-panel: #ffffff;
+    --bg-subtle: #f9fafb;
+    --bg-input-bar: #fcfcfd;
+    --border: #e4e7ec;
+    --border-strong: #d0d5dd;
+    --line: #eaecf0;
+    --line-subtle: #f2f4f7;
+    --text: #101828;
+    --text-2: #475467;
+    --text-3: #667085;
+    --text-4: #98a2b3;
+    --accent: #1d4ed8;
+    --accent-hover: #1e40af;
+    --accent-bg: #e8eefc;
+    --ok: #067647;
+    --ok-dot: #17b26a;
+    --error: #b42318;
+    --error-bg: #fef3f2;
+    --sent: #b54708;
+    --received-bg: #f0f7ff;
+    --note-bg: #fffbeb;
+    --note-border: #fde68a;
+    --seg-bg: #f2f4f7;
+    --selected-bg: #eef4ff;
+    // the days of the calendar by the amount of activity (a heat map)
+    --activity-1-bg: #d1fadf;
+    --activity-1-text: #05603a;
+    --activity-2-bg: #a6f4c5;
+    --activity-2-text: #05603a;
+    --activity-3-bg: #47cd89;
+    --activity-3-text: #053321;
+    --activity-4-bg: #067647;
+    --activity-4-text: #ffffff;
+    --active-row-bg: #eef4ff;
+    --active-row-border: #c7d7fe;
+    --shadow-popover: 0 12px 32px rgba(16, 24, 40, 0.16);
+    --shadow-segment: 0 1px 2px rgba(16, 24, 40, 0.12);
+    --radius-sm: 6px;
+    --radius: 8px;
+    --radius-lg: 10px;
+    --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+
+    --tint-wave-bg: #e8eefc;
+    --tint-wave: #1d4ed8;
+    --tint-image-bg: #fdf2fa;
+    --tint-image: #c11574;
+    --tint-file-bg: #f2f4f7;
+    --tint-file: #475467;
+    --tint-chart-bg: #ecfdf3;
+    --tint-chart: #067647;
+    --tint-list-bg: #fff6ed;
+    --tint-list: #c4320a;
+    --tint-media-bg: #f4f3ff;
+    --tint-media: #5925dc;
+    --tint-script-bg: #eff8ff;
+    --tint-script: #175cd3;
+}
+
+.EezStudio_TermTokens-dark() {
+    --bg-app: #16191c;
+    --bg-panel: #212529;
+    --bg-subtle: #1b1f23;
+    --bg-input-bar: #1e2226;
+    --border: #343a40;
+    --border-strong: #495057;
+    --line: #343a40;
+    --line-subtle: #2b3035;
+    --text: #e9ecef;
+    --text-2: #ced4da;
+    --text-3: #a3abb3;
+    --text-4: #7d868f;
+    --accent: #6ea8fe;
+    --accent-hover: #8bb9fe;
+    --accent-bg: rgba(110, 168, 254, 0.16);
+    --ok: #47cd89;
+    --ok-dot: #17b26a;
+    --error: #f97066;
+    --error-bg: rgba(240, 68, 56, 0.12);
+    --sent: #fdb022;
+    --received-bg: rgba(110, 168, 254, 0.07);
+    --note-bg: rgba(253, 230, 138, 0.09);
+    --note-border: rgba(253, 230, 138, 0.32);
+    --seg-bg: #16191c;
+    --selected-bg: rgba(110, 168, 254, 0.12);
+    --activity-1-bg: rgba(23, 178, 106, 0.18);
+    --activity-1-text: #75e0a7;
+    --activity-2-bg: rgba(23, 178, 106, 0.34);
+    --activity-2-text: #a6f4c5;
+    --activity-3-bg: rgba(23, 178, 106, 0.6);
+    --activity-3-text: #ecfdf3;
+    --activity-4-bg: #17b26a;
+    --activity-4-text: #053321;
+    --active-row-bg: rgba(110, 168, 254, 0.12);
+    --active-row-border: rgba(110, 168, 254, 0.4);
+    --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.5);
+    --shadow-segment: 0 1px 2px rgba(0, 0, 0, 0.5);
+
+    --tint-wave-bg: rgba(110, 168, 254, 0.16);
+    --tint-wave: #8bb9fe;
+    --tint-image-bg: rgba(238, 70, 188, 0.16);
+    --tint-image: #faa7e0;
+    --tint-file-bg: rgba(255, 255, 255, 0.08);
+    --tint-file: #ced4da;
+    --tint-chart-bg: rgba(23, 178, 106, 0.16);
+    --tint-chart: #75e0a7;
+    --tint-list-bg: rgba(247, 144, 9, 0.16);
+    --tint-list: #fdb022;
+    --tint-media-bg: rgba(122, 90, 248, 0.18);
+    --tint-media: #bdb4fe;
+    --tint-script-bg: rgba(46, 144, 250, 0.16);
+    --tint-script: #84caff;
+}
+
+[data-bs-theme="dark"] .EezStudio_TermTokens {
+    .EezStudio_TermTokens-dark();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// shared components
+
+.EezStudio_Term_SvgIcon {
+    flex-shrink: 0;
+}
+
+.EezStudio_Term_IconButton {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-2);
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+        background: var(--bg-app);
+        color: var(--text);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+    }
+
+    &.compact {
+        width: 24px;
+        height: 24px;
+    }
+
+    &.pressed {
+        background: var(--accent-bg);
+        color: var(--accent);
+
+        &:hover:not(:disabled) {
+            background: var(--accent-bg);
+            color: var(--accent);
+        }
+    }
+
+    &.tone-accent,
+    &.tone-accent:hover:not(:disabled) {
+        color: var(--accent);
+    }
+
+    &.tone-danger,
+    &.tone-danger:hover:not(:disabled) {
+        color: var(--error);
+    }
+
+    &:disabled {
+        opacity: 0.4;
+        cursor: default;
+    }
+}
+
+.EezStudio_Term_Button {
+    height: 32px;
+    padding: 0 12px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-panel);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+
+    & > span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    &:hover:not(:disabled) {
+        background: var(--bg-app);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+    }
+
+    &.compact {
+        height: 28px;
+        padding: 0 10px;
+        gap: 5px;
+        font-size: 12px;
+    }
+
+    &.primary {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: #ffffff;
+        font-weight: 600;
+
+        &:hover:not(:disabled) {
+            border-color: var(--accent-hover);
+            background: var(--accent-hover);
+        }
+    }
+
+    &.danger {
+        color: var(--error);
+
+        &:hover:not(:disabled) {
+            border-color: var(--error);
+            background: var(--error-bg);
+        }
+    }
+
+    &.quiet {
+        border-color: transparent;
+        background: transparent;
+        color: var(--text-2);
+
+        &:hover:not(:disabled) {
+            background: var(--bg-app);
+            color: var(--text);
+        }
+    }
+
+    &:disabled {
+        cursor: not-allowed;
+        border-color: var(--border);
+        background: var(--bg-subtle);
+        color: var(--text-3);
+    }
+}
+
+[data-bs-theme="dark"] .EezStudio_Term_Button.primary {
+    color: #101828;
+}
+
+.EezStudio_Term_Segmented {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--radius);
+    background: var(--seg-bg);
+
+    & > button {
+        height: 28px;
+        padding: 0 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-2);
+        font-size: 13px;
+        white-space: nowrap;
+        cursor: pointer;
+
+        &:hover {
+            color: var(--text);
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: -1px;
+        }
+
+        &.selected {
+            background: var(--bg-panel);
+            color: var(--text);
+            font-weight: 600;
+            box-shadow: var(--shadow-segment);
+        }
+    }
+
+    &.stacked {
+        display: flex;
+
+        & > button {
+            flex: 1 1 0;
+            min-width: 0;
+            height: auto;
+            padding: 6px 4px;
+            flex-direction: column;
+            gap: 3px;
+            font-size: 11px;
+        }
+    }
+}
+
+.EezStudio_Term_Popover {
+    position: fixed;
+    z-index: 2000;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-panel);
+    color: var(--text);
+    font-size: 13px;
+    box-shadow: var(--shadow-popover);
+    outline: none;
+}
+
+.EezStudio_Term_Menu {
+    padding: 4px;
+
+    button {
+        display: block;
+        width: 100%;
+        padding: 6px 10px;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text);
+        font-size: 13px;
+        text-align: left;
+        cursor: pointer;
+
+        &:hover:not(:disabled),
+        &:focus-visible {
+            background: var(--bg-app);
+            outline: none;
+        }
+
+        &.danger {
+            color: var(--error);
+        }
+
+        &:disabled {
+            opacity: 0.45;
+            cursor: default;
+        }
+    }
+}
+
+.EezStudio_Term_Kbd {
+    padding: 2px 5px;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    background: var(--bg-subtle);
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 10.5px;
+    line-height: 1;
+    box-shadow: none;
+}
+
+.EezStudio_Term_ToastContainer {
+    position: fixed;
+    left: 16px;
+    bottom: 16px;
+    z-index: 3000;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.EezStudio_Term_Toast {
+    padding: 8px 14px;
+    border-radius: var(--radius);
+    background: #101828;
+    color: #ffffff;
+    font-size: 13px;
+    box-shadow: 0 8px 24px rgba(16, 24, 40, 0.24);
+    animation: EezStudio_Term_ToastIn 0.15s ease-out;
+    transition: opacity 0.2s;
+
+    &.hiding {
+        opacity: 0;
+    }
+}
+
+@keyframes EezStudio_Term_ToastIn {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+.EezStudio_Term_Link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover {
+        text-decoration: underline;
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+        border-radius: 2px;
+    }
+}
+
+.EezStudio_Term_SectionLabel {
+    color: var(--text-3);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.EezStudio_Term_Caption {
+    color: var(--text-3);
+    font-size: 11px;
+}
+
+.EezStudio_Term_Empty {
+    padding: 16px 8px;
+    color: var(--text-3);
+    font-size: 12px;
+    text-align: center;
+}
+
+.EezStudio_Term_Badge {
+    padding: 1px 7px;
+    border-radius: 10px;
+    background: var(--accent-bg);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.EezStudio_Term_Check {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+
+    .form-check-input {
+        margin: 0;
+        flex-shrink: 0;
+    }
+}
+
+.EezStudio_Term_Search {
+    flex: 1 1 220px;
+    min-width: 160px;
+    height: 32px;
+    padding: 0 4px 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-panel);
+    color: var(--text-3);
+
+    input {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        color: var(--text);
+        font-size: 13px;
+
+        &::placeholder {
+            color: var(--text-3);
+        }
+    }
+
+    &:focus-within {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-bg);
+    }
+
+    &.compact {
+        flex: 1 1 auto;
+        min-width: 0;
+        height: 30px;
+    }
+}
+
+.EezStudio_Term_Input {
+    width: 100%;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-sm);
+    background: var(--bg-panel);
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+    box-shadow: 0 0 0 3px var(--accent-bg);
+
+    &[aria-invalid="true"] {
+        border-color: var(--error);
+    }
+}
+
+// a note shown read-only and edited in place (Quill)
+.EezStudio_Term_NoteStrip {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 6px 8px 14px;
+    border: 1px solid var(--note-border);
+    border-radius: var(--radius);
+    background: var(--note-bg);
+    color: var(--text);
+    font-size: 13px;
+
+    .EezStudio_Term_IconButton {
+        margin: -2px 0;
+    }
+
+    &.editing {
+        display: block;
+        padding: 0;
+        overflow: hidden;
+    }
+}
+
+.EezStudio_Term_RichText {
+    flex: 1;
+    min-width: 0;
+
+    &.ql-container.ql-snow {
+        border: 0;
+        font-family: inherit;
+        font-size: 13px;
+        color: var(--text);
+    }
+
+    .ql-editor {
+        padding: 0;
+        min-height: 0;
+        overflow-wrap: anywhere;
+        cursor: inherit;
+
+        // Quill puts the text cursor on its paragraphs
+        * {
+            cursor: inherit;
+        }
+
+        p {
+            margin: 0;
+        }
+    }
+}
+
+.EezStudio_Term_NoteEditor {
+    cursor: auto;
+
+    .ql-toolbar.ql-snow {
+        border: 0;
+        border-bottom: 1px solid var(--note-border);
+        padding: 4px 8px;
+    }
+
+    .ql-container.ql-snow {
+        border: 0;
+        font-family: inherit;
+        font-size: 13px;
+        background: var(--bg-panel);
+    }
+
+    .ql-editor {
+        min-height: 60px;
+        max-height: 240px;
+        padding: 8px 12px;
+        color: var(--text);
+    }
+}
+
+.EezStudio_Term_NoteEditor_Actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 6px 8px;
+    border-top: 1px solid var(--note-border);
+
+    .EezStudio_Term_Caption {
+        margin-right: auto;
+    }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// layout
+
+.EezStudio_Terminal {
+    flex-grow: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--bg-app);
+    color: var(--text);
+    font-size: 13px;
+}
+
+// the same gap and padding as the BB3+ views (.EezStudio_BB3Plus_Page)
+.EezStudio_Terminal_Content {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+}
+
+.EezStudio_Terminal_Main {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 10px;
+    container-type: inline-size;
+}
+
+.EezStudio_Terminal_HistoryPanel {
+    flex: 999 1 560px;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-panel);
+
+    // the selection of the items for a chart
+    .EezStudio_HistoryHeader {
+        border-bottom: 1px solid var(--border);
+    }
+}
+
+// the feed is laid out out of the flow, so its items don't make the panel
+// taller than the tab
+.EezStudio_Terminal_FeedWrap {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 120px;
+
+    &.dropActive::after {
+        content: "";
+        position: absolute;
+        inset: 4px;
+        border: 2px dashed var(--accent);
+        border-radius: var(--radius);
+        background: var(--accent-bg);
+        opacity: 0.5;
+        pointer-events: none;
+    }
+}
+
+// "The trash is empty" over the feed
+.EezStudio_Term_FeedEmpty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-3);
+    font-size: 13px;
+    pointer-events: none;
+}
+
+.EezStudio_HistoryBody.EezStudio_Terminal_Feed {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    outline: none;
+}
+
+.EezStudio_Terminal_NewItems {
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    z-index: 3;
+    height: 28px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transform: translateX(-50%);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    background: var(--bg-panel);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 4px 12px rgba(16, 24, 40, 0.12);
+    cursor: pointer;
+
+    &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// history toolbar
+
+.EezStudio_Term_HistoryToolbar {
+    flex-shrink: 0;
+    padding: 10px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    border-bottom: 1px solid var(--border);
+}
+
+.EezStudio_Term_SessionButton {
+    height: 32px;
+    max-width: 320px;
+    padding: 0 10px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-panel);
+    color: var(--text);
+    cursor: pointer;
+
+    &:hover {
+        background: var(--bg-app);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+    }
+
+    .EezStudio_Term_SvgIcon {
+        color: var(--text-2);
+    }
+}
+
+.EezStudio_Term_SessionButtonLabel {
+    color: var(--text-3);
+    font-size: 11px;
+}
+
+.EezStudio_Term_SessionDot {
+    width: 7px;
+    height: 7px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--accent);
+}
+
+.EezStudio_Term_SessionButtonName {
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 600;
+
+    &.free {
+        text-transform: uppercase;
+    }
+}
+
+.EezStudio_Term_SidePanelToggle {
+    margin-left: auto;
+}
+
+// "Deleted items 5" in the toolbar of the deleted items
+.EezStudio_Term_ToolbarTitle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+// Filters popover
+
+.EezStudio_Term_Filters {
+    display: flex;
+    flex-direction: column;
+    padding: 4px 6px;
+}
+
+.EezStudio_Term_FiltersHeader {
+    padding: 2px 0 6px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    & > span {
+        flex: 1;
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    .EezStudio_Term_Link {
+        font-weight: 500;
+    }
+}
+
+.EezStudio_Term_FiltersGroup {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+
+    .EezStudio_Term_SectionLabel {
+        margin: 2px 2px 4px;
+    }
+}
+
+.EezStudio_Term_FilterRow {
+    margin: 0;
+    padding: 5px 4px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    cursor: pointer;
+
+    &:hover {
+        background: var(--bg-subtle);
+    }
+
+    .form-check-input {
+        margin: 0;
+        flex-shrink: 0;
+    }
+
+    &.empty .EezStudio_Term_FilterLabel {
+        color: var(--text-4);
+    }
+}
+
+.EezStudio_Term_FilterLabel {
+    flex: 1;
+    min-width: 0;
+}
+
+.EezStudio_Term_FilterCount {
+    color: var(--text-3);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.EezStudio_Term_FiltersFooter {
+    margin-top: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+    color: var(--text-3);
+    font-size: 11px;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// feed
+
+// the normal cursor: the text can't be selected (a press drags the row or
+// starts the rubber band selection), only the text of the commands and
+// responses
+.EezStudio_HistoryListComponentContainer.EezStudio_TermTokens {
+    cursor: default;
+    display: block;
+    min-height: 100%;
+    padding: 0 0 16px;
+    background: var(--bg-panel);
+    color: var(--text);
+    font-size: 13px;
+
+    & > .btn {
+        margin-left: 16px !important;
+    }
+}
+
+.EezStudio_Feed_Day {
+    position: relative;
+}
+
+// the rows of the virtual list that are not rendered
+.EezStudio_Feed_VSpace {
+    flex-shrink: 0;
+}
+
+.EezStudio_Feed_DayHeading {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 10px 16px 10px;
+    display: flex;
+    justify-content: center;
+    background: linear-gradient(
+        to bottom,
+        var(--bg-panel) 0%,
+        var(--bg-panel) 60%,
+        transparent 100%
+    );
+    pointer-events: none;
+
+    span {
+        padding: 3px 12px;
+        border-radius: 12px;
+        background: var(--seg-bg);
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        pointer-events: auto;
+    }
+}
+
+.EezStudio_HistoryItemEnclosure.EezStudio_FeedRow {
+    position: relative;
+    margin: 0;
+    padding: 6px 16px;
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: start;
+    border: 0;
+    border-radius: 0;
+
+    &.selected {
+        border: 0;
+        background: var(--selected-bg);
+        box-shadow: inset 3px 0 0 var(--accent);
+    }
+
+    & > input[type="checkbox"] {
+        position: absolute;
+        float: none;
+        left: 2px;
+        top: 12px;
+        margin: 0;
+    }
+
+    &:hover .EezStudio_Feed_RowTools .EezStudio_Term_IconButton {
+        color: var(--text-2);
+    }
+}
+
+.EezStudio_FeedRow_Time {
+    padding-top: 9px;
+    color: var(--text-3);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.EezStudio_FeedRow_Content {
+    min-width: 0;
+}
+
+// rows with one line of text: the time on that line
+.EezStudio_FeedRow_instrument_connected,
+.EezStudio_FeedRow_instrument_disconnected,
+.EezStudio_FeedRow_instrument_connect_failed,
+.EezStudio_FeedRow_instrument_created,
+.EezStudio_FeedRow_instrument_restored,
+.EezStudio_FeedRow_instrument_deleted {
+    &.EezStudio_HistoryItemEnclosure.EezStudio_FeedRow {
+        align-items: center;
+    }
+
+    .EezStudio_FeedRow_Time {
+        padding-top: 0;
+    }
+}
+
+.EezStudio_FeedRow_activity_log_note .EezStudio_FeedRow_Time {
+    padding-top: 10px;
+}
+
+// command and response
+
+.EezStudio_Feed_Scpi {
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-panel);
+    font-family: var(--mono);
+    font-size: 12.5px;
+}
+
+.EezStudio_Feed_ScpiSent,
+.EezStudio_Feed_ScpiReceived {
+    min-height: 34px;
+    padding: 7px 6px 7px 12px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    color: var(--text);
+}
+
+.EezStudio_Feed_ScpiSent .EezStudio_Feed_ScpiArrow {
+    color: var(--sent);
+}
+
+.EezStudio_Feed_ScpiReceived {
+    border-top: 1px solid var(--border);
+    background: var(--received-bg);
+
+    &:first-child {
+        border-top: 0;
+    }
+
+    .EezStudio_Feed_ScpiArrow {
+        color: var(--accent);
+    }
+
+    &.error {
+        background: var(--error-bg);
+        color: var(--error);
+
+        .EezStudio_Feed_ScpiArrow {
+            color: var(--error);
+        }
+    }
+}
+
+.EezStudio_Feed_ScpiArrow {
+    margin-top: 2px;
+}
+
+// as wide as the text: the space after it starts the rubber band selection
+.EezStudio_Feed_ScpiText {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+    color: inherit;
+    font: inherit;
+    line-height: 18px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    cursor: text;
+}
+
+.EezStudio_Feed_ScpiResponse {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+
+    .EezStudio_Term_Link {
+        font-family: system-ui, sans-serif;
+    }
+}
+
+.EezStudio_Feed_RowTools {
+    flex-shrink: 0;
+    margin: -3px 0 -3px auto;
+    display: flex;
+    gap: 2px;
+
+    .EezStudio_Term_IconButton {
+        color: var(--text-4);
+
+        &:focus-visible {
+            color: var(--text);
+        }
+    }
+}
+
+// connects and disconnects
+
+.EezStudio_Feed_DividerItem {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    & > .EezStudio_Feed_Divider {
+        flex: 1;
+    }
+}
+
+.EezStudio_Feed_Divider {
+    min-height: 20px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+}
+
+.EezStudio_Feed_DividerDot {
+    width: 8px;
+    height: 8px;
+    flex-shrink: 0;
+    border-radius: 50%;
+}
+
+.EezStudio_Feed_DividerText {
+    max-width: 75%;
+}
+
+.EezStudio_Feed_DividerLine {
+    flex: 1;
+    min-width: 16px;
+    height: 1px;
+    background: var(--line);
+}
+
+.EezStudio_Feed_Divider.connected {
+    .EezStudio_Feed_DividerDot {
+        background: var(--ok-dot);
+    }
+    .EezStudio_Feed_DividerText {
+        color: var(--ok);
+    }
+}
+
+.EezStudio_Feed_Divider.disconnected,
+.EezStudio_Feed_Divider.created {
+    .EezStudio_Feed_DividerDot {
+        border: 1.5px solid var(--text-4);
+    }
+    .EezStudio_Feed_DividerText {
+        color: var(--text-2);
+    }
+}
+
+.EezStudio_Feed_Divider.failed {
+    .EezStudio_Feed_DividerDot {
+        background: var(--error);
+    }
+    .EezStudio_Feed_DividerText {
+        color: var(--error);
+    }
+}
+
+.EezStudio_Feed_DividerError {
+    color: var(--error);
+}
+
+// notes on their own
+
+.EezStudio_Feed_NoteItem {
+    max-width: 760px;
+}
+
+// attachment cards
+
+.EezStudio_Feed_Card {
+    max-width: 760px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-panel);
+}
+
+.EezStudio_Feed_CardHeader {
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid var(--line-subtle);
+}
+
+.EezStudio_Feed_CardIcon {
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius);
+
+    &.tint-wave {
+        background: var(--tint-wave-bg);
+        color: var(--tint-wave);
+    }
+    &.tint-image {
+        background: var(--tint-image-bg);
+        color: var(--tint-image);
+    }
+    &.tint-file {
+        background: var(--tint-file-bg);
+        color: var(--tint-file);
+    }
+    &.tint-chart {
+        background: var(--tint-chart-bg);
+        color: var(--tint-chart);
+    }
+    &.tint-list {
+        background: var(--tint-list-bg);
+        color: var(--tint-list);
+    }
+    &.tint-media {
+        background: var(--tint-media-bg);
+        color: var(--tint-media);
+    }
+    &.tint-script {
+        background: var(--tint-script-bg);
+        color: var(--tint-script);
+    }
+    &.tint-error {
+        background: var(--error-bg);
+        color: var(--error);
+    }
+}
+
+.EezStudio_Feed_CardTitles {
+    flex: 1;
+    min-width: 0;
+}
+
+.EezStudio_Feed_CardTitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.EezStudio_Feed_CardSubtitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-3);
+    font-size: 11px;
+}
+
+.EezStudio_Feed_CardTags {
+    max-width: 55%;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+}
+
+.EezStudio_Feed_Tag {
+    padding: 1px 8px;
+    border-radius: 10px;
+    background: var(--seg-bg);
+    color: var(--text-2);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+
+    &.colored {
+        background: color-mix(in srgb, var(--tag-color) 14%, transparent);
+        color: var(--tag-color);
+        font-weight: 600;
+    }
+}
+
+.EezStudio_Feed_CardBody {
+    padding: 10px 12px 0;
+    color: var(--text-2);
+    font-size: 12px;
+
+    p {
+        margin: 0;
+    }
+}
+
+.EezStudio_Feed_CardStatus {
+    color: var(--text-2);
+    font-size: 12px;
+
+    &.error {
+        color: var(--error);
+    }
+}
+
+.EezStudio_Feed_CardProgress {
+    height: 4px;
+    margin-top: 6px;
+    max-width: 320px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--line);
+
+    & > div {
+        height: 100%;
+        background: var(--accent);
+        transition: width 0.2s;
+    }
+}
+
+.EezStudio_Feed_CardDescription {
+    color: var(--text-3);
+    font-size: 11px;
+
+    code {
+        color: var(--text-2);
+        font-family: var(--mono);
+        overflow-wrap: anywhere;
+    }
+}
+
+// taller for a DLOG with more channels (--preview-height from the card)
+.EezStudio_Feed_CardPreview {
+    height: var(--preview-height, 260px);
+    margin: 10px 12px 0;
+    display: flex;
+    align-items: stretch;
+    justify-content: stretch;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--bg-panel);
+
+    & > .EezStudio_ItemPreview,
+    & > .EezStudio_UnzoomedPreviewBody,
+    & > div {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+    }
+
+    .EezStudio_UnzoomedPreviewBody {
+        cursor: zoom-in;
+
+        &.EezStudio_ImagePreview {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--bg-subtle);
+
+            img {
+                width: 100%;
+                height: 100%;
+                object-fit: contain;
+                background: transparent;
+            }
+        }
+
+        &.EezStudio_PdfPreview {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+
+            & > img {
+                width: auto;
+                height: 100%;
+            }
+        }
+
+        &.EezStudio_ChartPreview {
+            padding: 4px;
+
+            // all the charts (one per DLOG channel) share the height
+            .EezStudio_ChartView {
+                width: 100% !important;
+                height: 100% !important;
+                display: flex;
+                flex-direction: column;
+                overflow: hidden !important;
+            }
+
+            .EezStudio_ChartContainer {
+                flex: 1 1 0;
+                min-height: 0;
+            }
+
+            .EezStudio_ChartView svg.EezStudio_Chart {
+                height: 100%;
+            }
+
+            .EezStudio_ChartView svg.EezStudio_Chart_XAxis {
+                height: 24px;
+                flex-shrink: 0;
+            }
+        }
+
+        &.EezStudio_PlotlyPreview,
+        &.EezStudio_TabulatorPreview {
+            overflow: hidden;
+        }
+    }
+
+    // audio and video players at their own height
+    &:has(.EezStudio_Feed_CardMedia) {
+        height: auto;
+        border: 0;
+
+        audio {
+            width: 100%;
+        }
+
+        video {
+            max-width: 100%;
+            max-height: 240px;
+        }
+    }
+}
+
+.EezStudio_Feed_CardNote {
+    margin: 10px 12px 0;
+}
+
+.EezStudio_Feed_CardMediaNote {
+    margin: 10px 12px 0;
+}
+
+.EezStudio_Feed_CardActions {
+    padding: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.EezStudio_Feed_Spacer {
+    flex: 1;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// command input
+
+.EezStudio_Term_CommandInput {
+    flex-shrink: 0;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-input-bar);
+}
+
+.EezStudio_Term_CommandField {
+    flex: 1;
+    min-width: 0;
+    height: 38px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--bg-panel);
+    font-family: var(--mono);
+    font-size: 13px;
+
+    input {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+
+        &::placeholder {
+            color: var(--text-3);
+        }
+    }
+
+    &:focus-within {
+        padding: 0 11.5px;
+        border: 1.5px solid var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-bg);
+    }
+
+    &.disabled {
+        background: var(--bg-subtle);
+    }
+}
+
+.EezStudio_Term_CommandPrompt {
+    color: var(--text-4);
+    user-select: none;
+}
+
+.EezStudio_Term_CommandHint {
+    color: var(--text-3);
+    font-family: system-ui, sans-serif;
+    font-size: 11px;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.EezStudio_Term_LineEnding {
+    width: auto;
+    height: 38px;
+    font-size: 12px;
+}
+
+.EezStudio_Term_Button.EezStudio_Term_SendButton {
+    height: 38px;
+    padding: 0 18px;
+    border-radius: var(--radius);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// side panel
+
+.EezStudio_Term_SidePanel {
+    flex: 1 1 300px;
+    min-width: 260px;
+    max-width: 320px;
+    min-height: 0;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-panel);
+}
+
+// under the history (narrow): the full width
+@container (max-width: 900px) {
+    .EezStudio_Term_SidePanel {
+        max-width: none;
+        flex-basis: 100%;
+    }
+
+    .EezStudio_Terminal_FeedWrap {
+        min-height: 260px;
+    }
+}
+
+// the title of a side panel with one part only (the deleted items)
+.EezStudio_Term_SidePanelTitle {
+    flex: 1;
+    padding: 4px 2px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.EezStudio_Term_SidePanelTabs {
+    flex-shrink: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+
+    .EezStudio_Term_Segmented {
+        flex: 1;
+        min-width: 0;
+    }
+}
+
+.EezStudio_Term_SidePanelContent {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 200px;
+
+    // room for the focus rings and the outline of the selected day
+    & > div {
+        position: absolute;
+        inset: -3px;
+        padding: 3px;
+        overflow: auto;
+    }
+}
+
+// search results
+
+.EezStudio_Term_SearchResults {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.EezStudio_Term_SearchResultsHeader {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 600;
+
+    & > span:first-child {
+        flex: 1;
+    }
+}
+
+.EezStudio_Term_SearchResultsList {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.EezStudio_Term_SearchResult {
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover {
+        background: var(--bg-subtle);
+    }
+
+    &.selected {
+        border-color: var(--active-row-border);
+        background: var(--active-row-bg);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -1px;
+    }
+}
+
+.EezStudio_Term_SearchResultDate {
+    color: var(--text-3);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.EezStudio_Term_SearchResultInfo {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow-wrap: anywhere;
+
+    .plain-text {
+        display: inline;
+    }
+
+    .EezStudio_Balloon,
+    .EezStudio_PropertyList,
+    table,
+    td {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+    }
+}
+
+// calendar
+
+// all the months with activity in a column, the caption stays at the bottom
+.EezStudio_Term_Calendar {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.EezStudio_Term_CalendarMonth {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.EezStudio_Term_CalendarHeader {
+    padding: 0 2px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.EezStudio_Term_CalendarGrid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px 2px;
+}
+
+.EezStudio_Term_Weekday {
+    padding: 2px 0;
+    color: var(--text-3);
+    font-size: 10px;
+    text-align: center;
+}
+
+.EezStudio_Term_Day {
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    cursor: default;
+
+    &.activity {
+        font-weight: 600;
+        cursor: pointer;
+
+        &:hover {
+            filter: brightness(0.95);
+        }
+    }
+
+    // darker with more activity: 1-24, 25-74, 75-199, 200 and more items
+    &.activity-1 {
+        background: var(--activity-1-bg);
+        color: var(--activity-1-text);
+    }
+    &.activity-2 {
+        background: var(--activity-2-bg);
+        color: var(--activity-2-text);
+    }
+    &.activity-3 {
+        background: var(--activity-3-bg);
+        color: var(--activity-3-text);
+    }
+    &.activity-4 {
+        background: var(--activity-4-bg);
+        color: var(--activity-4-text);
+    }
+
+    &.today {
+        background: var(--accent);
+        color: #ffffff;
+        font-weight: 700;
+    }
+
+    // a ring, not an outline: Bootstrap removes the outline of a button
+    // focused by the mouse (the day just clicked)
+    &.selected {
+        box-shadow: inset 0 0 0 2px var(--accent);
+    }
+
+    &.today.selected {
+        box-shadow:
+            0 0 0 2px var(--bg-panel),
+            0 0 0 4px var(--accent);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+    }
+}
+
+[data-bs-theme="dark"] .EezStudio_Term_Day.today {
+    color: #101828;
+}
+
+.EezStudio_Term_CalendarCaption {
+    position: sticky;
+    bottom: -3px;
+    margin-top: auto;
+    padding: 6px 2px 3px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--bg-panel);
+}
+
+// Less [] [] [] [] More
+.EezStudio_Term_ActivityLegend {
+    display: inline-flex;
+    gap: 2px;
+}
+
+.EezStudio_Term_ActivitySwatch {
+    width: 10px;
+    height: 10px;
+    flex-shrink: 0;
+    border-radius: 3px;
+
+    &.activity-1 {
+        background: var(--activity-1-bg);
+    }
+    &.activity-2 {
+        background: var(--activity-2-bg);
+    }
+    &.activity-3 {
+        background: var(--activity-3-bg);
+    }
+    &.activity-4 {
+        background: var(--activity-4-bg);
+    }
+}
+
+// sessions
+
+.EezStudio_Term_Sessions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.EezStudio_Term_SessionsTop {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.EezStudio_Term_SessionsList {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    & > div > .EezStudio_Term_SectionLabel {
+        margin: 8px 6px 4px;
+    }
+
+    & > div:first-child > .EezStudio_Term_SectionLabel {
+        margin-top: 0;
+    }
+}
+
+.EezStudio_Term_SessionRow {
+    position: relative;
+    margin-bottom: 2px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+
+    &:hover {
+        background: var(--bg-subtle);
+    }
+
+    &.active {
+        border-color: var(--active-row-border);
+        background: var(--active-row-bg);
+    }
+
+    &.free .EezStudio_Term_SessionName {
+        text-transform: uppercase;
+    }
+
+    &:hover .EezStudio_Term_SessionMore,
+    .EezStudio_Term_SessionMore:focus-visible {
+        opacity: 1;
+    }
+}
+
+.EezStudio_Term_SessionButtonRow {
+    width: 100%;
+    padding: 7px 34px 7px 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+
+    &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -1px;
+    }
+}
+
+.EezStudio_Term_SessionLine1 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.EezStudio_Term_SessionName {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+}
+
+.EezStudio_Term_SessionLine2 {
+    color: var(--text-3);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.EezStudio_Term_ActiveBadge {
+    flex-shrink: 0;
+    padding: 1px 6px;
+    border: 1px solid var(--active-row-border);
+    border-radius: 10px;
+    background: var(--bg-panel);
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+}
+
+.EezStudio_Term_SessionMore {
+    position: absolute;
+    top: 7px;
+    right: 6px;
+    opacity: 0;
+}
+
+.EezStudio_Term_SessionRename {
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.EezStudio_Term_Collapsed {
+    margin-top: 10px;
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius);
+    color: var(--text-2);
+    font-size: 13px;
+
+    .EezStudio_Term_Link {
+        font-size: 13px;
+    }
+}
+
+.EezStudio_Term_DeletedLink {
+    align-self: flex-start;
+    margin: 12px 6px 0;
+    font-weight: 500;
+}
+
+.EezStudio_Term_SidePanelContent > div.EezStudio_Term_DeletedSessions {
+    overflow: hidden;
+    display: flex;
+}
+
+// scrapbook
+
+.EezStudio_Term_SidePanelContent > div.EezStudio_Term_Scrapbook {
+    overflow-x: hidden;
+}
+
+.EezStudio_Term_Scrapbook {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.EezStudio_Term_ScrapbookTop {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 8px;
+
+    .EezStudio_Term_Check {
+        gap: 6px;
+        font-size: 12px;
+    }
+}
+
+.EezStudio_Term_Size {
+    margin: 0 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-3);
+    font-size: 12px;
+
+    input {
+        width: 80px;
+    }
+}
+
+.EezStudio_Term_ScrapGrid {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 8px;
+    border-radius: var(--radius);
+
+    &.columns-1 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    &.columns-3 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    &.dragOver {
+        outline: 2px dashed var(--accent);
+        outline-offset: 3px;
+    }
+
+    .EezStudio_Term_Empty {
+        grid-column: 1 / -1;
+    }
+}
+
+.EezStudio_Term_ScrapCard {
+    min-width: 0;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg-panel);
+    cursor: grab;
+
+    &.selected {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 1px var(--accent);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+    }
+}
+
+.EezStudio_Term_ScrapThumb {
+    height: 96px;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    color: var(--text-4);
+    pointer-events: none;
+
+    img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    & > .EezStudio_ItemPreview,
+    & > .EezStudio_UnzoomedPreviewBody {
+        width: 100%;
+        height: 100%;
+        padding: 0 !important;
+    }
+
+    .EezStudio_ChartView {
+        width: 100% !important;
+        height: 100% !important;
+    }
+
+    .EezStudio_ChartView svg {
+        height: 94px !important;
+    }
+
+    .EezStudio_Chart_Title,
+    svg.EezStudio_Chart_XAxis {
+        display: none;
+    }
+
+    .columns-1 & {
+        height: 140px;
+    }
+
+    .columns-3 & {
+        height: 64px;
+    }
+}
+
+.EezStudio_Term_ScrapTitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.EezStudio_Term_ScrapMeta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-3);
+    font-size: 11px;
+}
+
+.EezStudio_Term_ScrapNote {
+    max-height: 6.4em;
+    margin-top: 4px;
+    padding: 4px 8px;
+    overflow: hidden;
+    border: 1px solid var(--note-border);
+    border-radius: var(--radius-sm);
+    background: var(--note-bg);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+// where a dragged item goes: over the gap between the cards, it doesn't move
+// them (the place under the pointer would change)
+.EezStudio_Term_ScrapDropMark {
+    position: absolute;
+    border-radius: 2px;
+    background: var(--accent);
+    pointer-events: none;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// shortcut bar
+
+.EezStudio_Term_ShortcutBar {
+    flex-shrink: 0;
+    max-height: 40%;
+    padding: 10px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 18px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-panel);
+}
+
+.EezStudio_Term_ShortcutGroup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.EezStudio_Term_ShortcutGroupLabel {
+    color: var(--text-3);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.EezStudio_Term_Shortcut {
+    height: 30px;
+    padding: 0 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-panel);
+    color: var(--text);
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover {
+        background: var(--bg-app);
+    }
+
+    &.pressed {
+        background: var(--accent-bg);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+    }
+
+    &.disabled {
+        color: var(--text-3);
+        cursor: not-allowed;
+
+        &:hover {
+            background: var(--bg-panel);
+        }
+
+        .EezStudio_Term_ShortcutStripe {
+            opacity: 0.4;
+        }
+    }
+}
+
+.EezStudio_Term_ShortcutStripe {
+    width: 4px;
+    height: 16px;
+    flex-shrink: 0;
+    border-radius: 2px;
+}
+
+.EezStudio_Term_ShortcutKey.inactive {
+    opacity: 0.55;
+}
+
+.EezStudio_Term_Button.EezStudio_Term_AddShortcut {
+    margin-left: auto;
+}

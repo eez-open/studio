@@ -84,6 +84,7 @@ export class InstrumentAppStore implements IEditor {
         makeObservable(this, {
             helpVisible: observable,
             filters: observable,
+            terminal: observable.ref,
             selectHistoryItemsSpecification: observable,
             selectedHistoryItems: observable,
             instrumentLists: observable,

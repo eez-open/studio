@@ -2,13 +2,12 @@ import React from "react";
 import { computed, makeObservable } from "mobx";
 import { observer } from "mobx-react";
 
-import { formatDateTimeLong } from "eez-studio-shared/util";
-
 import { getConnectionParametersInfo } from "instrument/connection/connection-renderer";
 
 import type { IAppStore } from "instrument/window/history/history";
 import { HistoryItem } from "instrument/window/history/item";
 import { HistoryItemInstrumentInfo } from "../HistoryItemInstrumentInfo";
+import { ConnectionDivider } from "instrument/window/history/feed";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -46,29 +45,19 @@ export const ConnectedHistoryItemComponent = observer(
         }
 
         render() {
+            const address = this.message.connectionParameters
+                ? getConnectionParametersInfo(this.message.connectionParameters)
+                : "";
             return (
-                <div className="EezStudio_ConnectedHistoryItem">
-                    <p>
-                        <HistoryItemInstrumentInfo
-                            appStore={this.props.appStore}
-                            historyItem={this.props.historyItem}
-                        />
-                        <small className="EezStudio_HistoryItemDate">
-                            {formatDateTimeLong(this.props.historyItem.date)}
-                        </small>
-                        <span>
-                            CONNECTED
-                            {this.message.connectionParameters
-                                ? " to " +
-                                  getConnectionParametersInfo(
-                                      this.message.connectionParameters
-                                  )
-                                : ""}
-                        </span>
-                    </p>
-                    {this.props.historyItem.getSourceDescriptionElement(
-                        this.props.appStore
-                    )}
+                <div className="EezStudio_Feed_DividerItem">
+                    <HistoryItemInstrumentInfo
+                        appStore={this.props.appStore}
+                        historyItem={this.props.historyItem}
+                    />
+                    <ConnectionDivider
+                        kind="connected"
+                        text={address ? `Connected to ${address}` : "Connected"}
+                    />
                 </div>
             );
         }
@@ -79,7 +68,7 @@ export class ConnectedHistoryItem extends HistoryItem {
     getClipboardText() {
         const connectionParameters = this.messageObject.connectionParameters;
         return (
-            "CONNECTED" +
+            "Connected" +
             (connectionParameters
                 ? " to " + getConnectionParametersInfo(connectionParameters)
                 : "")

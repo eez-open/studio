@@ -6,11 +6,6 @@ import { observer } from "mobx-react";
 import type * as TabulatorModule from "tabulator-tables";
 import type * as LuxonModule from "luxon";
 
-import { formatDateTimeLong } from "eez-studio-shared/util";
-
-import { Toolbar } from "eez-studio-ui/toolbar";
-import { IconAction } from "eez-studio-ui/action";
-import { Icon } from "eez-studio-ui/icon";
 import * as notification from "eez-studio-ui/notification";
 
 import { logUpdate } from "instrument/window/history/activity-log";
@@ -18,8 +13,7 @@ import { logUpdate } from "instrument/window/history/activity-log";
 import type { IAppStore } from "instrument/window/history/history";
 import { HistoryItem } from "instrument/window/history/item";
 
-import { HistoryItemInstrumentInfo } from "../HistoryItemInstrumentInfo";
-import { TABULATOR_ICON } from "project-editor/ui-components/icons";
+import { AttachmentCard } from "instrument/window/history/feed";
 
 import { HistoryItemPreview } from "instrument/window/history/item-preview";
 import { readTextFile, writeTextFile } from "eez-studio-shared/util-electron";
@@ -243,61 +237,15 @@ export const TabulatorHistoryItemComponent = observer(
         render() {
             this.options;
 
-            const actions = (
-                <Toolbar>
-                    <IconAction
-                        icon="material:save"
-                        title="Save as CSV file"
-                        onClick={this.onExportCSV}
-                        overlayText={"CSV"}
-                        enabled={!this.actionInProgress}
-                    />
-
-                    <IconAction
-                        icon="material:file_download"
-                        title="Export to JSON file"
-                        onClick={this.onExportJSON}
-                        overlayText={"JSON"}
-                        style={{ marginLeft: 10 }}
-                        enabled={!this.actionInProgress}
-                    />
-
-                    <IconAction
-                        icon="material:file_upload"
-                        title="Import from JSON file"
-                        onClick={this.onImportJSON}
-                        overlayText={"JSON"}
-                        style={{ marginLeft: 5 }}
-                        enabled={!this.actionInProgress}
-                    />
-                    {this.props.historyItem.renderAddNoteAction(
-                        this.props.appStore
-                    )}
-                    {this.props.historyItem.renderAddMediaNoteAction(
-                        this.props.appStore
-                    )}
-                </Toolbar>
-            );
-
             return (
-                <div className="EezStudio_TabulatorHistoryItem">
-                    <Icon className="me-3" icon={TABULATOR_ICON} size={48} />
-                    <div>
-                        <p>
-                            <HistoryItemInstrumentInfo
-                                appStore={this.props.appStore}
-                                historyItem={this.props.historyItem}
-                            />
-                            <small className="EezStudio_HistoryItemDate">
-                                {formatDateTimeLong(
-                                    this.props.historyItem.date
-                                )}
-                            </small>
-                        </p>
-                        {this.props.historyItem.getSourceDescriptionElement(
-                            this.props.appStore
-                        )}
-
+                <AttachmentCard
+                    appStore={this.props.appStore}
+                    historyItem={this.props.historyItem}
+                    icon="table"
+                    tint="list"
+                    title="Table"
+                    subtitle="Tabulator"
+                    preview={
                         <HistoryItemPreview
                             className="EezStudio_TabulatorPreview"
                             zoom={this.zoom}
@@ -306,14 +254,30 @@ export const TabulatorHistoryItemComponent = observer(
                         >
                             <div ref={this.tabulatorDivRef}></div>
                         </HistoryItemPreview>
-
-                        {actions}
-                        {this.props.historyItem.renderNote(this.props.appStore)}
-                        {this.props.historyItem.renderMediaNote(
-                            this.props.appStore
-                        )}
-                    </div>
-                </div>
+                    }
+                    openWithPreview={true}
+                    actions={[
+                        {
+                            label: "Export CSV",
+                            icon: "file",
+                            onClick: this.onExportCSV,
+                            disabled: this.actionInProgress
+                        },
+                        {
+                            label: "Export JSON",
+                            icon: "download",
+                            onClick: this.onExportJSON,
+                            disabled: this.actionInProgress
+                        },
+                        {
+                            label: "Import JSON",
+                            icon: "upload",
+                            onClick: this.onImportJSON,
+                            disabled: this.actionInProgress
+                        }
+                    ]}
+                    audioNote={true}
+                />
             );
         }
     }

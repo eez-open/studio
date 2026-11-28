@@ -21,7 +21,7 @@ import {
 import { createHistoryItem } from "instrument/window/history/item-factory";
 import type { IAppStore, History } from "instrument/window/history/history";
 
-function isHomeHistoryAppStore(appStore: IAppStore) {
+export function isHomeHistoryAppStore(appStore: IAppStore) {
     return appStore.instrument.id === "0";
 }
 
@@ -45,6 +45,8 @@ class Selection {
 class ScrapbookStore {
     _items: IHistoryItem[] = [];
     thumbnailSize = 240;
+    // the cards in the Scrapbook tab of the Terminal side panel: 1, 2 or 3
+    columns = 2;
     showAll = true;
     selection = new Selection();
 
@@ -52,6 +54,7 @@ class ScrapbookStore {
         makeObservable<ScrapbookStore, "deleteItemById">(this, {
             _items: observable,
             thumbnailSize: observable,
+            columns: observable,
             showAll: observable,
             deleteItemById: action,
             onUpdateActivityLogEntry: action,
@@ -102,6 +105,25 @@ class ScrapbookStore {
                 localStorage.setItem(
                     `instrument/scrapbook/thumbnail-size`,
                     JSON.stringify(thumbnailSize)
+                )
+        );
+
+        //
+
+        const columnsStr = localStorage.getItem(`instrument/scrapbook/columns`);
+        if (columnsStr) {
+            const columns = JSON.parse(columnsStr);
+            if (columns == 1 || columns == 2 || columns == 3) {
+                this.columns = columns;
+            }
+        }
+
+        reaction(
+            () => this.columns,
+            columns =>
+                localStorage.setItem(
+                    `instrument/scrapbook/columns`,
+                    JSON.stringify(columns)
                 )
         );
 
