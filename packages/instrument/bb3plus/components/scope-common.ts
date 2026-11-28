@@ -5,8 +5,13 @@ import type {
     ScopeAxisMode
 } from "instrument/bb3plus/BB3PlusInstrument";
 import { getUnitName, formatNumber } from "instrument/bb3plus/fields-model";
+import {
+    formatDigits,
+    formatSeconds
+} from "instrument/bb3plus/scope-measurements";
 
-// the trigger point handle, on a dark and on a light background
+// the trigger point handle, the trigger level line and its tag, on a dark
+// and on a light background
 export const TRIGGER_COLOR_DARK = "#FFB020";
 export const TRIGGER_COLOR_LIGHT = "#E08A00";
 
@@ -56,6 +61,42 @@ export function withSign(text: string, value: number, sign: boolean) {
         return "−" + text.replace(/^-/, "");
     }
     return sign && value > 0 ? "+" + text : text;
+}
+
+// The time of a marker (seconds) with 4 significant digits, the typographic
+// minus, a plus before a positive time if sign; "—" if it isn't a number.
+export function formatMarkerTime(seconds: number, sign: boolean) {
+    if (!isFinite(seconds)) {
+        return "—";
+    }
+    return withSign(formatSeconds(seconds), seconds, sign);
+}
+
+// a value at a marker with 4 significant digits and the unit (see
+// formatMarkerTime)
+export function formatMarkerValue(value: number, unit: string, sign = false) {
+    if (!isFinite(value)) {
+        return "—";
+    }
+    return (
+        withSign(formatDigits(value), value, sign) + (unit ? " " + unit : "")
+    );
+}
+
+// the change of the values per time: per second, per ms or per us, so the
+// value has no more than 3 digits before the point
+export function formatSlope(slope: number, unit: string) {
+    if (!isFinite(slope)) {
+        return "—";
+    }
+    const abs = Math.abs(slope);
+    const [value, time] =
+        abs >= 1e6
+            ? [slope / 1e6, "us"]
+            : abs >= 1e3
+              ? [slope / 1e3, "ms"]
+              : [slope, "s"];
+    return `${withSign(formatDigits(value), value, false)} ${unit}/${time}`;
 }
 
 // the unit of the time labels for the largest of them (seconds)

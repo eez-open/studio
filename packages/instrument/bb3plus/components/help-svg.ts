@@ -1,6 +1,6 @@
 // The parts of the illustrations of the help dialogs (trigger-help.ts,
-// measure-help.ts): SVG markup drawn with currentColor (it follows the
-// theme) and colors readable in both themes.
+// measure-help.ts, marker-help.ts): SVG markup drawn with currentColor (it
+// follows the theme) and colors readable in both themes.
 
 // a trace in the illustrations
 export const TRACE_COLOR = "#3584e4";

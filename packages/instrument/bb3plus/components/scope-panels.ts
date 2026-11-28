@@ -8,6 +8,7 @@ import {
     ScopeTrace,
     ScopeTriggerMode,
     ScopeAxisMode,
+    ScopeMarkerKind,
     SCOPE_RATES,
     SCOPE_SPANS,
     SCOPE_TRIGGER_MODES,
@@ -28,11 +29,13 @@ import {
     MEASUREMENTS,
     MEASUREMENT_GROUPS,
     getMeasurement,
-    formatMeasurement
+    formatMeasurement,
+    formatFrequency
 } from "instrument/bb3plus/scope-measurements";
 import type { ScopeCanvas } from "instrument/bb3plus/components/ScopeView";
 import { showTriggerHelp } from "instrument/bb3plus/components/trigger-help";
 import { showMeasureHelp } from "instrument/bb3plus/components/measure-help";
+import { showMarkerHelp } from "instrument/bb3plus/components/marker-help";
 import { PopupMenu, MenuItem } from "instrument/bb3plus/components/popup-menu";
 import {
     h,
@@ -59,10 +62,13 @@ import {
     getAxes,
     getAxisKey,
     getAxisName,
-    getFullRange
+    getFullRange,
+    formatMarkerTime,
+    formatMarkerValue,
+    formatSlope
 } from "instrument/bb3plus/components/scope-common";
 
-// the short names of the cursor readout sizes (READOUT_SIZES)
+// the short names of the marker readout sizes (READOUT_SIZES)
 const READOUT_SIZE_NAMES = ["S", "M", "L", "XL"];
 
 // the key of copy: the "copy" event of Edit > Copy (see ScopeView)
@@ -76,10 +82,23 @@ const SHORTCUTS: [string, string][] = [
     ["Mouse wheel", "Zoom the time"],
     ["Ctrl + wheel, or wheel over an axis", "Zoom the values"],
     ["Drag", "Zoom to the box"],
-    ["Shift + drag, or right drag", "Move the time and the values"],
+    [
+        "Shift + drag, or middle or right drag",
+        "Move the time (also to older samples) and the values; while running a drag to the side stops the scope"
+    ],
     ["Drag an axis", "Move its values"],
     ["Drag the line with the tag T", "The trigger level"],
     ["Drag the trigger point (the handle at the top)", "The pre-trigger"],
+    ["Drag a marker line or its tag", "Move the marker"],
+    [
+        "Drag a faded tag at the edge (T, the trigger point, a marker)",
+        "Bring its line back into the plot, where the mouse is"
+    ],
+    ["Click the faded trigger point handle", "Go back to the trigger"],
+    [
+        "Arrow keys (Shift: 10 times more)",
+        "Move the marker dragged last by a pixel (an X marker that snaps to the samples by a sample)"
+    ],
     ["Esc", "Cancel the drag"],
     [
         "Ctrl+C (after a click in the plot)",
@@ -188,6 +207,26 @@ function createSegmented<T extends string | number>(
     };
 }
 
+// the ? after MARKERS (in the toolbar and in the markers strip)
+function markerHelpButton(bb3PlusInstrument: BB3PlusInstrument) {
+    return h(
+        "button",
+        {
+            type: "button",
+            className:
+                "EezStudio_BB3Plus_GhostButton EezStudio_BB3Plus_HelpButton",
+            title: "How the markers work",
+            onclick: () =>
+                showMarkerHelp(
+                    bb3PlusInstrument.darkTheme
+                        ? TRIGGER_COLOR_DARK
+                        : TRIGGER_COLOR_LIGHT
+                )
+        },
+        svgIcon(ICONS.help, 16)
+    );
+}
+
 function checkbox(label: string, title: string, onchange: () => void) {
     const input = h("input", {
         type: "checkbox",
@@ -283,12 +322,13 @@ function showShortcuts() {
 ////////////////////////////////////////////////////////////////////////////////
 // toolbar
 
-// Run / Stop and the status of the trigger; the rate, the span and the time
-// of a division; the trigger: its mode, then (not Off) the source trace, the
-// edge, the level of an analog source or the pin of a bit field, the
-// pre-trigger. Under them the zoom, copy the screenshot, Save to history
-// (the waveform data; a screenshot and copy in its menu) and the scales
-// panel.
+// The sections: Run / Stop and the status of the trigger; the rate, the span
+// and the time of a division; the trigger: its mode, then (not Off) the
+// source trace, the edge, the level of an analog source or the pin of a bit
+// field, the pre-trigger; the X and the Y markers on or off; the zoom; save
+// the waveform data or a screenshot to the history, copy a screenshot; the
+// scales panel. In one row if they fit, else wrapped by
+// whole sections (a section alone wider than the row wraps inside).
 export class ScopeToolbar {
     element: HTMLDivElement;
     private runButton: HTMLButtonElement;
@@ -324,6 +364,10 @@ export class ScopeToolbar {
     });
     private pushStatus: PushStatus;
     private samplesError = new ErrorText();
+    // the section of the texts above, hidden without them
+    private statusSection: HTMLDivElement;
+    private markersXButton: HTMLButtonElement;
+    private markersYButton: HTMLButtonElement;
     private resetZoomButton: HTMLButtonElement;
     private panelButton: HTMLButtonElement;
 
@@ -476,6 +520,42 @@ export class ScopeToolbar {
 
         this.pushStatus = new PushStatus(bb3PlusInstrument);
 
+        const markersButton = (
+            kind: ScopeMarkerKind,
+            icon: string,
+            label: string,
+            title: string
+        ) =>
+            h(
+                "button",
+                {
+                    type: "button",
+                    className: "EezStudio_BB3Plus_Chip",
+                    title,
+                    onclick: () =>
+                        scopeCanvas.setMarkersShown(
+                            kind,
+                            !(kind == "x"
+                                ? bb3PlusInstrument.settings.scopeMarkersX
+                                : bb3PlusInstrument.settings.scopeMarkersY)
+                        )
+                },
+                svgIcon(icon, 15),
+                label
+            );
+        this.markersXButton = markersButton(
+            "x",
+            ICONS.markersX,
+            "Time (X)",
+            "The X markers: two times through all the channels, the values of the channels at them"
+        );
+        this.markersYButton = markersButton(
+            "y",
+            ICONS.markersY,
+            "Level (Y)",
+            "The Y markers: two levels of a channel (chosen in the markers strip)"
+        );
+
         this.resetZoomButton = ghostButton(
             ICONS.zoomReset,
             "Reset the zoom: the whole span, the default scales (double click on the plot)",
@@ -491,68 +571,61 @@ export class ScopeToolbar {
                 )
         );
 
-        // Save to history: the waveform data (the main part), the other ways
-        // to save and copy in the menu of the arrow
-        const saveMenuButton: HTMLButtonElement = h(
-            "button",
-            {
-                type: "button",
-                className: "EezStudio_BB3Plus_Chip caret",
-                title: "Save a screenshot, copy",
-                onclick: () =>
-                    PopupMenu.show(
-                        saveMenuButton,
-                        () => [
-                            { type: "header", label: "Save to history" },
-                            {
-                                label: "Waveform data",
-                                icon: ICONS.wave,
-                                description:
-                                    "All samples, zoomable later, CSV export",
-                                detail: "Default",
-                                onClick: () => actions.addToHistory()
-                            },
-                            {
-                                label: "Screenshot",
-                                icon: ICONS.camera,
-                                description: "PNG of the plot as shown now",
-                                onClick: () => actions.addScreenshot()
-                            },
-                            { type: "separator" },
-                            {
-                                label: "Copy screenshot",
-                                icon: ICONS.copy,
-                                description: "To the clipboard only, not saved",
-                                shortcut: COPY_SHORTCUT,
-                                onClick: () => actions.copyScreenshot()
-                            }
-                        ],
-                        "right"
-                    )
-            },
-            svgIcon(ICONS.chevronDown, 14)
-        );
-        const saveButton = h(
-            "span",
-            { className: "EezStudio_BB3Plus_SplitButton" },
+        // save to the history of the instrument: the waveform data, a
+        // screenshot; copy a screenshot to the clipboard
+        const chipButton = (
+            icon: string,
+            label: string,
+            title: string,
+            onclick: () => void
+        ) =>
             h(
                 "button",
                 {
                     type: "button",
-                    className: "EezStudio_BB3Plus_Chip main",
-                    title: "Save the waveform data of the time shown to the history of the instrument (a DLOG chart: zoomable later, CSV export)",
-                    onclick: () => actions.addToHistory()
+                    className: "EezStudio_BB3Plus_Chip",
+                    title,
+                    onclick
                 },
-                svgIcon(ICONS.history, 15),
-                "Save to history"
+                svgIcon(icon, 15),
+                label
+            );
+        const saveButtons = [
+            chipButton(
+                ICONS.wave,
+                "Save waveform",
+                "Save the waveform data of the time shown to the history of the instrument (a DLOG chart: all samples, zoomable later, CSV export)",
+                () => actions.addToHistory()
             ),
-            saveMenuButton
-        );
+            chipButton(
+                ICONS.camera,
+                "Save screenshot",
+                "Save a screenshot of the plot as shown now to the history of the instrument (a PNG)",
+                () => actions.addScreenshot()
+            ),
+            ghostButton(
+                ICONS.copy,
+                `Copy a screenshot of the plot to the clipboard, not saved (${COPY_SHORTCUT})`,
+                () => actions.copyScreenshot()
+            )
+        ];
 
-        const separator = () =>
-            h("span", { className: "EezStudio_BB3Plus_Separator" });
+        const section = (...children: (HTMLElement | null)[]) =>
+            h(
+                "div",
+                { className: "EezStudio_BB3Plus_ToolbarSection" },
+                ...children
+            );
         const groupLabel = (label: string) =>
             h("span", { className: "EezStudio_BB3Plus_GroupLabel" }, label);
+
+        this.statusSection = h(
+            "div",
+            { className: "EezStudio_BB3Plus_ToolbarSection status" },
+            this.droppedText,
+            this.pushStatus.element,
+            this.samplesError.element
+        );
 
         this.element = h(
             "div",
@@ -562,64 +635,61 @@ export class ScopeToolbar {
             },
             h(
                 "div",
-                { className: "EezStudio_BB3Plus_ToolbarRow" },
-                this.runButton,
-                this.statusPill,
-                separator(),
-                groupLabel("Acquire"),
-                this.rateChip.element,
-                this.spanChip.element,
-                this.divText,
-                separator(),
-                groupLabel("Trigger"),
-                h(
-                    "button",
-                    {
-                        type: "button",
-                        className:
-                            "EezStudio_BB3Plus_GhostButton EezStudio_BB3Plus_HelpButton",
-                        title: "How the trigger works",
-                        onclick: () =>
-                            showTriggerHelp(
-                                bb3PlusInstrument.darkTheme
-                                    ? TRIGGER_COLOR_DARK
-                                    : TRIGGER_COLOR_LIGHT
-                            )
-                    },
-                    svgIcon(ICONS.help, 16)
+                { className: "EezStudio_BB3Plus_ToolbarSections" },
+                section(this.runButton, this.statusPill),
+                section(
+                    groupLabel("Acquire"),
+                    this.rateChip.element,
+                    this.spanChip.element,
+                    this.divText
                 ),
-                this.modeChip.element,
-                ...this.triggerDetails,
-                h(
-                    "span",
-                    { className: "EezStudio_BB3Plus_ToolbarStatus" },
-                    this.droppedText,
-                    this.pushStatus.element,
-                    this.samplesError.element
-                )
-            ),
-            h(
-                "div",
-                { className: "EezStudio_BB3Plus_ToolbarRow" },
-                ghostButton(
-                    ICONS.zoomIn,
-                    "Zoom in the time (mouse wheel)",
-                    () => scopeCanvas.zoomTime(1 / BUTTON_ZOOM)
+                section(
+                    groupLabel("Trigger"),
+                    h(
+                        "button",
+                        {
+                            type: "button",
+                            className:
+                                "EezStudio_BB3Plus_GhostButton EezStudio_BB3Plus_HelpButton",
+                            title: "How the trigger works",
+                            onclick: () =>
+                                showTriggerHelp(
+                                    bb3PlusInstrument.darkTheme
+                                        ? TRIGGER_COLOR_DARK
+                                        : TRIGGER_COLOR_LIGHT
+                                )
+                        },
+                        svgIcon(ICONS.help, 16)
+                    ),
+                    this.modeChip.element,
+                    ...this.triggerDetails
                 ),
-                ghostButton(
-                    ICONS.zoomOut,
-                    "Zoom out the time (mouse wheel)",
-                    () => scopeCanvas.zoomTime(BUTTON_ZOOM)
+                section(
+                    groupLabel("Markers"),
+                    markerHelpButton(bb3PlusInstrument),
+                    h(
+                        "span",
+                        { className: "EezStudio_BB3Plus_ToggleGroup" },
+                        this.markersXButton,
+                        this.markersYButton
+                    )
                 ),
-                this.resetZoomButton,
-                separator(),
-                ghostButton(
-                    ICONS.copy,
-                    `Copy a screenshot of the plot to the clipboard (${COPY_SHORTCUT})`,
-                    () => actions.copyScreenshot()
+                section(
+                    ghostButton(
+                        ICONS.zoomIn,
+                        "Zoom in the time (mouse wheel)",
+                        () => scopeCanvas.zoomTime(1 / BUTTON_ZOOM)
+                    ),
+                    ghostButton(
+                        ICONS.zoomOut,
+                        "Zoom out the time (mouse wheel)",
+                        () => scopeCanvas.zoomTime(BUTTON_ZOOM)
+                    ),
+                    this.resetZoomButton
                 ),
-                saveButton,
-                this.panelButton
+                section(...saveButtons),
+                section(this.panelButton),
+                this.statusSection
             )
         );
     }
@@ -650,6 +720,8 @@ export class ScopeToolbar {
             );
         this.resetZoomButton.disabled = !zoomed;
         setClass(this.panelButton, "active", settings.scopeShowOptions);
+        setClass(this.markersXButton, "active", settings.scopeMarkersX);
+        setClass(this.markersYButton, "active", settings.scopeMarkersY);
 
         this.updateTrigger();
         this.updateTriggerStatus();
@@ -796,6 +868,14 @@ export class ScopeToolbar {
             `${bb3PlusInstrument.droppedSamples} samples dropped`
         );
         setVisible(this.droppedText, bb3PlusInstrument.droppedSamples > 0);
+        setVisible(
+            this.statusSection,
+            [
+                this.droppedText,
+                this.pushStatus.element,
+                this.samplesError.element
+            ].some(element => element.style.display != "none")
+        );
     }
 }
 
@@ -1255,7 +1335,7 @@ interface AxisRow {
 }
 
 // The scales of the Y axes (the mode, the range, 0 always in it), the axes
-// on one grid, the time zoom, the size of the cursor values, the colors.
+// on one grid, the time zoom, the size of the marker readouts, the colors.
 export class ScopeSidePanel {
     element: HTMLDivElement;
     private axesElement = h("div");
@@ -1327,7 +1407,14 @@ export class ScopeSidePanel {
                 this.timeText,
                 this.showAllButton
             ),
-            h("div", { className: "sectionTitle" }, "Cursor readout size"),
+            h(
+                "div",
+                {
+                    className: "sectionTitle",
+                    title: "The size of the values of the markers strip and of the marker tags in the plot, of the values at the mouse"
+                },
+                "Marker readout size"
+            ),
             this.readoutSize.element,
             h("div", { className: "sectionTitle" }, "Colors"),
             this.channelColors.element,
@@ -1394,9 +1481,11 @@ export class ScopeSidePanel {
         const viewSpan = bb3PlusInstrument.scopeViewSpan;
         setText(
             this.timeText,
-            viewSpan != undefined
-                ? `Zoomed · ${formatTime(viewSpan)} of ${formatTime(full)}`
-                : `Showing whole span · ${formatTime(full)}`
+            viewSpan == undefined
+                ? `Showing whole span · ${formatTime(full)}`
+                : viewSpan >= full * 0.999
+                  ? `Moved · whole span ${formatTime(full)}`
+                  : `Zoomed · ${formatTime(viewSpan)} of ${formatTime(full)}`
         );
         this.showAllButton.disabled = viewSpan == undefined;
 
@@ -1586,6 +1675,305 @@ export class ScopeSidePanel {
             note
         });
         return section;
+    }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// markers strip
+
+// what the values of the markers strip are made from, for the samples shown
+// now: the positions of the markers (the X markers relative to the time
+// labels), the times of the X markers, the sample of a trace at a time
+interface MarkerValues {
+    x1: number;
+    x2: number;
+    y1: number;
+    y2: number;
+    time1: number;
+    time2: number;
+    valueAt: (trace: ScopeTrace, time: number) => number;
+}
+
+interface MarkerItem {
+    value: HTMLElement;
+    text: (values: MarkerValues) => string;
+}
+
+// The values of the markers shown. The X markers: their times, the time
+// between them and its frequency, the samples of each channel shown at them
+// and their difference (not of a bit field), the slope of the channel of
+// the Y markers between them. The channel of the Y markers (chosen here),
+// the Y markers and their difference.
+export class ScopeMarkerBar {
+    element: HTMLDivElement;
+    private itemsElement = h("div", { className: "items" });
+    private items: MarkerItem[] = [];
+    private key = "";
+    private traceChip: HTMLButtonElement;
+    private traceSwatch = h("span", { className: "swatch" });
+    private traceName = h("span", { className: "value" });
+
+    constructor(
+        private bb3PlusInstrument: BB3PlusInstrument,
+        private scopeCanvas: ScopeCanvas
+    ) {
+        this.traceChip = h(
+            "button",
+            {
+                type: "button",
+                className: "EezStudio_BB3Plus_Chip",
+                title: "The channel the Y markers measure, also of the slope between the X markers",
+                onclick: () =>
+                    PopupMenu.show(this.traceChip, () => this.getTraceItems())
+            },
+            h("span", { className: "prefix" }, "Y on"),
+            this.traceSwatch,
+            this.traceName,
+            svgIcon(ICONS.chevronDown, 14)
+        );
+        this.element = h(
+            "div",
+            {
+                className:
+                    "EezStudio_BB3Plus_Card EezStudio_BB3Plus_MeasureBar EezStudio_BB3Plus_MarkerBar"
+            },
+            h(
+                "span",
+                { className: "EezStudio_BB3Plus_MeasureTitle" },
+                h(
+                    "span",
+                    {
+                        className: "EezStudio_BB3Plus_GroupLabel",
+                        title: "The values at the markers"
+                    },
+                    "Markers"
+                ),
+                markerHelpButton(bb3PlusInstrument)
+            ),
+            this.itemsElement
+        );
+    }
+
+    update() {
+        const bb3PlusInstrument = this.bb3PlusInstrument;
+        const settings = bb3PlusInstrument.settings;
+        const shown = settings.scopeMarkersX || settings.scopeMarkersY;
+        setVisible(this.element, shown);
+        if (!shown) {
+            return;
+        }
+        // the marker readout size
+        this.element.style.setProperty(
+            "--bb3plus-marker-value-size",
+            `${settings.scopeReadoutSize - 1}px`
+        );
+
+        const markerTrace = bb3PlusInstrument.scopeMarkerTrace;
+        const traces = bb3PlusInstrument.traces.filter(
+            trace => !trace.hidden && trace.fieldIndex >= 0
+        );
+        const key = JSON.stringify([
+            settings.scopeMarkersX,
+            settings.scopeMarkersY,
+            [traces, markerTrace ? [markerTrace] : []].flatMap(list =>
+                list.map(trace => [
+                    trace.key,
+                    trace.name,
+                    trace.color,
+                    trace.unit,
+                    trace.bits
+                ])
+            )
+        ]);
+        if (key != this.key) {
+            this.key = key;
+            this.build(traces, markerTrace);
+        }
+        this.updateValues();
+    }
+
+    private build(traces: ScopeTrace[], markerTrace: ScopeTrace | undefined) {
+        const bb3PlusInstrument = this.bb3PlusInstrument;
+        const settings = bb3PlusInstrument.settings;
+        this.items = [];
+        const elements: HTMLElement[] = [];
+        const add = (
+            label: string,
+            title: string,
+            color: string,
+            text: (values: MarkerValues) => string
+        ) => {
+            const value = h("span", { className: "value", style: { color } });
+            this.items.push({ value, text });
+            elements.push(
+                h(
+                    "div",
+                    { className: "item", title },
+                    h("span", { className: "label" }, label),
+                    value
+                )
+            );
+        };
+
+        if (settings.scopeMarkersX) {
+            add("X1", "The time of the marker X1", "", values =>
+                formatMarkerTime(values.x1, true)
+            );
+            add("X2", "The time of the marker X2", "", values =>
+                formatMarkerTime(values.x2, true)
+            );
+            add("ΔX", "X2 − X1", "", values =>
+                formatMarkerTime(values.x2 - values.x1, false)
+            );
+            add(
+                "1/ΔX",
+                "The frequency of a period from X1 to X2",
+                "",
+                values =>
+                    values.x2 != values.x1
+                        ? formatFrequency(1 / Math.abs(values.x2 - values.x1))
+                        : "—"
+            );
+            for (const trace of traces) {
+                const unit = getTraceUnit(trace);
+                const format = (value: number, sign: boolean) =>
+                    trace.bits
+                        ? isFinite(value)
+                            ? formatNumber(value, 6)
+                            : "—"
+                        : formatMarkerValue(value, unit, sign);
+                add(
+                    `${trace.name} @ X1`,
+                    `The sample of ${trace.name} at X1`,
+                    trace.color,
+                    values => format(values.valueAt(trace, values.time1), false)
+                );
+                add(
+                    `${trace.name} @ X2`,
+                    `The sample of ${trace.name} at X2`,
+                    trace.color,
+                    values => format(values.valueAt(trace, values.time2), false)
+                );
+                if (!trace.bits) {
+                    add(
+                        `Δ${trace.name}`,
+                        `${trace.name} @ X2 − ${trace.name} @ X1`,
+                        trace.color,
+                        values =>
+                            format(
+                                values.valueAt(trace, values.time2) -
+                                    values.valueAt(trace, values.time1),
+                                true
+                            )
+                    );
+                }
+            }
+            if (markerTrace) {
+                const unit = getTraceUnit(markerTrace);
+                add(
+                    "Slope",
+                    `Δ${markerTrace.name} / ΔX, of the channel of the Y markers`,
+                    markerTrace.color,
+                    values =>
+                        formatSlope(
+                            (values.valueAt(markerTrace, values.time2) -
+                                values.valueAt(markerTrace, values.time1)) /
+                                (values.x2 - values.x1),
+                            unit
+                        )
+                );
+            }
+        }
+
+        if (markerTrace) {
+            this.traceSwatch.style.backgroundColor = markerTrace.color;
+            setText(this.traceName, markerTrace.name);
+            elements.push(this.traceChip);
+            if (settings.scopeMarkersY) {
+                const unit = getTraceUnit(markerTrace);
+                const name = markerTrace.name;
+                add(
+                    "Y1",
+                    `The marker Y1 (${name})`,
+                    markerTrace.color,
+                    values => formatMarkerValue(values.y1, unit)
+                );
+                add(
+                    "Y2",
+                    `The marker Y2 (${name})`,
+                    markerTrace.color,
+                    values => formatMarkerValue(values.y2, unit)
+                );
+                add("ΔY", "Y2 − Y1", markerTrace.color, values =>
+                    formatMarkerValue(values.y2 - values.y1, unit, true)
+                );
+            }
+        } else if (settings.scopeMarkersY) {
+            elements.push(
+                h(
+                    "span",
+                    { className: "EezStudio_BB3Plus_Muted" },
+                    "The Y markers measure a channel with values: add one."
+                )
+            );
+        }
+
+        this.itemsElement.replaceChildren(...elements);
+    }
+
+    // also by a timer: the samples move under the markers
+    updateValues() {
+        if (this.items.length == 0 || this.element.style.display == "none") {
+            return;
+        }
+        const bb3PlusInstrument = this.bb3PlusInstrument;
+        const capture = bb3PlusInstrument.scopeShownCapture;
+        const ref = this.scopeCanvas.getTimeWindow(capture).ref;
+        const positions = bb3PlusInstrument.settings.scopeMarkerPositions;
+        const values: MarkerValues = {
+            ...positions,
+            time1: ref + positions.x1,
+            time2: ref + positions.x2,
+            valueAt: (trace, time) =>
+                this.scopeCanvas
+                    .bufferOf(trace, capture)
+                    .getSampleAt(time, trace.bits)?.value ?? NaN
+        };
+        for (const item of this.items) {
+            setText(item.value, item.text(values));
+        }
+    }
+
+    // the analog channels, the one of the Y markers checked
+    private getTraceItems(): MenuItem[] {
+        const bb3PlusInstrument = this.bb3PlusInstrument;
+        const traces = bb3PlusInstrument.traces.filter(
+            trace => !trace.bits && trace.fieldIndex >= 0
+        );
+        const current = bb3PlusInstrument.scopeMarkerTrace;
+        return [
+            { type: "header", label: "Y markers measure" },
+            ...traces.map(trace => {
+                const unit = getTraceUnit(trace);
+                return {
+                    label: unit ? `${trace.name} [${unit}]` : trace.name,
+                    color: trace.color,
+                    description: getTraceSubtitle(bb3PlusInstrument, trace),
+                    checked: trace == current,
+                    onClick: () =>
+                        bb3PlusInstrument.setScopeMarkerTrace(trace.key)
+                };
+            }),
+            { type: "separator" },
+            {
+                type: "custom",
+                element: h(
+                    "div",
+                    { className: "EezStudio_BB3Plus_MenuNote" },
+                    "Y1 and Y2 keep their values in the new channel's units."
+                )
+            }
+        ];
     }
 }
 

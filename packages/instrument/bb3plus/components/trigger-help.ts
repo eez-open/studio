@@ -11,12 +11,13 @@ import {
     svg
 } from "instrument/bb3plus/components/help-svg";
 
-// the level line across a frame with the tag "T" at its right end
+// the level line across a frame with the tag "T" at its left end (as in
+// the plot, the tags of the Y markers are at the right edge)
 function levelLine(x0: number, x1: number, y: number, color: string) {
     return (
         `<line x1="${x0}" y1="${y}" x2="${x1}" y2="${y}" stroke="${color}" stroke-width="1.5"/>` +
-        `<rect x="${x1 - 15}" y="${y - 7}" width="14" height="14" fill="${color}"/>` +
-        text(x1 - 8, y + 4, "T", "middle", 'fill="#000" font-weight="bold" font-size="10"')
+        `<rect x="${x0 + 1}" y="${y - 7}" width="14" height="14" fill="${color}"/>` +
+        text(x0 + 8, y + 4, "T", "middle", 'fill="#000" font-weight="bold" font-size="10"')
     );
 }
 
@@ -256,7 +257,7 @@ export function showTriggerHelp(triggerColor: string) {
 
     body.append(
         p(
-            "The trigger makes a repeating signal stand still. Studio looks in the samples it receives for the moment the source trace crosses the trigger level in the chosen direction (the edge), and shows the window of the span around that moment. The trigger is at time 0: the time axis and the cursor values count from it."
+            "The trigger makes a repeating signal stand still. Studio looks in the samples it receives for the moment the source trace crosses the trigger level in the chosen direction (the edge), and shows the window of the span around that moment. The trigger is at time 0: the time axis and the X markers count from it."
         ),
         html(windowIllustration(triggerColor)),
         p(
@@ -271,7 +272,7 @@ export function showTriggerHelp(triggerColor: string) {
         ),
         edgeIllustration(triggerColor),
         p(
-            "Drag the line with the tag T in the plot to change the level (Esc while dragging puts it back), or type it in. For a digital input (DIN) choose the pin instead of the level: rising is 0 → 1, falling is 1 → 0."
+            "Drag the line with the tag T in the plot to change the level (Esc while dragging puts it back), or type it in. A level out of the scale shows only its tag at the top or the bottom edge (faded, with an arrow): drag it into the plot. For a digital input (DIN) choose the pin instead of the level: rising is 0 → 1, falling is 1 → 0."
         )
     );
 
@@ -280,7 +281,7 @@ export function showTriggerHelp(triggerColor: string) {
         p("The part of the window before the trigger."),
         preTriggerIllustration(triggerColor),
         p(
-            "Type it in Pre in the toolbar or drag the trigger point line (the handle at the top of the plot; dashed while waiting for a trigger). A window shown moves around its trigger at once: it keeps a whole span before the trigger, after it only the samples of its window."
+            "Type it in Pre in the toolbar or drag the trigger point line (the handle at the top of the plot; dashed while waiting for a trigger). Zoomed or moved away from the trigger, only the handle is shown at the top corner of the side the trigger is (faded, pointing to it): click it to go back to the trigger, drag it to put the trigger there. A window shown moves around its trigger at once: it keeps a whole span before the trigger, after it only the samples of its window."
         )
     );
 
@@ -340,7 +341,7 @@ export function showTriggerHelp(triggerColor: string) {
             null,
             h("li", null, "Zoom into a window: the trigger stays where it is in the window."),
             h("li", null, "After Single (or Stop) zoom and move in the window like in any stopped plot."),
-            h("li", null, "Save to history saves the window shown as a DLOG chart."),
+            h("li", null, "Save waveform saves the window shown as a DLOG chart to the history."),
             h("li", null, "The source is one of the traces; a new source puts the level in the middle of its samples.")
         )
     );

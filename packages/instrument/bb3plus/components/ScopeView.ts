@@ -12,7 +12,10 @@ import {
     BB3PlusInstrument,
     ScopeTrace,
     ScopeAxisSettings,
-    ScopeCapture
+    ScopeCapture,
+    ScopeMarkerId,
+    ScopeMarkerKind,
+    ScopeMarkerPositions
 } from "instrument/bb3plus/BB3PlusInstrument";
 import { SampleBuffer, SampleStats } from "instrument/bb3plus/sample-buffer";
 import { getUnitName, formatNumber } from "instrument/bb3plus/fields-model";
@@ -35,12 +38,16 @@ import {
     getTicksWithStep,
     clamp,
     getAxes,
-    getAxisTitle
+    getAxisKey,
+    getAxisTitle,
+    formatMarkerTime,
+    formatMarkerValue
 } from "instrument/bb3plus/components/scope-common";
 import {
     ScopeToolbar,
     ScopeChannels,
     ScopeSidePanel,
+    ScopeMarkerBar,
     ScopeMeasureBar
 } from "instrument/bb3plus/components/scope-panels";
 
@@ -71,6 +78,10 @@ const POINTS_LINE_ALPHA = 0.4;
 // distance (px); the tag "T" of the level line (px)
 const LEVEL_HIT_DISTANCE = 4;
 const LEVEL_TAG_SIZE = 14;
+// out of the plot: the tag T a bit wider (with the arrow), the handle of the
+// trigger point at the side of the plot (px)
+const LEVEL_OUTSIDE_TAG_WIDTH = 24;
+const POSITION_OUTSIDE_SIZE = 12;
 
 // the samples of a trace that is not in the capture shown (added after it)
 const EMPTY_BUFFER = new SampleBuffer();
@@ -87,6 +98,31 @@ const READOUT_BACKGROUND_LIGHT = "rgba(28, 32, 38, 0.94)";
 const READOUT_BACKGROUND_DARK = "rgba(62, 68, 76, 0.96)";
 const READOUT_TEXT = "#f1f3f5";
 const READOUT_MUTED_TEXT = "rgba(241, 243, 245, 0.7)";
+
+// The markers: the X markers neutral (they belong to no trace), their line
+// and tag on the light and on the dark theme, the text of the tag; the area
+// between them shaded (the opacity of the text color). The Y markers dotted
+// in the color of their trace. A marker line is dragged within this
+// distance (px). The tags in the plot have the font of the marker readout
+// size times this.
+const MARKER_X_COLOR_LIGHT = "#3d4552";
+const MARKER_X_COLOR_DARK = "#b4bcc6";
+const MARKER_X_TEXT_LIGHT = "#ffffff";
+const MARKER_X_TEXT_DARK = "#16191c";
+const MARKER_SHADE_ALPHA = 0.05;
+// the border of the time tags of the X markers (on the plot background)
+const MARKER_BORDER = "rgba(128, 128, 128, 0.5)";
+const MARKER_Y_DASH = [2, 3];
+const MARKER_HIT_DISTANCE = 5;
+const MARKER_TAG_FONT_SCALE = 0.75;
+// a marker out of the plot: only its tag at the edge, this opaque
+const MARKER_OUTSIDE_ALPHA = 0.55;
+// a new marker is at these parts of the time window or of the axis
+const MARKER_NEW_POSITIONS = [0.3, 0.7];
+// an arrow key moves the marker clicked last by this many pixels, with
+// Shift by more
+const MARKER_NUDGE = 1;
+const MARKER_NUDGE_SHIFT = 10;
 
 // zoom factor per wheel notch and per zoom button
 const WHEEL_ZOOM = 1.25;
@@ -265,11 +301,43 @@ interface Layout {
     window: TimeWindow;
     plots: PlotLayout[];
     axes: AxisLayout[];
-    // the trigger level line (on the axis of the source), undefined if not
+    // the trigger level line (on the axis of the source): in the plot,
+    // else only its tag at the top or the bottom edge; undefined if not
     // drawn
-    triggerLevel: { axis: AxisLayout; y: number } | undefined;
-    // the trigger point line (the pre-trigger), undefined if not drawn
-    triggerPosition: { x: number } | undefined;
+    triggerLevel:
+        | { axis: AxisLayout; y: number; inside: boolean; tag: Rect }
+        | undefined;
+    // the trigger point line (the pre-trigger): in the plot, else only its
+    // handle at the side of the plot it is (tag); undefined if not drawn
+    triggerPosition:
+        | { x: number; inside: boolean; side: "left" | "right"; tag: Rect }
+        | undefined;
+    // the markers drawn
+    markers: MarkerLayout[];
+    // the bottom of the names of the X markers and the time between them
+    // at the top of the first plot, undefined without X markers
+    markerTagsBottom?: number;
+}
+
+interface Rect {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+// Where a marker was drawn: an X marker at x through the plots, a Y marker
+// at y in the plot of its axis; inside the plot (else only its tag at the
+// edge); its tags (dragged as the line).
+interface MarkerLayout {
+    id: ScopeMarkerId;
+    kind: ScopeMarkerKind;
+    position: number;
+    inside: boolean;
+    plots: PlotLayout[];
+    // a Y marker: the axis of its trace
+    axis: AxisLayout | undefined;
+    tags: Rect[];
 }
 
 interface TimeWindow {
@@ -281,10 +349,12 @@ interface TimeWindow {
     ref: number;
 }
 
+// in the plots (not an axis): the plot under the mouse
 type Hit =
     | { kind: "axis"; axis: AxisLayout }
-    | { kind: "level"; axis: AxisLayout }
-    | { kind: "position"; plot: PlotLayout }
+    | { kind: "level"; axis: AxisLayout; plot: PlotLayout }
+    | { kind: "position"; plot: PlotLayout; outside: boolean }
+    | { kind: "marker"; marker: MarkerLayout; plot: PlotLayout }
     | { kind: "plot"; plot: PlotLayout }
     | undefined;
 
@@ -307,6 +377,8 @@ type Drag =
           movedTime: boolean;
           movedValues: boolean;
           before: ZoomState;
+          // the scope was running, the drag stopped it (Esc runs it again)
+          stopped: boolean;
       }
     | {
           kind: "axis";
@@ -324,11 +396,24 @@ type Drag =
     | {
           // the trigger point line: the seconds before the trigger at the
           // start (of the window of full seconds), Esc goes back to the
-          // pre-trigger before
+          // pre-trigger and the end of the time window before; its handle
+          // out of the plot (outside): a click goes back to the trigger, a
+          // drag puts the trigger at the mouse
           kind: "position";
           x0: number;
           pre0: number;
           full: number;
+          before: number;
+          viewEnd: number | undefined;
+          outside: boolean;
+          moved: boolean;
+      }
+    | {
+          // a marker: the mouse this far from its line (px, a tag can be
+          // grabbed off the line), Esc goes back to the position before
+          kind: "marker";
+          marker: MarkerLayout;
+          offset: number;
           before: number;
       };
 
@@ -461,6 +546,11 @@ export class ScopeCanvas {
     // the mouse in the canvas (CSS pixels), undefined if outside
     private mouse: { x: number; y: number } | undefined;
     private drag: Drag | undefined;
+    // the marker dragged last, the arrow keys move it (drawn
+    // thicker), undefined if none
+    private selectedMarker: ScopeMarkerId | undefined;
+    // the markers not placed yet are placed after this draw
+    private placingMarkers = false;
     private dragPointerId: number | undefined;
     // the end of the time window drawn last and the seconds of a pixel,
     // undefined if nothing was drawn
@@ -580,20 +670,44 @@ export class ScopeCanvas {
 
     // The whole window that can be shown: the window of the capture shown
     // (the time labels from the trigger), else the span up to the newest
-    // sample (running) or up to the stop time.
+    // sample (running) or up to the stop time. While stopped the window can
+    // be moved back to the oldest sample kept (oldest; the capture keeps a
+    // whole span before its trigger, the buffers a bit more than the span).
     private getFullWindow(capture: ScopeCapture | undefined) {
         const bb3PlusInstrument = this.bb3PlusInstrument;
         if (capture) {
+            const start = capture.time - capture.pre;
             return {
-                start: capture.time - capture.pre,
+                start,
                 end: capture.time + capture.post,
-                ref: capture.time
+                ref: capture.time,
+                oldest: Math.min(start, this.getOldestSampleTime(capture))
             };
         }
         const ref = bb3PlusInstrument.scopeRunning
             ? bb3PlusInstrument.getNewestSampleTime()
             : bb3PlusInstrument.scopeStopTime;
-        return { start: ref - bb3PlusInstrument.scopeSpan, end: ref, ref };
+        const start = ref - bb3PlusInstrument.scopeSpan;
+        return {
+            start,
+            end: ref,
+            ref,
+            oldest: bb3PlusInstrument.scopeRunning
+                ? start
+                : Math.min(start, this.getOldestSampleTime(undefined))
+        };
+    }
+
+    // the time of the oldest sample of the traces shown, Infinity if none
+    private getOldestSampleTime(capture: ScopeCapture | undefined) {
+        let oldest = Infinity;
+        for (const trace of this.bb3PlusInstrument.traces) {
+            const buffer = this.bufferOf(trace, capture);
+            if (!trace.hidden && buffer.size > 0) {
+                oldest = Math.min(oldest, buffer.getOldestTime());
+            }
+        }
+        return oldest;
     }
 
     // The time window shown: the whole window or its zoom. The zoom ends at
@@ -612,7 +726,7 @@ export class ScopeCanvas {
         } else if (capture) {
             end = capture.time + span * (capture.post / full);
         }
-        end = clamp(end, window.start + span, window.end);
+        end = clamp(end, window.oldest + span, window.end);
         return { start: end - span, end, span, ref: window.ref };
     }
 
@@ -627,18 +741,26 @@ export class ScopeCanvas {
         return Math.max(MIN_VIEW_SPAN, period * MIN_VIEW_SAMPLES);
     }
 
-    // a time window of span seconds ending at end (while stopped)
+    // A time window of span seconds ending at end (while stopped), no
+    // zoom if it is the whole window at its place. The whole span moved to
+    // older samples keeps its end.
     private setTimeWindow(span: number, end: number | undefined) {
         const bb3PlusInstrument = this.bb3PlusInstrument;
         const window = this.getFullWindow(bb3PlusInstrument.scopeShownCapture);
         const full = window.end - window.start;
         span = clamp(span, this.getMinViewSpan(), full);
         if (span >= full * 0.999) {
-            bb3PlusInstrument.setScopeView(undefined, undefined);
-            return;
+            span = full;
         }
         if (end != undefined) {
-            end = clamp(end, window.start + span, window.end);
+            end = clamp(end, window.oldest + span, window.end);
+        }
+        if (
+            span == full &&
+            (end == undefined || end >= window.end - full * 1e-6)
+        ) {
+            bb3PlusInstrument.setScopeView(undefined, undefined);
+            return;
         }
         bb3PlusInstrument.setScopeView(span, end);
     }
@@ -648,7 +770,14 @@ export class ScopeCanvas {
     zoomTime(factor: number, anchor?: number) {
         const timeWindow = this.getTimeWindow();
         const span = timeWindow.span * factor;
-        if (this.bb3PlusInstrument.scopeRunning) {
+        const full = this.getFullWindow(
+            this.bb3PlusInstrument.scopeShownCapture
+        );
+        if (
+            this.bb3PlusInstrument.scopeRunning ||
+            span >= (full.end - full.start) * 0.999
+        ) {
+            // (zoomed out to the whole span: at its place)
             this.setTimeWindow(span, undefined);
             return;
         }
@@ -692,10 +821,43 @@ export class ScopeCanvas {
         return { x: event.clientX - rect.left, y: event.clientY - rect.top };
     }
 
+    // The thing under the mouse: a tag of a marker, an axis, a marker line,
+    // the trigger level line, the trigger point line or a plot.
     private hitTest(x: number, y: number): Hit {
         const layout = this.layout;
         if (!layout) {
             return undefined;
+        }
+        // the plot under the mouse
+        const plot =
+            x >= layout.plotLeft && x <= layout.plotRight
+                ? layout.plots.find(plot => y >= plot.top && y <= plot.bottom)
+                : undefined;
+        // the tags drawn last are on top
+        for (let i = layout.markers.length - 1; i >= 0; i--) {
+            const marker = layout.markers[i];
+            const tag = marker.tags.find(tag => inRect(tag, x, y));
+            if (tag) {
+                return {
+                    kind: "marker",
+                    marker,
+                    plot: plot ?? marker.plots[0]
+                };
+            }
+        }
+        // the tag T of the trigger level, the handle of the trigger point
+        // out of the plot
+        const level = layout.triggerLevel;
+        if (level && inRect(level.tag, x, y)) {
+            return { kind: "level", axis: level.axis, plot: level.axis.plot };
+        }
+        const position = layout.triggerPosition;
+        if (position && !position.inside && inRect(position.tag, x, y)) {
+            return {
+                kind: "position",
+                plot: plot ?? layout.plots[0],
+                outside: true
+            };
         }
         for (const axis of layout.axes) {
             if (
@@ -707,31 +869,43 @@ export class ScopeCanvas {
                 return { kind: "axis", axis };
             }
         }
-        const level = layout.triggerLevel;
+        if (!plot) {
+            return undefined;
+        }
+        // the nearest marker line
+        let nearest: MarkerLayout | undefined;
+        let nearestDistance = MARKER_HIT_DISTANCE;
+        for (const marker of layout.markers) {
+            if (!marker.inside || !marker.plots.includes(plot)) {
+                continue;
+            }
+            const distance = Math.abs(
+                (marker.kind == "x" ? x : y) - marker.position
+            );
+            if (distance <= nearestDistance) {
+                nearest = marker;
+                nearestDistance = distance;
+            }
+        }
+        if (nearest) {
+            return { kind: "marker", marker: nearest, plot };
+        }
         if (
             level &&
-            x >= layout.plotLeft &&
-            x <= layout.plotRight &&
+            level.inside &&
+            level.axis.plot == plot &&
             Math.abs(y - level.y) <= LEVEL_HIT_DISTANCE
         ) {
-            return { kind: "level", axis: level.axis };
+            return { kind: "level", axis: level.axis, plot };
         }
-        const position = layout.triggerPosition;
-        if (position && Math.abs(x - position.x) <= LEVEL_HIT_DISTANCE) {
-            for (const plot of layout.plots) {
-                if (y >= plot.top && y <= plot.bottom) {
-                    return { kind: "position", plot };
-                }
-            }
+        if (
+            position &&
+            position.inside &&
+            Math.abs(x - position.x) <= LEVEL_HIT_DISTANCE
+        ) {
+            return { kind: "position", plot, outside: false };
         }
-        if (x >= layout.plotLeft && x <= layout.plotRight) {
-            for (const plot of layout.plots) {
-                if (y >= plot.top && y <= plot.bottom) {
-                    return { kind: "plot", plot };
-                }
-            }
-        }
-        return undefined;
+        return { kind: "plot", plot };
     }
 
     private xToTime(x: number) {
@@ -770,6 +944,25 @@ export class ScopeCanvas {
                 range: { min: hit.axis.min, max: hit.axis.max },
                 before: this.getZoomState()
             };
+            // a marker with the left button, else as the plot; a marker out
+            // of the plot goes to the mouse at the first move
+        } else if (
+            hit.kind == "marker" &&
+            event.button == 0 &&
+            !event.shiftKey
+        ) {
+            const marker = hit.marker;
+            this.drag = {
+                kind: "marker",
+                marker,
+                offset: marker.inside
+                    ? (marker.kind == "x" ? x : y) - marker.position
+                    : 0,
+                before: this.bb3PlusInstrument.settings.scopeMarkerPositions[
+                    marker.id
+                ]
+            };
+            this.selectedMarker = marker.id;
             // the level line with the left button, else as the plot
         } else if (
             hit.kind == "level" &&
@@ -797,20 +990,24 @@ export class ScopeCanvas {
                 x0: x,
                 pre0: capture ? capture.pre : full * position,
                 full,
-                before: position
+                before: position,
+                viewEnd: bb3PlusInstrument.scopeViewEnd,
+                outside: hit.outside,
+                moved: false
             };
             // the window follows the trigger (not a place moved to while
-            // stopped), so the line follows the mouse
-            if (bb3PlusInstrument.scopeViewEnd != undefined) {
+            // stopped), so the line follows the mouse; out of the plot at
+            // the first move (or the release)
+            if (!hit.outside && bb3PlusInstrument.scopeViewEnd != undefined) {
                 bb3PlusInstrument.setScopeView(
                     bb3PlusInstrument.scopeViewSpan,
                     undefined
                 );
             }
         } else if (event.shiftKey || event.button == 1 || event.button == 2) {
-            const plot = hit.kind == "level" ? hit.axis.plot : hit.plot;
+            const plot = hit.plot;
             this.drag = {
-                // (a hit on the trigger point line moves the plot too)
+                // (a hit on a line moves the plot too)
                 kind: "move",
                 plot,
                 x0: x,
@@ -822,9 +1019,10 @@ export class ScopeCanvas {
                 })),
                 movedTime: false,
                 movedValues: false,
-                before: this.getZoomState()
+                before: this.getZoomState(),
+                stopped: false
             };
-        } else if (event.button == 0 && hit.kind != "level") {
+        } else if (event.button == 0 && hit.kind == "plot") {
             this.drag = {
                 kind: "box",
                 plot: hit.plot,
@@ -883,10 +1081,21 @@ export class ScopeCanvas {
         this.endDrag();
         if (drag.kind == "level") {
             this.bb3PlusInstrument.setScopeTriggerLevel(drag.before);
+        } else if (drag.kind == "marker") {
+            this.bb3PlusInstrument.setScopeMarkerPositions({
+                [drag.marker.id]: drag.before
+            });
         } else if (drag.kind == "position") {
             this.bb3PlusInstrument.setScopeTriggerPosition(drag.before);
+            this.bb3PlusInstrument.setScopeView(
+                this.bb3PlusInstrument.scopeViewSpan,
+                drag.viewEnd
+            );
         } else if (drag.kind != "box") {
             this.bb3PlusInstrument.setScopeAxes(drag.before.axes);
+            if (drag.kind == "move" && drag.stopped) {
+                this.bb3PlusInstrument.setScopeRunning(true);
+            }
             this.bb3PlusInstrument.setScopeView(
                 drag.before.viewSpan,
                 drag.before.viewEnd
@@ -897,6 +1106,7 @@ export class ScopeCanvas {
     private onPointerMove(event: PointerEvent) {
         const { x, y } = this.getMousePosition(event);
         this.mouse = { x, y };
+        // the readout follows the mouse
         this.invalidate();
 
         const drag = this.drag;
@@ -907,27 +1117,53 @@ export class ScopeCanvas {
                     ? "ns-resize"
                     : hit?.kind == "position"
                       ? "ew-resize"
-                      : hit?.kind == "plot"
-                        ? "crosshair"
-                        : "";
+                      : hit?.kind == "marker"
+                        ? hit.marker.kind == "x"
+                            ? "ew-resize"
+                            : "ns-resize"
+                        : hit?.kind == "plot"
+                          ? "crosshair"
+                          : "";
             return;
         }
+        this.invalidate();
 
-        if (drag.kind == "box") {
+        if (drag.kind == "marker") {
+            this.moveMarker(
+                drag.marker,
+                (drag.marker.kind == "x" ? x : y) - drag.offset
+            );
+        } else if (drag.kind == "box") {
             drag.x1 = x;
             drag.y1 = y;
         } else if (drag.kind == "position") {
             // the trigger is at pre / full of the plot width (also zoomed,
             // see getTimeWindow)
             const layout = this.layout!;
-            const pre =
-                drag.pre0 +
-                ((x - drag.x0) / (layout.plotRight - layout.plotLeft)) *
-                    drag.full;
-            this.bb3PlusInstrument.setScopeTriggerPosition(pre / drag.full);
+            const width = layout.plotRight - layout.plotLeft;
+            const bb3PlusInstrument = this.bb3PlusInstrument;
+            if (!drag.outside) {
+                const pre = drag.pre0 + ((x - drag.x0) / width) * drag.full;
+                bb3PlusInstrument.setScopeTriggerPosition(pre / drag.full);
+            } else if (drag.moved || Math.abs(x - drag.x0) > DRAG_THRESHOLD) {
+                // the handle out of the plot: the window goes to the
+                // trigger, the trigger to the mouse
+                if (!drag.moved) {
+                    drag.moved = true;
+                    bb3PlusInstrument.setScopeView(
+                        bb3PlusInstrument.scopeViewSpan,
+                        undefined
+                    );
+                }
+                bb3PlusInstrument.setScopeTriggerPosition(
+                    (x - layout.plotLeft) / width
+                );
+            }
         } else if (drag.kind == "level") {
+            // in the plot (a tag out of it comes to the mouse)
+            const plot = drag.axis.plot;
             this.bb3PlusInstrument.setScopeTriggerLevel(
-                this.yToValue(drag.axis, drag.axis.plot, y)
+                this.yToValue(drag.axis, plot, clamp(y, plot.top, plot.bottom))
             );
         } else if (drag.kind == "axis") {
             const height = drag.axis.plot.bottom - drag.axis.plot.top;
@@ -941,13 +1177,27 @@ export class ScopeCanvas {
         } else {
             this.container.style.cursor = "grabbing";
             const layout = this.layout!;
-            // the time while stopped, the window ends at the newest sample
-            // while running
+            // The time; while running (the window ends at the newest
+            // sample) a drag mostly to the side stops the scope first, as
+            // the box zoom does, not one that moved the values first.
+            const bb3PlusInstrument = this.bb3PlusInstrument;
+            const dx = Math.abs(x - drag.x0);
             if (
-                !this.bb3PlusInstrument.scopeRunning &&
-                (drag.movedTime || Math.abs(x - drag.x0) > DRAG_THRESHOLD)
+                !drag.movedTime &&
+                dx > DRAG_THRESHOLD &&
+                (!bb3PlusInstrument.scopeRunning ||
+                    (!drag.movedValues && dx > Math.abs(y - drag.y0)))
             ) {
                 drag.movedTime = true;
+                if (bb3PlusInstrument.scopeRunning) {
+                    bb3PlusInstrument.setScopeRunning(false);
+                    drag.stopped = true;
+                    // from the window as stopped
+                    drag.window = this.getTimeWindow();
+                    drag.x0 = x;
+                }
+            }
+            if (drag.movedTime) {
                 const dt =
                     ((drag.x0 - x) / (layout.plotRight - layout.plotLeft)) *
                     drag.window.span;
@@ -976,6 +1226,13 @@ export class ScopeCanvas {
             return;
         }
         this.endDrag();
+        if (drag.kind == "position" && drag.outside && !drag.moved) {
+            // a click on the handle out of the plot: back to the trigger
+            this.bb3PlusInstrument.setScopeView(
+                this.bb3PlusInstrument.scopeViewSpan,
+                undefined
+            );
+        }
         if (drag.kind != "box") {
             return;
         }
@@ -1022,6 +1279,8 @@ export class ScopeCanvas {
         }
     }
 
+    // On an axis its default scale, in a plot (also on a marker) the zoom is
+    // reset; the markers stay.
     private onDoubleClick(event: MouseEvent) {
         const { x, y } = this.getMousePosition(event);
         const hit = this.hitTest(x, y);
@@ -1031,6 +1290,209 @@ export class ScopeCanvas {
         } else if (hit) {
             this.resetZoom();
         }
+    }
+
+    // The marker to the position in the plot (x of an X marker, y of a Y
+    // marker), inside the plot. An X marker goes to the sample of the trace
+    // of the Y markers there if its samples are drawn as points.
+    private moveMarker(marker: MarkerLayout, position: number) {
+        const layout = this.layout;
+        if (!layout) {
+            return;
+        }
+        const bb3PlusInstrument = this.bb3PlusInstrument;
+        if (marker.kind == "x") {
+            let time = this.xToTime(
+                clamp(position, layout.plotLeft, layout.plotRight)
+            );
+            const snap = this.getMarkerSnap();
+            const sample = snap?.buffer.getSampleAt(time, false);
+            if (
+                sample &&
+                sample.time >= layout.window.start &&
+                sample.time <= layout.window.end
+            ) {
+                time = sample.time;
+            }
+            bb3PlusInstrument.setScopeMarkerPositions({
+                [marker.id]: time - layout.window.ref
+            });
+        } else if (marker.axis) {
+            const plot = marker.axis.plot;
+            bb3PlusInstrument.setScopeMarkerPositions({
+                [marker.id]: this.yToValue(
+                    marker.axis,
+                    plot,
+                    clamp(position, plot.top, plot.bottom)
+                )
+            });
+        }
+    }
+
+    // The X markers go to the samples of the trace of the Y markers when
+    // they are drawn as points: its samples and their spacing (px);
+    // undefined if they don't.
+    private getMarkerSnap() {
+        const layout = this.layout;
+        const trace = this.bb3PlusInstrument.scopeMarkerTrace;
+        if (!layout || !trace || trace.hidden) {
+            return undefined;
+        }
+        const buffer = this.bufferOf(trace, this.lastDrawCapture);
+        const spacing =
+            (buffer.period / layout.window.span) *
+            (layout.plotRight - layout.plotLeft);
+        return spacing >= POINTS_MIN_SPACING ? { buffer, spacing } : undefined;
+    }
+
+    // The X or the Y markers shown or not. Shown, the markers out of the
+    // plot (or not placed yet) come into it, see getMarkerPlacement.
+    setMarkersShown(kind: ScopeMarkerKind, shown: boolean) {
+        const ids: ScopeMarkerId[] = kind == "x" ? ["x1", "x2"] : ["y1", "y2"];
+        if (
+            !shown &&
+            this.selectedMarker &&
+            ids.includes(this.selectedMarker)
+        ) {
+            this.selectedMarker = undefined;
+        }
+        this.bb3PlusInstrument.setScopeMarkersShown(
+            kind,
+            shown,
+            shown ? this.getMarkerPlacement(kind) : {}
+        );
+    }
+
+    // New positions of the X or the Y markers if one of them is out of the
+    // plot or not placed yet (NaN): at MARKER_NEW_POSITIONS of the time
+    // window or of the axis of their trace (as drawn last, else the range of
+    // the trace), rounded to a tenth of a division; none if they are in the
+    // plot or there is no range for them.
+    private getMarkerPlacement(
+        kind: ScopeMarkerKind
+    ): Partial<ScopeMarkerPositions> {
+        const bb3PlusInstrument = this.bb3PlusInstrument;
+        const current = bb3PlusInstrument.settings.scopeMarkerPositions;
+        const ids: ScopeMarkerId[] = kind == "x" ? ["x1", "x2"] : ["y1", "y2"];
+        // the range of the positions in the plot (an X marker relative to
+        // the time labels), the step of the grid
+        let range: (Range & { step: number }) | undefined;
+        const window = this.getTimeWindow();
+        if (kind == "x") {
+            range = {
+                min: window.start - window.ref,
+                max: window.end - window.ref,
+                step: this.scale.time
+            };
+        } else {
+            const trace = bb3PlusInstrument.scopeMarkerTrace;
+            if (trace) {
+                const key = getAxisKey(trace);
+                const axisRange = this.getAxisRange(key);
+                const traceRange =
+                    trace.fullRange ??
+                    this.bufferOf(trace).getRange(window.start, window.end);
+                if (axisRange) {
+                    range = {
+                        ...axisRange,
+                        step: this.scale.axes.get(key) ?? 0
+                    };
+                } else if (traceRange && traceRange.max > traceRange.min) {
+                    range = {
+                        ...traceRange,
+                        step: getTickStep(traceRange.min, traceRange.max, 5)
+                    };
+                }
+            }
+        }
+        const positions: Partial<ScopeMarkerPositions> = {};
+        if (
+            !range ||
+            ids.every(
+                id => current[id] >= range.min && current[id] <= range.max
+            )
+        ) {
+            return positions;
+        }
+        const round = range.step > 0 ? range.step / 10 : 0;
+        ids.forEach((id, i) => {
+            const value =
+                range.min + (range.max - range.min) * MARKER_NEW_POSITIONS[i];
+            positions[id] =
+                round > 0
+                    ? +(Math.round(value / round) * round).toPrecision(12)
+                    : value;
+        });
+        return positions;
+    }
+
+    // The markers shown but not placed yet (the Y markers shown before
+    // there was a trace for them) are placed after the draw that has a
+    // place for them.
+    private placeUnplacedMarkers() {
+        if (this.placingMarkers) {
+            return;
+        }
+        const settings = this.bb3PlusInstrument.settings;
+        const positions = settings.scopeMarkerPositions;
+        const kinds = (["x", "y"] as const).filter(
+            kind =>
+                (kind == "x"
+                    ? settings.scopeMarkersX
+                    : settings.scopeMarkersY) &&
+                (kind == "x"
+                    ? !isFinite(positions.x1) || !isFinite(positions.x2)
+                    : !isFinite(positions.y1) || !isFinite(positions.y2))
+        );
+        if (kinds.length == 0) {
+            return;
+        }
+        this.placingMarkers = true;
+        setTimeout(() => {
+            this.placingMarkers = false;
+            const placement: Partial<ScopeMarkerPositions> = {};
+            for (const kind of kinds) {
+                Object.assign(placement, this.getMarkerPlacement(kind));
+            }
+            if (Object.keys(placement).length > 0) {
+                this.bb3PlusInstrument.setScopeMarkerPositions(placement);
+            }
+        });
+    }
+
+    // An arrow key moves the marker dragged last by a pixel (with
+    // Shift by more), an X marker on the samples by a sample: left and right
+    // an X marker, up and down a Y marker. True if it did.
+    nudgeMarker(event: KeyboardEvent) {
+        const layout = this.layout;
+        const marker = layout?.markers.find(
+            marker => marker.id == this.selectedMarker
+        );
+        if (!layout || !marker || !marker.inside) {
+            return false;
+        }
+        const pixels =
+            (marker.kind == "x" ? this.getMarkerSnap()?.spacing : undefined) ??
+            1;
+        const step =
+            (event.shiftKey ? MARKER_NUDGE_SHIFT : MARKER_NUDGE) * pixels;
+        const delta =
+            marker.kind == "x"
+                ? event.key == "ArrowLeft"
+                    ? -step
+                    : event.key == "ArrowRight"
+                      ? step
+                      : 0
+                : event.key == "ArrowUp"
+                  ? -step
+                  : event.key == "ArrowDown"
+                    ? step
+                    : 0;
+        if (delta == 0) {
+            return false;
+        }
+        this.moveMarker(marker, marker.position + delta);
+        return true;
     }
 
     private onWheel(event: WheelEvent) {
@@ -1054,7 +1516,7 @@ export class ScopeCanvas {
                 this.yToValue(hit.axis, hit.axis.plot, y)
             );
         } else if (event.ctrlKey || event.metaKey) {
-            const plot = hit.kind == "level" ? hit.axis.plot : hit.plot;
+            const plot = hit.plot;
             for (const axis of plot.axes) {
                 this.zoomAxis(axis, factor, this.yToValue(axis, plot, y));
             }
@@ -1257,7 +1719,8 @@ export class ScopeCanvas {
             plots: [],
             axes: [],
             triggerLevel: undefined,
-            triggerPosition: undefined
+            triggerPosition: undefined,
+            markers: []
         };
         const scale = { time: 0, axes: new Map<string, number>() };
 
@@ -1279,6 +1742,11 @@ export class ScopeCanvas {
               ? plotLeft +
                 bb3PlusInstrument.settings.scopeTriggerPosition * plotWidth
               : undefined;
+
+        const markerTagsBottom =
+            plots.length > 0
+                ? this.getMarkerTagsBottom(plots[0].top)
+                : undefined;
 
         const timeCount = Math.max(2, plotWidth / 100);
         const timeStep = getTickStep(
@@ -1494,22 +1962,26 @@ export class ScopeCanvas {
                 }
 
                 // the trigger level on the axis of an analog source: a
-                // dashed line in its color, the tag "T" at the side of its
-                // axis (dragged, see hitTest)
+                // dashed line in the trigger color (as the trigger point, not
+                // a Y marker of the trace), the tag "T" at the left edge (the
+                // tags of the Y markers are at the right edge); out of the
+                // plot only the tag at the top or the bottom edge, faded,
+                // with an arrow (in the first plot under the handle of the
+                // trigger point out of the plot and the tags of the X
+                // markers); dragged, see hitTest
                 if (
                     triggerSource &&
                     !triggerSource.bits &&
                     axis.traces.includes(triggerSource)
                 ) {
-                    const y =
-                        Math.round(
-                            valueToY(
-                                bb3PlusInstrument.settings.scopeTriggerLevel
-                            )
-                        ) + 0.5;
-                    if (y >= plot.top && y <= plot.bottom) {
-                        ctx.strokeStyle = triggerSource.color;
-                        ctx.globalAlpha = 0.75;
+                    const levelY = valueToY(
+                        bb3PlusInstrument.settings.scopeTriggerLevel
+                    );
+                    const y = Math.round(levelY) + 0.5;
+                    const inside = y >= plot.top && y <= plot.bottom;
+                    if (inside) {
+                        ctx.strokeStyle = triggerColor;
+                        ctx.globalAlpha = 0.85;
                         ctx.lineWidth = 1;
                         ctx.setLineDash([5, 4]);
                         ctx.beginPath();
@@ -1518,35 +1990,91 @@ export class ScopeCanvas {
                         ctx.stroke();
                         ctx.setLineDash([]);
                         ctx.globalAlpha = 1;
-                        const tagX = onLeft
-                            ? plotLeft + 1
-                            : plotRight - 1 - LEVEL_TAG_SIZE;
-                        ctx.fillStyle = triggerSource.color;
-                        ctx.beginPath();
-                        ctx.roundRect(
-                            tagX,
-                            y - LEVEL_TAG_SIZE / 2,
-                            LEVEL_TAG_SIZE,
-                            LEVEL_TAG_SIZE,
-                            3
-                        );
-                        ctx.fill();
-                        ctx.fillStyle = "#fff";
-                        ctx.font = "bold 10px Roboto, sans-serif";
-                        ctx.textAlign = "center";
-                        ctx.textBaseline = "middle";
-                        ctx.fillText("T", tagX + LEVEL_TAG_SIZE / 2, y + 0.5);
-                        ctx.font = FONT;
-                        layout.triggerLevel = { axis: axisLayout, y };
                     }
+                    const minTop =
+                        plot == plots[0]
+                            ? Math.max(
+                                  plot.top + POSITION_OUTSIDE_SIZE + 2,
+                                  (markerTagsBottom ?? 0) + 3
+                              )
+                            : plot.top + 1;
+                    const tag = inside
+                        ? {
+                              x: plotLeft + 1,
+                              y: y - LEVEL_TAG_SIZE / 2,
+                              width: LEVEL_TAG_SIZE,
+                              height: LEVEL_TAG_SIZE
+                          }
+                        : {
+                              x: plotLeft + 1,
+                              y: Math.round(
+                                  clamp(
+                                      levelY - LEVEL_TAG_SIZE / 2,
+                                      minTop,
+                                      plot.bottom - 1 - LEVEL_TAG_SIZE
+                                  )
+                              ),
+                              width: LEVEL_OUTSIDE_TAG_WIDTH,
+                              height: LEVEL_TAG_SIZE
+                          };
+                    ctx.globalAlpha = inside ? 1 : MARKER_OUTSIDE_ALPHA;
+                    ctx.fillStyle = triggerColor;
+                    ctx.beginPath();
+                    ctx.roundRect(tag.x, tag.y, tag.width, tag.height, 3);
+                    ctx.fill();
+                    ctx.fillStyle = getContrastText(triggerColor);
+                    ctx.font = "bold 10px Roboto, sans-serif";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    ctx.fillText(
+                        inside ? "T" : levelY < plot.top ? "▴T" : "▾T",
+                        tag.x + tag.width / 2,
+                        tag.y + tag.height / 2 + 0.5
+                    );
+                    ctx.font = FONT;
+                    ctx.globalAlpha = 1;
+                    layout.triggerLevel = {
+                        axis: axisLayout,
+                        y,
+                        inside,
+                        tag
+                    };
                 }
                 ctx.restore();
             });
 
             // the trigger point: a dashed line, a handle at the top of the
-            // first plot
+            // first plot; out of the plot only the handle at the top corner
+            // of its side, faded, pointing to it
             if (triggerX != undefined) {
                 const x = Math.round(triggerX) + 0.5;
+                if (plot == plots[0] && (x < plotLeft || x > plotRight)) {
+                    const left = x < plotLeft;
+                    const edge = left ? plotLeft + 1 : plotRight - 1;
+                    const base = left
+                        ? edge + POSITION_OUTSIDE_SIZE
+                        : edge - POSITION_OUTSIDE_SIZE;
+                    ctx.globalAlpha = MARKER_OUTSIDE_ALPHA;
+                    ctx.fillStyle = triggerColor;
+                    ctx.beginPath();
+                    ctx.moveTo(edge, plot.top + 5);
+                    ctx.lineTo(base, plot.top - 1);
+                    ctx.lineTo(base, plot.top + 11);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.globalAlpha = 1;
+                    layout.triggerPosition = {
+                        x,
+                        inside: false,
+                        side: left ? "left" : "right",
+                        tag: {
+                            x: Math.min(edge, base) - 1,
+                            y: plot.top - 2,
+                            width: POSITION_OUTSIDE_SIZE + 2,
+                            height: POSITION_OUTSIDE_SIZE + 3
+                        }
+                    };
+                }
                 if (x >= plotLeft && x <= plotRight) {
                     ctx.strokeStyle = textColor;
                     ctx.globalAlpha = 0.45;
@@ -1567,10 +2095,17 @@ export class ScopeCanvas {
                         ctx.closePath();
                         ctx.fill();
                     }
-                    layout.triggerPosition = { x };
+                    layout.triggerPosition = {
+                        x,
+                        inside: true,
+                        side: "left",
+                        tag: { x: x - 6, y: plot.top - 1, width: 12, height: 9 }
+                    };
                 }
             }
         }
+
+        this.drawMarkers(ctx, layout, capture, textColor);
 
         this.layout = layout;
         this.lastDraw = { end, secondsPerPixel: span / plotWidth };
@@ -1640,6 +2175,7 @@ export class ScopeCanvas {
             this.mouse.x <= plotRight &&
             traces.length > 0
         ) {
+            // the values at the mouse (also with the markers)
             this.drawReadout(ctx, layout, plots, points, textColor, height);
         } else {
             // the next readout starts from the templates
@@ -1748,7 +2284,11 @@ export class ScopeCanvas {
         const nameFont = `${size}px Roboto, sans-serif`;
         const valueFont = `600 ${size}px "Roboto Mono", monospace`;
 
-        const relative = time - timeWindow.ref;
+        // (the rounding errors at the reference are 0)
+        let relative = time - timeWindow.ref;
+        if (Math.abs(relative) < timeWindow.span * 1e-9) {
+            relative = 0;
+        }
         const header = "t = " + withSign(formatTime(relative), relative, true);
         ctx.font = valueFont;
         let headerWidth = Math.max(
@@ -1790,7 +2330,11 @@ export class ScopeCanvas {
             x + 12 + boxWidth < plotRight
                 ? x + 12
                 : Math.max(plotLeft, x - 12 - boxWidth);
-        const boxY = TOP_MARGIN + 8;
+        // under the tags of the X markers at the top
+        const boxY = Math.max(
+            TOP_MARGIN + 8,
+            (layout.markerTagsBottom ?? 0) + 6
+        );
 
         ctx.fillStyle = this.bb3PlusInstrument.darkTheme
             ? READOUT_BACKGROUND_DARK
@@ -1829,9 +2373,399 @@ export class ScopeCanvas {
         ctx.font = FONT;
     }
 
-    // The plot as drawn now (drawn again without the cursor readout) as a
-    // PNG, on the background of its card with a margin, in device pixels;
-    // undefined if nothing is drawn.
+    // the bottom of the names of the X markers and of the time between them
+    // at the top of the first plot (at top), undefined without X markers
+    private getMarkerTagsBottom(top: number) {
+        const settings = this.bb3PlusInstrument.settings;
+        const positions = settings.scopeMarkerPositions;
+        if (
+            !settings.scopeMarkersX ||
+            !(isFinite(positions.x1) || isFinite(positions.x2))
+        ) {
+            return undefined;
+        }
+        const tagHeight = getMarkerTagFontSize(settings.scopeReadoutSize) + 7;
+        return top + 6 + 2 * tagHeight + 6;
+    }
+
+    // The markers (see MarkerLayout): the X markers through all the plots
+    // (the area between them shaded, their tags at the top, their times at
+    // the bottom, the time between them under the tags), the Y markers in
+    // the plot of the axis of their trace (dotted in its color, their tags
+    // with the values at the right edge), a dot where that trace crosses an
+    // X marker. A marker out of the plot has only its tag, at the edge.
+    private drawMarkers(
+        ctx: CanvasRenderingContext2D,
+        layout: Layout,
+        capture: ScopeCapture | undefined,
+        textColor: string
+    ) {
+        const bb3PlusInstrument = this.bb3PlusInstrument;
+        const settings = bb3PlusInstrument.settings;
+        const plots = layout.plots.filter(plot => plot.bottom - plot.top >= 10);
+        if (
+            plots.length == 0 ||
+            (!settings.scopeMarkersX && !settings.scopeMarkersY)
+        ) {
+            return;
+        }
+        const { plotLeft, plotRight, window: timeWindow } = layout;
+        const plotWidth = plotRight - plotLeft;
+        const positions = settings.scopeMarkerPositions;
+        const dark = bb3PlusInstrument.darkTheme;
+        const xColor = dark ? MARKER_X_COLOR_DARK : MARKER_X_COLOR_LIGHT;
+        const xTextColor = dark ? MARKER_X_TEXT_DARK : MARKER_X_TEXT_LIGHT;
+        const background = this.getBackgroundColor();
+
+        // the tags: a bit smaller than the values of the markers strip
+        const fontSize = getMarkerTagFontSize(settings.scopeReadoutSize);
+        const tagHeight = fontSize + 7;
+        const tagPadding = Math.round(fontSize * 0.55);
+        ctx.font = `600 ${fontSize}px Roboto, sans-serif`;
+        const tagWidth = (text: string) =>
+            Math.ceil(ctx.measureText(text).width) + 2 * tagPadding;
+
+        const trace = bb3PlusInstrument.scopeMarkerTrace;
+        const axis = trace
+            ? layout.axes.find(axis => axis.key == getAxisKey(trace))
+            : undefined;
+        const valueToY = (axis: AxisLayout, value: number) =>
+            axis.plot.bottom -
+            ((value - axis.min) / (axis.max - axis.min)) *
+                (axis.plot.bottom - axis.plot.top);
+
+        // (not the ones not placed yet)
+        this.placeUnplacedMarkers();
+        const placed = (id: ScopeMarkerId) => isFinite(positions[id]);
+        const xMarkers: MarkerLayout[] = settings.scopeMarkersX
+            ? (["x1", "x2"] as const).filter(placed).map(id => {
+                  const x =
+                      plotLeft +
+                      ((timeWindow.ref + positions[id] - timeWindow.start) /
+                          timeWindow.span) *
+                          plotWidth;
+                  return {
+                      id,
+                      kind: "x",
+                      position: x,
+                      inside: x >= plotLeft - 0.5 && x <= plotRight + 0.5,
+                      plots,
+                      axis: undefined,
+                      tags: []
+                  };
+              })
+            : [];
+        const yMarkers: MarkerLayout[] =
+            settings.scopeMarkersY && axis && axis.max > axis.min
+                ? (["y1", "y2"] as const).filter(placed).map(id => {
+                      const y = valueToY(axis, positions[id]);
+                      return {
+                          id,
+                          kind: "y",
+                          position: y,
+                          inside:
+                              y >= axis.plot.top - 0.5 &&
+                              y <= axis.plot.bottom + 0.5,
+                          plots: [axis.plot],
+                          axis,
+                          tags: []
+                      };
+                  })
+                : [];
+        layout.markers = [...xMarkers, ...yMarkers];
+
+        // a line on the pixel grid: 1 px, the selected marker 2 px
+        const selected = (marker: MarkerLayout) =>
+            marker.id == this.selectedMarker;
+        const lineAt = (marker: MarkerLayout) =>
+            Math.round(marker.position) + (selected(marker) ? 0 : 0.5);
+
+        // the area between the X markers
+        if (xMarkers.length == 2) {
+            const left = clamp(
+                Math.min(xMarkers[0].position, xMarkers[1].position),
+                plotLeft,
+                plotRight
+            );
+            const right = clamp(
+                Math.max(xMarkers[0].position, xMarkers[1].position),
+                plotLeft,
+                plotRight
+            );
+            if (right > left) {
+                ctx.fillStyle = textColor;
+                ctx.globalAlpha = MARKER_SHADE_ALPHA;
+                for (const plot of plots) {
+                    ctx.fillRect(
+                        left,
+                        plot.top,
+                        right - left,
+                        plot.bottom - plot.top
+                    );
+                }
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        // the lines
+        for (const marker of yMarkers) {
+            if (!marker.inside) {
+                continue;
+            }
+            const y = Math.round(marker.position) + 0.5;
+            ctx.strokeStyle = trace!.color;
+            ctx.lineWidth = selected(marker) ? 2.5 : 1.5;
+            ctx.setLineDash(MARKER_Y_DASH);
+            ctx.beginPath();
+            ctx.moveTo(plotLeft, y);
+            ctx.lineTo(plotRight, y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+        for (const marker of xMarkers) {
+            if (!marker.inside) {
+                continue;
+            }
+            const x = lineAt(marker);
+            ctx.strokeStyle = xColor;
+            ctx.lineWidth = selected(marker) ? 2 : 1;
+            ctx.beginPath();
+            for (const plot of plots) {
+                ctx.moveTo(x, plot.top);
+                ctx.lineTo(x, plot.bottom);
+            }
+            ctx.stroke();
+        }
+
+        // the dots: the samples of the trace of the Y markers at the X
+        // markers (the nearest ones, as the values in the markers strip)
+        if (trace && axis && !trace.hidden && axis.max > axis.min) {
+            const buffer = this.bufferOf(trace, capture);
+            for (const marker of xMarkers) {
+                if (!marker.inside) {
+                    continue;
+                }
+                const sample = buffer.getSampleAt(
+                    timeWindow.ref + positions[marker.id],
+                    false
+                );
+                if (!sample || isNaN(sample.value)) {
+                    continue;
+                }
+                const y = valueToY(axis, sample.value);
+                if (y < axis.plot.top || y > axis.plot.bottom) {
+                    continue;
+                }
+                ctx.fillStyle = background;
+                ctx.strokeStyle = trace.color;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.arc(lineAt(marker), y, 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+            }
+        }
+
+        const drawTag = (
+            rect: Rect,
+            text: string,
+            fill: string,
+            color: string,
+            alpha: number,
+            border?: string
+        ) => {
+            ctx.globalAlpha = alpha;
+            ctx.fillStyle = fill;
+            ctx.beginPath();
+            ctx.roundRect(rect.x, rect.y, rect.width, rect.height, 3);
+            ctx.fill();
+            if (border) {
+                ctx.strokeStyle = border;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.roundRect(
+                    rect.x + 0.5,
+                    rect.y + 0.5,
+                    rect.width - 1,
+                    rect.height - 1,
+                    3
+                );
+                ctx.stroke();
+            }
+            ctx.fillStyle = color;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(
+                text,
+                rect.x + rect.width / 2,
+                rect.y + rect.height / 2 + 0.5
+            );
+            ctx.globalAlpha = 1;
+        };
+
+        const first = plots[0];
+        const last = plots[plots.length - 1];
+
+        // the X markers: the names at the top (out of the plot with an
+        // arrow at the edge), the times at the bottom, the time between them
+        const topY = first.top + 6;
+        if (xMarkers.length > 0) {
+            layout.markerTagsBottom = this.getMarkerTagsBottom(first.top);
+        }
+        const nameTags = xMarkers.map(marker => {
+            const name = marker.id.toUpperCase();
+            const text =
+                marker.position < plotLeft
+                    ? "◂ " + name
+                    : marker.position > plotRight
+                      ? name + " ▸"
+                      : name;
+            return {
+                marker,
+                text,
+                size: tagWidth(text),
+                center: marker.position
+            };
+        });
+        // beside the handle of the trigger point out of the plot
+        const position = layout.triggerPosition;
+        const handle =
+            position && !position.inside ? POSITION_OUTSIDE_SIZE + 3 : 0;
+        placeApart(
+            nameTags,
+            plotLeft + 1 + (position?.side == "left" ? handle : 0),
+            plotRight - 1 - (position?.side == "right" ? handle : 0)
+        );
+        for (const tag of nameTags) {
+            const rect = {
+                x: Math.round(tag.center - tag.size / 2),
+                y: topY,
+                width: tag.size,
+                height: tagHeight
+            };
+            drawTag(
+                rect,
+                tag.text,
+                xColor,
+                xTextColor,
+                tag.marker.inside ? 1 : MARKER_OUTSIDE_ALPHA
+            );
+            tag.marker.tags.push(rect);
+        }
+
+        const timeTags = xMarkers
+            .filter(marker => marker.inside)
+            .map(marker => {
+                const text = formatMarkerTime(positions[marker.id], true);
+                return {
+                    marker,
+                    text,
+                    size: tagWidth(text),
+                    center: marker.position
+                };
+            });
+        placeApart(timeTags, plotLeft + 1, plotRight - 1);
+        for (const tag of timeTags) {
+            const rect = {
+                x: Math.round(tag.center - tag.size / 2),
+                y: last.bottom - 6 - tagHeight,
+                width: tag.size,
+                height: tagHeight
+            };
+            drawTag(rect, tag.text, background, textColor, 1, MARKER_BORDER);
+            tag.marker.tags.push(rect);
+        }
+
+        if (xMarkers.length == 2 && xMarkers.every(marker => marker.inside)) {
+            const left = Math.min(xMarkers[0].position, xMarkers[1].position);
+            const right = Math.max(xMarkers[0].position, xMarkers[1].position);
+            const text =
+                "Δ " +
+                formatMarkerTime(Math.abs(positions.x2 - positions.x1), false);
+            const textWidth = ctx.measureText(text).width;
+            const y = Math.round(topY + tagHeight + 6 + tagHeight / 2) + 0.5;
+            ctx.fillStyle = textColor;
+            ctx.textBaseline = "middle";
+            if (right - left >= textWidth + 16) {
+                // on the line between the markers
+                const middle = (left + right) / 2;
+                ctx.strokeStyle = xColor;
+                ctx.globalAlpha = 0.7;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(left, y);
+                ctx.lineTo(middle - textWidth / 2 - 6, y);
+                ctx.moveTo(middle + textWidth / 2 + 6, y);
+                ctx.lineTo(right, y);
+                ctx.stroke();
+                ctx.globalAlpha = 1;
+                ctx.textAlign = "center";
+                ctx.fillText(text, middle, y);
+            } else if (right + 6 + textWidth <= plotRight - 2) {
+                // beside them
+                ctx.textAlign = "left";
+                ctx.fillText(text, right + 6, y);
+            } else {
+                ctx.textAlign = "right";
+                ctx.fillText(text, left - 6, y);
+            }
+        }
+
+        // the Y markers: the names and the values at the right edge (out of
+        // the plot with an arrow at the top or the bottom edge)
+        if (trace && axis) {
+            const unit = getUnitName(trace.unit);
+            const tagColor = getContrastText(trace.color);
+            const valueTags = yMarkers.map(marker => {
+                const value = formatMarkerValue(positions[marker.id], unit);
+                const name = marker.id.toUpperCase();
+                const text =
+                    marker.position < axis.plot.top
+                        ? `▴ ${name} ${value}`
+                        : marker.position > axis.plot.bottom
+                          ? `▾ ${name} ${value}`
+                          : `${name} ${value}`;
+                return {
+                    marker,
+                    text,
+                    size: tagHeight,
+                    center: marker.position
+                };
+            });
+            // under the names of the X markers (at the top of the first
+            // plot)
+            placeApart(
+                valueTags,
+                xMarkers.length > 0 && axis.plot == first
+                    ? topY + tagHeight + 3
+                    : axis.plot.top + 1,
+                axis.plot.bottom - 1
+            );
+            for (const tag of valueTags) {
+                const width = tagWidth(tag.text);
+                const rect = {
+                    x: plotRight - 2 - width,
+                    y: Math.round(tag.center - tagHeight / 2),
+                    width,
+                    height: tagHeight
+                };
+                drawTag(
+                    rect,
+                    tag.text,
+                    trace.color,
+                    tagColor,
+                    tag.marker.inside ? 1 : MARKER_OUTSIDE_ALPHA
+                );
+                tag.marker.tags.push(rect);
+            }
+        }
+
+        ctx.font = FONT;
+    }
+
+    // The plot as drawn now (with the markers, without the readout at the
+    // mouse) as a PNG, on the background of its card with a margin, in
+    // device pixels; undefined if nothing is drawn.
     capturePng() {
         this.mouse = undefined;
         this.readoutWidths = undefined;
@@ -1854,11 +2788,77 @@ export class ScopeCanvas {
         return Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
     }
 
-    // the background of the plot (of its card), for the rings of the dots
+    // the background of the plot (of its card): the rings of the readout
+    // dots, the marker dots and time tags, a screenshot
     private getBackgroundColor() {
         return getComputedStyle(this.container.parentElement ?? this.container)
             .backgroundColor;
     }
+}
+
+// the font size of the tags of the markers in the plot (px)
+function getMarkerTagFontSize(readoutSize: number) {
+    return Math.round(readoutSize * MARKER_TAG_FONT_SCALE);
+}
+
+function inRect(rect: Rect, x: number, y: number) {
+    return (
+        x >= rect.x &&
+        x <= rect.x + rect.width &&
+        y >= rect.y &&
+        y <= rect.y + rect.height
+    );
+}
+
+// Tags along a line (their centers and sizes) inside min .. max, two of
+// them apart: they move away from each other by the same amount, from an
+// end the other one moves on.
+function placeApart(
+    tags: { center: number; size: number }[],
+    min: number,
+    max: number,
+    gap: number = 4
+) {
+    // in the order of their places (also when both are at an end)
+    const [a, b] =
+        tags.length == 2 && tags[1].center < tags[0].center
+            ? [tags[1], tags[0]]
+            : [tags[0], tags[1]];
+    for (const tag of tags) {
+        tag.center = clamp(tag.center, min + tag.size / 2, max - tag.size / 2);
+    }
+    if (tags.length != 2) {
+        return;
+    }
+    const needed = (a.size + b.size) / 2 + gap;
+    const overlap = needed - (b.center - a.center);
+    if (overlap <= 0) {
+        return;
+    }
+    a.center -= overlap / 2;
+    b.center += overlap / 2;
+    if (a.center < min + a.size / 2) {
+        a.center = min + a.size / 2;
+        b.center = a.center + needed;
+    } else if (b.center > max - b.size / 2) {
+        b.center = max - b.size / 2;
+        a.center = b.center - needed;
+    }
+}
+
+// the text color on the color (#rgb or #rrggbb): dark on a light color,
+// else white
+function getContrastText(color: string) {
+    let hex = color.trim().replace(/^#/, "");
+    if (hex.length == 3) {
+        hex = hex.replace(/./g, digit => digit + digit);
+    }
+    if (!/^[0-9a-f]{6}/i.test(hex)) {
+        return "#fff";
+    }
+    const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return luminance > 0.62 ? "#16191c" : "#fff";
 }
 
 // the text cut with an ellipsis to the width (px) in the font of ctx
@@ -1873,13 +2873,15 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, width: number) {
     return cut + "…";
 }
 
-// The scope: the toolbar (run, acquisition, trigger, zoom), a card per
-// trace, the plot with the scales panel next to it, the measure bar.
+// The scope: the toolbar (run, acquisition, trigger, markers, zoom), a card
+// per trace, the plot with the scales panel next to it, the markers strip,
+// the measure bar.
 export class ScopeView extends BB3PlusView {
     private scopeCanvas: ScopeCanvas;
     private toolbar: ScopeToolbar;
     private channels: ScopeChannels;
     private sidePanel: ScopeSidePanel;
+    private markerBar: ScopeMarkerBar;
     private measureBar: ScopeMeasureBar;
     private plotCard: HTMLDivElement;
     // the measurements of the analog traces (by updateStats), for the
@@ -1912,6 +2914,10 @@ export class ScopeView extends BB3PlusView {
             this.scopeCanvas,
             this.sidePanel
         );
+        this.markerBar = new ScopeMarkerBar(
+            bb3PlusInstrument,
+            this.scopeCanvas
+        );
         this.measureBar = new ScopeMeasureBar(bb3PlusInstrument);
 
         this.plotCard = h(
@@ -1929,6 +2935,7 @@ export class ScopeView extends BB3PlusView {
                 this.plotCard,
                 this.sidePanel.element
             ),
+            this.markerBar.element,
             this.measureBar.element
         );
 
@@ -1948,6 +2955,24 @@ export class ScopeView extends BB3PlusView {
         this.addDisposer(() =>
             document.removeEventListener("copy", this.onCopy)
         );
+        // the arrow keys move the marker dragged last
+        this.element.addEventListener("keydown", event => {
+            const target = event.target;
+            if (
+                event.ctrlKey ||
+                event.altKey ||
+                event.metaKey ||
+                target instanceof HTMLInputElement ||
+                target instanceof HTMLSelectElement ||
+                target instanceof HTMLTextAreaElement ||
+                (target instanceof HTMLElement && target.isContentEditable)
+            ) {
+                return;
+            }
+            if (this.scopeCanvas.nudgeMarker(event)) {
+                event.preventDefault();
+            }
+        });
 
         this.listen(["scope", "fields"], () => this.update());
         this.listen(["status"], () => this.toolbar.updateStatus());
@@ -1966,9 +2991,11 @@ export class ScopeView extends BB3PlusView {
         this.addDisposer(() => clearInterval(timer));
 
         // the trigger status goes by the time too ("triggered", "auto")
+        // and the values at the markers (the samples move under them)
         const statusTimer = setInterval(() => {
             if (this.element.clientWidth > 0) {
                 this.toolbar.updateTriggerStatus();
+                this.markerBar.updateValues();
             }
         }, TRIGGER_STATUS_INTERVAL);
         this.addDisposer(() => clearInterval(statusTimer));
@@ -2238,6 +3265,7 @@ export class ScopeView extends BB3PlusView {
         this.toolbar.update();
         this.channels.update();
         this.sidePanel.update();
+        this.markerBar.update();
         this.measureBar.update();
         // the cards and the measurements made again have the values (a new
         // trace gets them with the next measurements)

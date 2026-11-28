@@ -260,6 +260,26 @@ export function formatDigits(value: number, digits: number = 4) {
     return text.indexOf("e") == -1 ? text : formatNumber(value, digits);
 }
 
+// a frequency with 4 significant digits in Hz, kHz or MHz
+export function formatFrequency(value: number) {
+    const abs = Math.abs(value);
+    return abs >= 1e6
+        ? `${formatDigits(value / 1e6)} MHz`
+        : abs >= 1e3
+          ? `${formatDigits(value / 1e3)} kHz`
+          : `${formatDigits(value)} Hz`;
+}
+
+// a time with 4 significant digits in us, ms or s
+export function formatSeconds(value: number) {
+    const abs = Math.abs(value);
+    return abs < 1e-3
+        ? `${formatDigits(value * 1e6)} us`
+        : abs < 1
+          ? `${formatDigits(value * 1e3)} ms`
+          : `${formatDigits(value)} s`;
+}
+
 // a measurement with its unit (the unit of the trace, %, Hz or seconds), "—"
 // without the stats or without the value (a period without two edges)
 export function formatMeasurement(
@@ -274,17 +294,9 @@ export function formatMeasurement(
     }
     switch (measurement.unit) {
         case "frequency":
-            return value >= 1e6
-                ? `${formatDigits(value / 1e6)} MHz`
-                : value >= 1e3
-                  ? `${formatDigits(value / 1e3)} kHz`
-                  : `${formatDigits(value)} Hz`;
+            return formatFrequency(value);
         case "time":
-            return value < 1e-3
-                ? `${formatDigits(value * 1e6)} us`
-                : value < 1
-                  ? `${formatDigits(value * 1e3)} ms`
-                  : `${formatDigits(value)} s`;
+            return formatSeconds(value);
         case "percent":
             return `${formatDigits(value, 3)} %`;
         default:

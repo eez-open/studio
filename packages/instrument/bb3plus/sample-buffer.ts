@@ -598,6 +598,11 @@ export class SampleBuffer {
         return this._size ? this.getTime(this.nextNumber - 1) : 0;
     }
 
+    // the time of the oldest sample kept, 0 if none
+    getOldestTime() {
+        return this._size ? this.getTime(this.nextNumber - this._size) : 0;
+    }
+
     // the number of the first and the last sample kept with a time from
     // tFrom to tTo, undefined if none
     private getWindow(tFrom: number, tTo: number) {

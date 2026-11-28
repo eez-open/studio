@@ -102,6 +102,8 @@ export const ICONS = {
     copy: "M9 9h10a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM15 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h4",
     wave: "M2.5 12q2.375-7 4.75 0t4.75 0t4.75 0t4.75 0",
     chevronDown: "M6 9l6 6l6-6",
+    markersX: "M9 4.5v15M15 4.5v15",
+    markersY: "M4.5 9h15M4.5 15h15",
     // the navigation items
     scope: "M3 5h18v14H3zM5.5 13l2.5-4 3 7 3-9 2.5 6 2-2.5",
     fields: "M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10",

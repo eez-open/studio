@@ -202,7 +202,8 @@ export interface ScopeCapture {
     buffers: Map<ScopeTrace, SampleBuffer>;
 }
 
-// the font sizes of the values at the cursor (px)
+// the sizes of the marker readouts: the values of the markers strip (px),
+// the tags in the plot a bit smaller, the values at the mouse
 export const READOUT_SIZES = [
     { value: 12, label: "Small" },
     { value: 15, label: "Medium" },
@@ -210,6 +211,24 @@ export const READOUT_SIZES = [
     { value: 25, label: "Extra large" }
 ];
 const DEFAULT_READOUT_SIZE = 15;
+
+// The markers of the scope: two X markers (times, through all the traces)
+// and two Y markers (values of one trace, see scopeMarkerTrace), the X or
+// the Y pair shown or not.
+export type ScopeMarkerKind = "x" | "y";
+export type ScopeMarkerId = "x1" | "x2" | "y1" | "y2";
+export const SCOPE_MARKER_IDS: ScopeMarkerId[] = ["x1", "x2", "y1", "y2"];
+// the times of the X markers relative to the time labels (the trigger, the
+// newest sample or the stop time), so they stay where they are in the plot
+// while the samples move; the values of the Y markers; NaN until they are
+// shown the first time (see ScopeCanvas.setMarkersShown)
+export type ScopeMarkerPositions = { [id in ScopeMarkerId]: number };
+const DEFAULT_MARKER_POSITIONS: ScopeMarkerPositions = {
+    x1: NaN,
+    x2: NaN,
+    y1: NaN,
+    y2: NaN
+};
 
 interface Settings {
     logLevel: number;
@@ -241,6 +260,13 @@ interface Settings {
     scopeTriggerLevel: number;
     scopeTriggerBit: number;
     scopeTriggerPosition: number;
+    // the markers (ScopeMarkerId): the X and the Y pair shown, their
+    // positions, the key of the trace of the Y markers (the first analog
+    // trace if it isn't one)
+    scopeMarkersX: boolean;
+    scopeMarkersY: boolean;
+    scopeMarkerPositions: ScopeMarkerPositions;
+    scopeMarkerTrace: string;
 }
 
 export class ScopeTrace {
@@ -529,7 +555,16 @@ export class BB3PlusInstrument {
                 saved.scopeTriggerPosition >= 0 &&
                 saved.scopeTriggerPosition <= 1
                     ? saved.scopeTriggerPosition
-                    : 0.5
+                    : 0.5,
+            scopeMarkersX: saved.scopeMarkersX === true,
+            scopeMarkersY: saved.scopeMarkersY === true,
+            scopeMarkerPositions: loadMarkerPositions(
+                saved.scopeMarkerPositions
+            ),
+            scopeMarkerTrace:
+                typeof saved.scopeMarkerTrace == "string"
+                    ? saved.scopeMarkerTrace
+                    : ""
         };
     }
 
@@ -877,8 +912,14 @@ export class BB3PlusInstrument {
             this.resetTrigger();
         }
         // the time zoom stays, the window ends at the stop time or at the
-        // newest sample
+        // newest sample (the whole span moved back is the whole span again)
         this.scopeViewEnd = undefined;
+        if (
+            this.scopeViewSpan != undefined &&
+            this.scopeViewSpan >= this.settings.scopeSpan * 0.999
+        ) {
+            this.scopeViewSpan = undefined;
+        }
         this.scopeRunning = running;
         this.syncSampleSubscriptions();
         this.emit("scope");
@@ -967,6 +1008,51 @@ export class BB3PlusInstrument {
         this.emit("scope");
     }
 
+    ////////////////////////////////////////////////////////////////////////////
+    // markers
+
+    // the trace of the Y markers (and of the slope between the X markers):
+    // of the settings, else the first analog trace
+    get scopeMarkerTrace(): ScopeTrace | undefined {
+        const traces = this.traces.filter(
+            trace => !trace.bits && trace.fieldIndex >= 0
+        );
+        return (
+            traces.find(trace => trace.key == this.settings.scopeMarkerTrace) ??
+            traces[0]
+        );
+    }
+
+    // the X or the Y markers shown or not, with new positions
+    setScopeMarkersShown(
+        kind: ScopeMarkerKind,
+        shown: boolean,
+        positions: Partial<ScopeMarkerPositions> = {}
+    ) {
+        if (kind == "x") {
+            this.settings.scopeMarkersX = shown;
+        } else {
+            this.settings.scopeMarkersY = shown;
+        }
+        this.setScopeMarkerPositions(positions);
+    }
+
+    setScopeMarkerPositions(positions: Partial<ScopeMarkerPositions>) {
+        this.settings.scopeMarkerPositions = {
+            ...this.settings.scopeMarkerPositions,
+            ...positions
+        };
+        this.settingsChanged();
+        this.emit("scope");
+    }
+
+    // the Y markers keep their values (in the unit of the new trace)
+    setScopeMarkerTrace(key: string) {
+        this.settings.scopeMarkerTrace = key;
+        this.settingsChanged();
+        this.emit("scope");
+    }
+
     // the samples kept: a bit more than the span, they arrive late; with the
     // trigger also the time to find it and to wait for the end of its window
     private getBufferSpan() {
@@ -1018,29 +1104,38 @@ export class BB3PlusInstrument {
         this.settings.scopeTriggerSource = key;
         this.settingsChanged();
         this.setLevelToMiddle();
-        this.resetTrigger();
+        this.triggerSettingChanged();
         this.emit("scope");
     }
 
     setScopeTriggerEdge(edge: ScopeTriggerEdge) {
         this.settings.scopeTriggerEdge = edge;
         this.settingsChanged();
-        this.resetTrigger();
+        this.triggerSettingChanged();
         this.emit("scope");
     }
 
     setScopeTriggerLevel(level: number) {
         this.settings.scopeTriggerLevel = level;
         this.settingsChanged();
-        this.resetTrigger();
+        this.triggerSettingChanged();
         this.emit("scope");
     }
 
     setScopeTriggerBit(bit: number) {
         this.settings.scopeTriggerBit = bit;
         this.settingsChanged();
-        this.resetTrigger();
+        this.triggerSettingChanged();
         this.emit("scope");
+    }
+
+    // The source, the edge, the level or the pin changed: while running the
+    // trigger starts again, while stopped the capture shown stays (the scan
+    // doesn't run, Run arms the trigger again with the new settings).
+    private triggerSettingChanged() {
+        if (this.scopeRunning) {
+            this.resetTrigger();
+        }
     }
 
     // The next capture has it, the capture shown moves its window around its
@@ -1490,6 +1585,18 @@ function loadTrace(saved: any): TraceSettings {
             ? saved.measurements.filter(isMeasurementKind)
             : undefined
     };
+}
+
+function loadMarkerPositions(saved: any) {
+    const positions = { ...DEFAULT_MARKER_POSITIONS };
+    if (saved && typeof saved == "object") {
+        for (const id of SCOPE_MARKER_IDS) {
+            if (typeof saved[id] == "number" && isFinite(saved[id])) {
+                positions[id] = saved[id];
+            }
+        }
+    }
+    return positions;
 }
 
 function loadAxisSides(saved: any) {
