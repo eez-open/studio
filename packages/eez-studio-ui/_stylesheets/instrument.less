@@ -971,110 +971,339 @@
     height: 100%;
 }
 
+// sections of the instrument window: the selected one tinted in the primary
+// color, the others muted
+
 .EezStudio_MenuContainer {
-    background-color: @panelHeaderColor;
+    --eez-nav-color: hsl(217, 15%, 38%);
+    --eez-nav-hover-background: rgba(var(--bs-emphasis-color-rgb), 0.05);
+    --eez-nav-selected-background: rgba(var(--bs-primary-rgb), 0.1);
+    --eez-nav-selected-color: #0a58ca;
+
+    background-color: @backgroundColor;
     border-right: 1px solid @borderColor;
-    padding: 5px;
+    padding: 8px 6px;
+    overflow-y: auto;
+}
+
+[data-bs-theme="dark"] .EezStudio_MenuContainer {
+    --eez-nav-color: hsl(220, 10%, 68%);
+    --eez-nav-hover-background: rgba(var(--bs-emphasis-color-rgb), 0.06);
+    --eez-nav-selected-background: rgba(var(--bs-primary-rgb), 0.22);
+    --eez-nav-selected-color: #8bb9fe;
 }
 
 .EezStudio_NavigationMenuItemContainer {
-    display: block;
-    cursor: pointer;
-    padding: 4px;
-    background-color: @panelHeaderColor;
-    color: #777;
-    border: 0;
-    border-radius: 0.25rem;
-
     display: flex;
     flex-direction: column;
     align-items: center;
-
-    margin-bottom: 4px;
+    gap: 2px;
+    min-width: 76px;
+    padding: 8px 6px 7px;
+    margin-bottom: 2px;
+    border-radius: 8px;
+    color: var(--eez-nav-color);
+    cursor: pointer;
+    transition:
+        background-color 0.12s,
+        color 0.12s;
 
     & > span {
-        font-size: 90%;
+        font-size: 12px;
+        white-space: nowrap;
     }
 
     &:hover:not(.selected) {
-        color: @hoverColor;
+        background-color: var(--eez-nav-hover-background);
+        color: @textColor;
     }
 
     &.selected {
-        background-color: @selectionBackgroundColor;
-        color: @selectionColor;
+        background-color: var(--eez-nav-selected-background);
+        color: var(--eez-nav-selected-color);
     }
 }
 
-.EezStudio_ConnectionBar {
-    &:extend(.EezStudio_PanelHeader all);
+// Instrument header: the title with the rest of *IDN?, a row with the
+// connection and history recording status, at the right the tools of the
+// selected section in a tray and the Send file button.
 
+.EezStudio_ConnectionBar {
+    --eez-header-muted: var(--bs-secondary-color);
+    --eez-header-connected: #067647;
+    --eez-header-connected-dot: #17b26a;
+    --eez-header-recording-dot: #d92d20;
+    --eez-header-tray: hsl(220, 17%, 96.5%);
+    --eez-header-tray-hover: rgba(var(--bs-emphasis-color-rgb), 0.07);
+
+    flex: 0 0 auto;
+    width: 100%;
     display: flex;
     flex-direction: row;
     align-items: center;
-    padding: 4px 8px;
+    gap: 12px;
+    min-height: 60px;
+    padding: 8px 12px 8px 14px;
+    border-bottom: 1px solid @borderColor;
+    background-color: @backgroundColor;
+    font-size: 13px;
+
+    &:hover .EezStudio_ConnectionBar_EditLabel {
+        visibility: visible;
+    }
+}
+
+[data-bs-theme="dark"] .EezStudio_ConnectionBar {
+    --eez-header-connected: #75b798;
+    --eez-header-connected-dot: #3ccb7f;
+    --eez-header-recording-dot: #f04438;
+    --eez-header-tray: rgba(255, 255, 255, 0.05);
+    --eez-header-tray-hover: rgba(255, 255, 255, 0.08);
+}
+
+.EezStudio_ConnectionBar_Image {
+    flex-shrink: 0;
+    height: 40px;
+    max-width: 80px;
+    object-fit: contain;
+}
+
+.EezStudio_ConnectionBar_Info {
+    flex: 0 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.EezStudio_ConnectionBar_TitleRow {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    white-space: nowrap;
+}
+
+// the details shrink first, the title only when it alone is too wide
+// (room for the edit button)
+.EezStudio_ConnectionBar_Title {
+    flex: 0 0 auto;
+    max-width: calc(100% - 28px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--bs-emphasis-color);
+}
+
+.EezStudio_ConnectionBar_Details {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--eez-header-muted);
+}
+
+.EezStudio_ConnectionBar_EditLabel {
+    align-self: center;
+    flex-shrink: 0;
+    visibility: hidden;
+    padding: 0 2px;
+    color: var(--eez-header-muted);
+}
+
+.EezStudio_ConnectionBar_StatusRow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    color: var(--eez-header-muted);
+}
+
+.EezStudio_ConnectionBar_Dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: currentColor;
+}
+
+.EezStudio_ConnectionBar_State {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+
+    &.connected {
+        color: var(--eez-header-connected);
+
+        .EezStudio_ConnectionBar_Dot {
+            background-color: var(--eez-header-connected-dot);
+        }
+    }
+
+    &.idle .EezStudio_ConnectionBar_Dot {
+        background-color: transparent;
+        border: 1.5px solid currentColor;
+    }
+
+    .EezStudio_Loader {
+        margin: 0;
+        border-width: 2px;
+    }
+}
+
+// a status that is also a button: looks like text, underlined on hover
+.EezStudio_ConnectionBar_Link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
 
     &:hover {
-        > div:nth-child(2) {
-            > div:nth-child(1) {
-                button {
-                    visibility: visible;
-                }
-            }
+        text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+
+    &.history {
+        color: @textColor;
+
+        .EezStudio_ConnectionBar_Dot {
+            background-color: var(--eez-header-recording-dot);
         }
     }
 
-    > div:nth-child(1) {
-        /* Instrument image */
-        > img {
-            object-fit: contain;
-            height: 46px;
-            margin-right: 10px;
+    &.history.paused {
+        color: var(--eez-header-muted);
+
+        .EezStudio_ConnectionBar_Dot {
+            background-color: transparent;
+            border: 1.5px solid currentColor;
         }
     }
+}
 
-    > div:nth-child(2) {
-        display: flex;
-        flex-direction: column;
+// Connect / Disconnect / Abort: small filled buttons in the status row
+.EezStudio_ConnectionBar_Button {
+    flex-shrink: 0;
+    height: 24px;
+    margin: 0 8px 0 4px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 24px;
+    color: white;
+    background-color: var(--eez-header-button);
+    box-shadow: 0 1px 2px hsla(220, 30%, 10%, 0.12);
+    cursor: pointer;
+    transition: background-color 0.12s;
 
-        /* Instrument name */
-        > div:nth-child(1) {
-            display: flex;
-            align-items: center;
-            font-weight: bold;
-            button {
-                visibility: hidden;
-                margin-left: 10px;
-            }
-        }
-
-        > div:nth-child(2) {
-            display: flex;
-            flex-direction: row;
-            align-items: center;
-
-            /* connection info */
-            > div:nth-child(1) {
-                font-size: 90%;
-                margin-right: 10px;
-            }
-
-            button {
-                padding: 1px 4px;
-            }
-        }
+    &.connect {
+        --eez-header-button: #079455;
+        --eez-header-button-hover: #067647;
     }
 
-    > div:nth-child(3) {
-        margin-left: 50px;
-        flex-grow: 1;
+    &.disconnect {
+        --eez-header-button: #d92d20;
+        --eez-header-button-hover: #b42318;
     }
 
-    .EezStudio_ConnectionBar_RecordHistoryButton {
-        display: flex;
+    &:hover {
+        background-color: var(--eez-header-button-hover);
+    }
+
+    &:active {
+        transform: translate(1px, 1px);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--eez-header-button);
+        outline-offset: 2px;
+    }
+}
+
+// Send file right of the title and status
+.EezStudio_ConnectionBar_Send {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    margin-left: 16px;
+}
+
+// tools at the right end
+.EezStudio_ConnectionBar_Actions {
+    flex-shrink: 0;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.EezStudio_ConnectionBar .EezStudio_InstrumentTools {
+    min-height: 0;
+    gap: 2px;
+
+    // icon tools in a tray
+    &:has(> .EezStudio_IconAction) {
+        padding: 4px;
+        border-radius: 10px;
+        background-color: var(--eez-header-tray);
+    }
+
+    & > .EezStudio_IconAction {
+        display: inline-flex;
         align-items: center;
-        margin-left: 10px;
+        justify-content: center;
+        width: 34px;
+        height: 34px;
+        margin-right: 0;
+        border-radius: 7px;
+
+        &:hover:not(:disabled, .selected) {
+            background-color: var(--eez-header-tray-hover);
+        }
     }
+}
+
+// the default hover color of an icon action is too dark on the dark tray
+[data-bs-theme="dark"]
+    .EezStudio_ConnectionBar
+    .EezStudio_InstrumentTools
+    > .EezStudio_IconAction:hover:not(:disabled, .selected) {
+    color: @lightSelectionBackgroundColor;
+    fill: @lightSelectionBackgroundColor;
+}
+
+// A section without tools renders an empty toolbar (e.g. an empty <div>):
+// hide it, no gap next to the stop script button. (Less can't parse this
+// selector, hence the variable.)
+@instrumentToolsEmpty: ~":not(:has(:not(:empty), input, img))";
+
+.EezStudio_ConnectionBar .EezStudio_InstrumentTools@{instrumentToolsEmpty} {
+    display: none;
+}
+
+.EezStudio_ConnectionBar_SendFile {
+    height: 36px;
+    padding: 0 16px 0 13px;
+    border-radius: 8px;
+    font-weight: 500;
+}
+
+.EezStudio_ConnectionBar_SendFileStatus {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--eez-header-muted);
 }
 
 .EezStudio_ScriptsHeaderContainer {

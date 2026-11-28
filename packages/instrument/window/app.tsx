@@ -21,8 +21,7 @@ import { PropertyList, TextInputProperty } from "eez-studio-ui/properties";
 import type { InstrumentAppStore } from "instrument/window/app-store";
 import type { INavigationItem } from "instrument/window/navigation";
 import type { InstrumentObject } from "instrument/instrument-object";
-import { Icon } from "eez-studio-ui/icon";
-import { settingsController } from "home/settings";
+import { getConnectionParametersInfo } from "instrument/connection/connection-renderer";
 import {
     isShorcutRunning,
     stopActiveShortcut
@@ -72,6 +71,39 @@ export const EditInstrumentLabelDialog = observer(
 
 ////////////////////////////////////////////////////////////////////////////////
 
+interface IIdnParts {
+    manufacturer: string;
+    model: string;
+    serialNumber: string;
+    firmware: string;
+}
+
+// "<manufacturer>,<model>,<serial number>,<firmware>" (IEEE 488.2 *IDN?)
+function parseIdn(idn: string | undefined): IIdnParts | undefined {
+    if (!idn) {
+        return undefined;
+    }
+    const parts = idn.split(",").map(part => part.trim());
+    if (parts.length < 4 || !parts[1]) {
+        return undefined;
+    }
+    return {
+        manufacturer: parts[0],
+        model: parts[1],
+        serialNumber: parts[2],
+        firmware: parts.slice(3).join(",")
+    };
+}
+
+function formatSerialNumber(serialNumber: string) {
+    if (!serialNumber || /^0*$/.test(serialNumber)) {
+        return undefined;
+    }
+    return serialNumber.length > 10
+        ? "…" + serialNumber.slice(-4)
+        : serialNumber;
+}
+
 export const AppBar = observer(
     class AppBar extends React.Component<
         {
@@ -104,82 +136,161 @@ export const AppBar = observer(
             );
         };
 
-        render() {
-            let recordHistoryButton = (
-                <button
-                    className={classNames(
-                        "EezStudio_ConnectionBar_RecordHistoryButton btn btn-sm",
-                        {
-                            "btn-dark": settingsController.isDarkTheme,
-                            "btn-light": !settingsController.isDarkTheme
-                        }
-                    )}
-                    onClick={this.instrument.toggleRecordHistory}
-                >
-                    <Icon
-                        icon={
-                            this.instrument.recordHistory
-                                ? "material:pause"
-                                : "material:play_arrow"
-                        }
-                        style={{
-                            color: this.instrument.recordHistory
-                                ? "red"
-                                : "green"
-                        }}
-                    />
-                    {this.instrument.recordHistory
-                        ? "Pause History Recording"
-                        : "Resume History Recording"}
-                </button>
-            );
+        // title: the label, else the model from *IDN?, else the name;
+        // details: the rest of *IDN? (manufacturer, serial number, firmware)
+        renderTitle() {
+            const instrument = this.instrument;
+            const idn = parseIdn(instrument.idn);
 
-            let connectionStatus;
-            if (this.instrument.connection.isIdle) {
-                connectionStatus = (
-                    <div>
-                        <button
-                            className="btn btn-success btn-sm"
-                            onClick={this.handleConnectClick}
-                            title={this.connectShortcutTitle}
+            let title: string;
+            const details: string[] = [];
+
+            if (instrument.label) {
+                title = instrument.label;
+                if (idn) {
+                    details.push(
+                        idn.manufacturer
+                            ? `${idn.manufacturer} ${idn.model}`
+                            : idn.model
+                    );
+                }
+            } else if (idn) {
+                title = idn.model;
+                if (idn.manufacturer) {
+                    details.push(idn.manufacturer);
+                }
+            } else {
+                title = instrument.name;
+            }
+
+            if (idn) {
+                const serialNumber = formatSerialNumber(idn.serialNumber);
+                if (serialNumber) {
+                    details.push(`S/N ${serialNumber}`);
+                }
+                if (idn.firmware) {
+                    details.push(`FW ${idn.firmware}`);
+                }
+            }
+
+            const tooltip =
+                `Instrument ID: ${instrument.id}` +
+                (instrument.idn ? `\n${instrument.idn}` : "");
+
+            return (
+                <div className="EezStudio_ConnectionBar_TitleRow">
+                    <span
+                        className="EezStudio_ConnectionBar_Title"
+                        title={tooltip}
+                    >
+                        {title}
+                    </span>
+                    {details.length > 0 && (
+                        <span
+                            className="EezStudio_ConnectionBar_Details"
+                            title={tooltip}
                         >
-                            Connect
-                        </button>
-                        {recordHistoryButton}
-                    </div>
+                            {details.join(" · ")}
+                        </span>
+                    )}
+                    <IconAction
+                        className="EezStudio_ConnectionBar_EditLabel"
+                        icon="material:edit"
+                        iconSize={16}
+                        onClick={this.onEditInstrumentLabel}
+                        title="Edit Instrument Label"
+                    ></IconAction>
+                </div>
+            );
+        }
+
+        renderStatus() {
+            const connection = this.instrument.connection;
+
+            let state;
+            let button;
+
+            if (connection.isIdle) {
+                state = (
+                    <span className="EezStudio_ConnectionBar_State idle">
+                        <span className="EezStudio_ConnectionBar_Dot" />
+                        Not connected
+                    </span>
                 );
-            } else if (this.instrument.connection.isConnected) {
-                connectionStatus = (
-                    <div>
-                        <div>{this.instrument.connection.interfaceInfo}</div>
-                        <button
-                            className="btn btn-danger btn-sm"
-                            onClick={this.handleDisconnectClick}
-                            title={this.connectShortcutTitle}
-                        >
-                            Disconnect
-                        </button>
-                        {recordHistoryButton}
-                    </div>
+                button = (
+                    <button
+                        className="EezStudio_ConnectionBar_Button connect"
+                        onClick={this.handleConnectClick}
+                        title={this.connectShortcutTitle}
+                    >
+                        Connect
+                    </button>
+                );
+            } else if (connection.isConnected) {
+                const address = this.instrument.lastConnection
+                    ? getConnectionParametersInfo(
+                          this.instrument.lastConnection
+                      )
+                    : undefined;
+                state = (
+                    <span className="EezStudio_ConnectionBar_State connected">
+                        <span className="EezStudio_ConnectionBar_Dot" />
+                        {address ? `Connected · ${address}` : "Connected"}
+                    </span>
+                );
+                button = (
+                    <button
+                        className="EezStudio_ConnectionBar_Button disconnect"
+                        onClick={this.handleDisconnectClick}
+                        title={this.connectShortcutTitle}
+                    >
+                        Disconnect
+                    </button>
                 );
             } else {
-                connectionStatus = (
-                    <div>
-                        <div style={{ display: "inline-block" }}>
-                            <Loader size={25} />
-                        </div>
-                        <button
-                            className="btn btn-danger btn-sm"
-                            onClick={this.handleDisconnectClick}
-                            title={this.connectShortcutTitle}
-                        >
-                            Abort
-                        </button>
-                        {recordHistoryButton}
-                    </div>
+                state = (
+                    <span className="EezStudio_ConnectionBar_State connecting">
+                        <Loader size={14} />
+                        Connecting…
+                    </span>
+                );
+                button = (
+                    <button
+                        className="EezStudio_ConnectionBar_Button disconnect"
+                        onClick={this.handleDisconnectClick}
+                        title={this.connectShortcutTitle}
+                    >
+                        Abort
+                    </button>
                 );
             }
 
+            const recordHistory = this.instrument.recordHistory;
+
+            return (
+                <div className="EezStudio_ConnectionBar_StatusRow">
+                    {state}
+                    {button}
+                    <button
+                        className={classNames(
+                            "EezStudio_ConnectionBar_Link history",
+                            { paused: !recordHistory }
+                        )}
+                        onClick={this.instrument.toggleRecordHistory}
+                        title={
+                            recordHistory
+                                ? "Pause history recording"
+                                : "Resume history recording"
+                        }
+                    >
+                        <span className="EezStudio_ConnectionBar_Dot" />
+                        {recordHistory ? "Recording history" : "History paused"}
+                    </button>
+                </div>
+            );
+        }
+
+        render() {
             let sendFile;
             if (
                 this.instrument.sendFileToInstrumentHandler &&
@@ -196,18 +307,23 @@ export const AppBar = observer(
                             this.props.appStore.navigationStore
                                 .startPageNavigationItem
                     ) {
-                        sendFile = this.props.appStore.history.sendFileStatus;
+                        sendFile = (
+                            <span className="EezStudio_ConnectionBar_SendFileStatus">
+                                {this.props.appStore.history.sendFileStatus}
+                            </span>
+                        );
                     }
                 } else {
                     sendFile = (
                         <ButtonAction
-                            icon="material:file_upload"
-                            text="Send File"
+                            icon="material:arrow_upward"
+                            iconSize={18}
+                            text="Send file"
                             onClick={
                                 this.instrument.sendFileToInstrumentHandler
                             }
                             title="Send file to instrument"
-                            className={"btn-primary"}
+                            className="btn-primary EezStudio_ConnectionBar_SendFile"
                         ></ButtonAction>
                     );
                 }
@@ -223,40 +339,41 @@ export const AppBar = observer(
                     <ButtonAction
                         text={"Stop"}
                         icon="material:stop"
-                        className="btn-danger"
+                        className="btn-danger btn-sm"
                         title="Stop running script"
                         onClick={stopActiveShortcut}
-                        style={{ marginRight: 20 }}
                     />
                 );
             }
 
             return (
                 <Header className="EezStudio_ConnectionBar">
-                    <div>
-                        <img src={this.instrument.image} draggable={false} />{" "}
+                    {this.instrument.image && (
+                        <img
+                            className="EezStudio_ConnectionBar_Image"
+                            src={this.instrument.image}
+                            draggable={false}
+                        />
+                    )}
+
+                    <div className="EezStudio_ConnectionBar_Info">
+                        {this.renderTitle()}
+                        {this.renderStatus()}
                     </div>
 
-                    <div>
-                        <div>
-                            <span>
-                                [{this.instrument.id}] {this.instrument.name}
-                            </span>
-                            <IconAction
-                                icon="material:edit"
-                                onClick={this.onEditInstrumentLabel}
-                                title="Edit Instrument Label"
-                            ></IconAction>
+                    {sendFile && (
+                        <div className="EezStudio_ConnectionBar_Send">
+                            {sendFile}
                         </div>
-                        {connectionStatus}
-                    </div>
+                    )}
 
-                    <div>{sendFile}</div>
-
-                    <Toolbar className="EezStudio_InstrumentTools">
+                    <div className="EezStudio_ConnectionBar_Actions">
                         {stopScriptButton}
-                        {toolbarButtons}
-                    </Toolbar>
+
+                        <Toolbar className="EezStudio_InstrumentTools">
+                            {toolbarButtons}
+                        </Toolbar>
+                    </div>
                 </Header>
             );
         }
