@@ -305,6 +305,10 @@
         }
     }
 
+    &.iconOnly > button {
+        padding: 0 8px;
+    }
+
     &.stacked {
         display: flex;
 
@@ -820,6 +824,15 @@
     margin-left: auto;
 }
 
+// feed or table view, at the end (before the side panel toggle)
+.EezStudio_Term_ViewSwitch {
+    margin-left: auto;
+
+    & + .EezStudio_Term_SidePanelToggle {
+        margin-left: 0;
+    }
+}
+
 // "Deleted items 5" in the toolbar of the deleted items
 .EezStudio_Term_ToolbarTitle {
     display: inline-flex;
@@ -1114,6 +1127,133 @@
 
         &:focus-visible {
             color: var(--text);
+        }
+    }
+}
+
+// the table view: the successive commands and responses as one table, a
+// head (a layout item of its own) and a row per command and response; the
+// command column is --scpi-command-column of the list, both columns at
+// least 160 px wide
+
+@scpi-command-column: clamp(
+    160px,
+    var(--scpi-command-column, 40%),
+    calc(100% - 160px)
+);
+
+.EezStudio_Feed_TableHeadRow {
+    padding: 6px 16px 0;
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+}
+
+.EezStudio_Feed_TableHead,
+.EezStudio_Feed_TableRow {
+    display: grid;
+    grid-template-columns: minmax(0, @scpi-command-column) minmax(0, 1fr);
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+}
+
+.EezStudio_Feed_TableHead {
+    position: relative;
+    border-top: 1px solid var(--border);
+    border-radius: var(--radius) var(--radius) 0 0;
+    background: var(--bg-subtle);
+}
+
+.EezStudio_Feed_TableHeadCell {
+    height: 32px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    color: var(--text-3);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+
+    & + & {
+        border-left: 1px solid var(--line);
+    }
+}
+
+// on the border between the columns
+.EezStudio_Feed_TableResize {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    bottom: 0;
+    left: calc(@scpi-command-column - 4px);
+    width: 9px;
+    cursor: col-resize;
+
+    &:hover,
+    .EezStudio_Feed_ColumnResizing & {
+        background: linear-gradient(var(--accent), var(--accent)) center / 2px
+            100% no-repeat;
+    }
+}
+
+body.EezStudio_Feed_ColumnResizing,
+body.EezStudio_Feed_ColumnResizing * {
+    cursor: col-resize !important;
+    user-select: none;
+}
+
+.EezStudio_HistoryItemEnclosure.EezStudio_FeedRow.EezStudio_FeedRow_table {
+    padding-top: 0;
+    padding-bottom: 0;
+
+    &.tableLast {
+        padding-bottom: 6px;
+
+        .EezStudio_Feed_TableRow {
+            border-bottom: 1px solid var(--border);
+            border-radius: 0 0 var(--radius) var(--radius);
+        }
+    }
+
+    &:hover .EezStudio_Feed_TableCell.command {
+        background: var(--bg-subtle);
+    }
+
+    &.selected .EezStudio_Feed_TableCell,
+    &.selected:hover .EezStudio_Feed_TableCell {
+        background: var(--selected-bg);
+    }
+}
+
+.EezStudio_Feed_TableRow {
+    overflow: hidden;
+    border-top: 1px solid var(--line);
+    background: var(--bg-panel);
+    font-family: var(--mono);
+    font-size: 12.5px;
+}
+
+.EezStudio_Feed_TableCell {
+    min-width: 0;
+    min-height: 32px;
+    padding: 7px 6px 7px 12px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    color: var(--text);
+
+    &.response {
+        border-left: 1px solid var(--line);
+        background: var(--received-bg);
+
+        // a command without a response
+        &.empty {
+            background: transparent;
+        }
+
+        &.error {
+            background: var(--error-bg);
+            color: var(--error);
         }
     }
 }

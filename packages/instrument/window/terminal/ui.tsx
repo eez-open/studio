@@ -206,7 +206,8 @@ export interface SegmentedItem {
 }
 
 // "pressed": toggles (aria-pressed), value undefined = none selected;
-// "tabs": a tablist, arrow keys move the selection
+// "tabs": a tablist, arrow keys move the selection; iconOnly: the label is
+// the tooltip and the accessible name
 export function SegmentedControl({
     items,
     value,
@@ -214,7 +215,8 @@ export function SegmentedControl({
     mode,
     ariaLabel,
     className,
-    stacked
+    stacked,
+    iconOnly
 }: {
     items: SegmentedItem[];
     value: string | undefined;
@@ -223,6 +225,7 @@ export function SegmentedControl({
     ariaLabel: string;
     className?: string;
     stacked?: boolean;
+    iconOnly?: boolean;
 }) {
     const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -251,7 +254,7 @@ export function SegmentedControl({
         <div
             className={classNames(
                 "EezStudio_Term_Segmented",
-                { stacked },
+                { stacked, iconOnly },
                 className
             )}
             role={mode == "tabs" ? "tablist" : "group"}
@@ -271,12 +274,15 @@ export function SegmentedControl({
                         aria-selected={mode == "tabs" ? selected : undefined}
                         aria-pressed={mode == "pressed" ? selected : undefined}
                         tabIndex={mode == "tabs" && !selected ? -1 : 0}
-                        title={item.title}
+                        title={
+                            item.title ?? (iconOnly ? item.label : undefined)
+                        }
+                        aria-label={iconOnly ? item.label : undefined}
                         onClick={() => onChange(item.key)}
                         onKeyDown={event => onKeyDown(event, i)}
                     >
                         {item.icon && <SvgIcon icon={item.icon} size={15} />}
-                        <span>{item.label}</span>
+                        {!iconOnly && <span>{item.label}</span>}
                     </button>
                 );
             })}

@@ -966,6 +966,14 @@ export class HistoryViewComponent extends React.Component<{
                 history={appStore.history}
                 jumpToPresentCondition={this.jumpToPresentCondition}
                 onScroll={this.isTerminalDesign ? this.onFeedScroll : undefined}
+                scpiTable={
+                    // switched in the toolbar
+                    this.isTerminalDesign &&
+                    this.props.showSideBar &&
+                    this.viewState.viewMode == "table"
+                        ? this.viewState
+                        : undefined
+                }
             />
         );
 

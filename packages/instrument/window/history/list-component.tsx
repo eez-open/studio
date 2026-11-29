@@ -22,8 +22,12 @@ import {
     formatFeedTime,
     getRowDate,
     getRowItems,
+    IScpiTableOptions,
+    isScpiTableRow,
     isScrapbookItemType,
-    ScpiBlock
+    ScpiBlock,
+    ScpiTableHead,
+    ScpiTableRow
 } from "instrument/window/history/feed";
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -492,10 +496,15 @@ const DEFAULT_HEIGHTS: { [kind: string]: number } = {
     scpi: 48,
     divider: 32,
     note: 52,
-    card: 330
+    card: 330,
+    tableHead: 40,
+    table: 33
 };
 
-function getEstimateKind(row: FeedRow) {
+function getEstimateKind(row: FeedRow, tableMode: boolean) {
+    if (tableMode && isScpiTableRow(row)) {
+        return "table";
+    }
     if (row.kind == "pair") {
         return "pair";
     }
@@ -523,8 +532,12 @@ interface ILayoutItem {
     key: string;
     kind: string;
     dayIndex: number;
-    // undefined for the day heading
+    // undefined for the day heading and the table head
     row: FeedRow | undefined;
+    // the table view: the last row of a table
+    tableLast?: boolean;
+    // the table head: the first history item of its first row
+    headOfItemId?: string;
 }
 
 // the rows (and day headings) in a column, positions in the list content
@@ -556,7 +569,7 @@ type Anchor =
       };
 
 function getLayoutItemId(item: ILayoutItem) {
-    return item.row ? getRowItems(item.row)[0].id : undefined;
+    return item.row ? getRowItems(item.row)[0].id : item.headOfItemId;
 }
 
 interface IRubberBand {
@@ -593,6 +606,9 @@ export class HistoryListComponentClass extends React.Component<
         history: History;
         jumpToPresentCondition: IObservableValue<boolean>;
         onScroll?: () => void;
+        // the table view: the successive commands and responses in two
+        // columns
+        scpiTable?: IScpiTableOptions;
     },
     { version: number }
 > {
@@ -604,6 +620,12 @@ export class HistoryListComponentClass extends React.Component<
     heights = new Map<string, number>();
     // average measured height per row kind, for the estimates
     kindStats = new Map<string, { sum: number; count: number }>();
+
+    // the heights are kept per view (feed, table): the measured heights of
+    // the other view
+    tableMode = false;
+    otherHeights = new Map<string, number>();
+    otherKindStats = new Map<string, { sum: number; count: number }>();
 
     layout: IFeedLayout | undefined;
     // the rendered layout items
@@ -719,7 +741,9 @@ export class HistoryListComponentClass extends React.Component<
         return DEFAULT_HEIGHTS[kind] ?? 60;
     }
 
-    buildLayout(days: FeedDay[]): IFeedLayout {
+    // in the table view a table head before the first row of every run of
+    // successive commands and responses
+    buildLayout(days: FeedDay[], tableMode: boolean): IFeedLayout {
         const items: ILayoutItem[] = [];
         const dayStart: number[] = [];
         const dayEnd: number[] = [];
@@ -736,18 +760,37 @@ export class HistoryListComponentClass extends React.Component<
                 dayIndex,
                 row: undefined
             });
-            for (const row of day.rows) {
+            let previousInTable = false;
+            day.rows.forEach((row, rowIndex) => {
+                const inTable = tableMode && isScpiTableRow(row);
+                if (inTable && !previousInTable) {
+                    const headKey = "head-" + row.key;
+                    keyIndex.set(headKey, items.length);
+                    items.push({
+                        key: headKey,
+                        kind: "tableHead",
+                        dayIndex,
+                        row: undefined,
+                        headOfItemId: getRowItems(row)[0].id
+                    });
+                }
+                previousInTable = inTable;
+
                 keyIndex.set(row.key, items.length);
                 for (const item of getRowItems(row)) {
                     itemIndex.set(item.id, items.length);
                 }
                 items.push({
                     key: row.key,
-                    kind: getEstimateKind(row),
+                    kind: getEstimateKind(row, tableMode),
                     dayIndex,
-                    row
+                    row,
+                    tableLast:
+                        inTable &&
+                        (rowIndex == day.rows.length - 1 ||
+                            !isScpiTableRow(day.rows[rowIndex + 1]))
                 });
-            }
+            });
             dayEnd.push(items.length - 1);
         });
 
@@ -1352,14 +1395,15 @@ export class HistoryListComponentClass extends React.Component<
         }
 
         // not on the rows that can be dragged (to the scrapbook), the controls
-        // and the text of the commands and responses (selected with the
-        // mouse): elsewhere also on the rows
+        // (also the column border of the table view) and the text of the
+        // commands and responses (selected with the mouse): elsewhere also on
+        // the rows
         const target = event.target;
         if (!(target instanceof Element)) {
             return;
         }
         const excluded = target.closest(
-            '.EezStudio_HistoryItemEnclosure[draggable="true"], button, a, input, textarea, select, [contenteditable], pre'
+            '.EezStudio_HistoryItemEnclosure[draggable="true"], button, a, input, textarea, select, [contenteditable], pre, [role="separator"]'
         );
         if (excluded && this.div.contains(excluded)) {
             return;
@@ -1733,11 +1777,43 @@ export class HistoryListComponentClass extends React.Component<
         return days;
     }
 
-    renderRow(row: FeedRow) {
+    renderLayoutItem(item: ILayoutItem) {
+        if (!item.row) {
+            // the table head (the day heading is rendered by renderRows)
+            return (
+                <ScpiTableHead
+                    key={item.key}
+                    feedKey={item.key}
+                    options={this.props.scpiTable!}
+                />
+            );
+        }
+        return this.renderRow(item.row, item.kind == "table", item.tableLast);
+    }
+
+    renderRow(row: FeedRow, inTable: boolean, tableLast?: boolean) {
         const { appStore } = this.props;
 
         let element: React.ReactNode;
-        if (row.kind == "item") {
+        if (inTable) {
+            let request: IHistoryItem | undefined;
+            let answer: IHistoryItem | undefined;
+            if (row.kind == "pair") {
+                request = row.request;
+                answer = row.answer;
+            } else if (row.item.type == "instrument/request") {
+                request = row.item;
+            } else {
+                answer = row.item;
+            }
+            element = (
+                <ScpiTableRow
+                    appStore={appStore}
+                    request={request}
+                    answer={answer}
+                />
+            );
+        } else if (row.kind == "item") {
             element = row.item.getListItemElement(appStore, "chat");
         } else {
             element = (
@@ -1749,10 +1825,15 @@ export class HistoryListComponentClass extends React.Component<
             );
         }
 
-        const kindClass =
+        const kindClass = classNames(
             row.kind == "item"
                 ? "EezStudio_FeedRow_" + row.item.type.replace(/[^a-z]+/gi, "_")
-                : "EezStudio_FeedRow_" + row.kind;
+                : "EezStudio_FeedRow_" + row.kind,
+            {
+                EezStudio_FeedRow_table: inTable,
+                tableLast: inTable && tableLast
+            }
+        );
 
         return (
             <ItemEnclosure
@@ -1829,7 +1910,7 @@ export class HistoryListComponentClass extends React.Component<
                     spaceBefore = layout.tops[from] - layout.tops[start + 1];
                     spaceAfter = bottomOf(end) - bottomOf(to);
                     for (let i = from; i <= to; i++) {
-                        rows.push(this.renderRow(layout.items[i].row!));
+                        rows.push(this.renderLayoutItem(layout.items[i]));
                     }
                 } else {
                     spaceAfter = bottomOf(end) - layout.tops[start + 1];
@@ -1861,7 +1942,43 @@ export class HistoryListComponentClass extends React.Component<
     render() {
         this.state.version;
 
-        const layout = this.buildLayout(this.getDays());
+        const scpiTable = this.props.scpiTable;
+        const tableMode = !!scpiTable;
+        if (tableMode != this.tableMode) {
+            // the row stays in place, not the table head above it (the other
+            // view has no table heads)
+            const layout = this.layout;
+            const anchor = this.anchor;
+            if (layout && anchor.type == "item") {
+                const index = layout.keyIndex.get(anchor.key);
+                if (
+                    index != undefined &&
+                    layout.items[index].kind == "tableHead" &&
+                    index + 1 < layout.items.length
+                ) {
+                    this.anchor = {
+                        type: "item",
+                        key: layout.items[index + 1].key,
+                        itemId: getLayoutItemId(layout.items[index + 1]),
+                        index: index + 1,
+                        offset: anchor.offset + layout.heights[index]
+                    };
+                }
+            }
+
+            // the other view: its measured heights
+            [this.heights, this.otherHeights] = [
+                this.otherHeights,
+                this.heights
+            ];
+            [this.kindStats, this.otherKindStats] = [
+                this.otherKindStats,
+                this.kindStats
+            ];
+            this.tableMode = tableMode;
+        }
+
+        const layout = this.buildLayout(this.getDays(), tableMode);
         this.layout = layout;
         this.resolveAnchor(layout);
         this.range = this.computeRange(layout);
@@ -1869,6 +1986,14 @@ export class HistoryListComponentClass extends React.Component<
         return (
             <div
                 className="EezStudio_HistoryListComponentContainer EezStudio_TermTokens"
+                style={
+                    scpiTable
+                        ? ({
+                              "--scpi-command-column":
+                                  scpiTable.commandColumn * 100 + "%"
+                          } as React.CSSProperties)
+                        : undefined
+                }
                 ref={this.ref}
                 onClick={event => {
                     if (

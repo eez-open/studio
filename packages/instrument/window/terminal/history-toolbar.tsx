@@ -1,5 +1,5 @@
 // The toolbar of the history panel: active session, search, quick filter,
-// Filters popover and the side panel toggle.
+// Filters popover, feed or table view and the side panel toggle.
 
 import React from "react";
 import { observer } from "mobx-react";
@@ -23,7 +23,10 @@ import {
     SegmentedControl,
     SvgIcon
 } from "instrument/window/terminal/ui";
-import type { TerminalViewState } from "instrument/window/terminal/view-state";
+import type {
+    HistoryViewMode,
+    TerminalViewState
+} from "instrument/window/terminal/view-state";
 
 // the search of the history: the results are in the side panel
 export const HistorySearchField = observer(
@@ -190,6 +193,29 @@ export const HistoryToolbar = observer(
                                 <FiltersPopoverContent appStore={appStore} />
                             </Popover>
                         )}
+
+                    <SegmentedControl
+                        className="EezStudio_Term_ViewSwitch"
+                        items={[
+                            {
+                                key: "feed",
+                                label: "Feed view",
+                                icon: "list"
+                            },
+                            {
+                                key: "table",
+                                label: "Table view",
+                                icon: "table"
+                            }
+                        ]}
+                        value={viewState.viewMode}
+                        onChange={key =>
+                            viewState.setViewMode(key as HistoryViewMode)
+                        }
+                        mode="pressed"
+                        ariaLabel="View"
+                        iconOnly
+                    />
 
                     {withSidePanel && (
                         <IconButton
