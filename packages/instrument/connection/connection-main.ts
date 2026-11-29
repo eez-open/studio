@@ -382,6 +382,13 @@ export class Connection
 
         data = data.trim();
         if (data) {
+            if (this.idnExpected && data.startsWith("**")) {
+                // the instrument can send a "**ERROR", "**SRQ" or "**CTRL" line
+                // at any time (for example the errors queued before the
+                // connection), it is not the answer to the IDN query
+                return;
+            }
+
             const value = parseScpiValue(data);
 
             if (this.sendTimeoutId) {
