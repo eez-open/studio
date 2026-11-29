@@ -72,6 +72,9 @@ export const EezGuiEditorPage = observer(
         unmounted = false;
         // the build loaded into editorWasm
         loadedBuild: EditorBuild | undefined;
+        // the build whose drawing aborted the WASM instance: it isn't drawn
+        // again, a new instance for every try runs out of WASM memory
+        abortedBuild: EditorBuild | undefined;
 
         // The editor build of the page: built again only when something it
         // read has changed (not when a container is scrolled in the editor).
@@ -266,7 +269,7 @@ export const EezGuiEditorPage = observer(
 
             try {
                 const build = this.editorBuild.get();
-                if (!build) {
+                if (!build || build === this.abortedBuild) {
                     return;
                 }
                 const { widgetOffsets, offsetOfWidget } = build;
@@ -321,11 +324,19 @@ export const EezGuiEditorPage = observer(
                 }
                 setEditorWidgetBoxes(page, boxes);
             } catch (err) {
-                console.error("EEZ-GUI page editor drawing:", err);
-                // the WASM instance can't be used after an abort
                 if (err instanceof WebAssembly.RuntimeError) {
+                    // only the message: a logged error keeps the aborted
+                    // instance (its WASM memory) alive
+                    console.error(
+                        "EEZ-GUI page editor drawing: " + err.message
+                    );
+                    // the WASM instance can't be used after an abort, a new
+                    // one draws the next build
+                    this.abortedBuild = this.editorBuild.get();
                     this.editorWasm = undefined;
                     this.createWasm();
+                } else {
+                    console.error("EEZ-GUI page editor drawing:", err);
                 }
             }
         }

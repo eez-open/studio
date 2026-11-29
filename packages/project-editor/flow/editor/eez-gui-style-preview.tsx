@@ -27,6 +27,7 @@ import {
     getThemedColor
 } from "project-editor/features/style/theme";
 import { buildEditorAssets } from "project-editor/build/editor-build";
+import { getProjectDisplaySize } from "project-editor/build/assets";
 import { EezGuiEditorWasm } from "project-editor/flow/editor/eez-gui-editor-wasm";
 
 // the widgets (as in the project file) of a page of the size
@@ -45,6 +46,9 @@ const EezGuiPreview = observer(
         wasmGeneration = observable.box(0);
         disposeAutorun: IReactionDisposer | undefined;
         unmounted = false;
+        // the assets whose drawing aborted the WASM instance: they aren't
+        // drawn again, a new instance for every try runs out of WASM memory
+        abortedAssets: Uint8Array | undefined;
 
         constructor(props: any) {
             super(props);
@@ -84,11 +88,10 @@ const EezGuiPreview = observer(
 
         // the page is drawn on the display
         get size() {
-            const { displayWidth, displayHeight } =
-                this.props.project.settings.general;
+            const display = getProjectDisplaySize(this.props.project);
             return {
-                width: Math.min(this.props.width, displayWidth),
-                height: Math.min(this.props.height, displayHeight)
+                width: Math.min(this.props.width, display.width),
+                height: Math.min(this.props.height, display.height)
             };
         }
 
@@ -127,7 +130,8 @@ const EezGuiPreview = observer(
 
             const { project } = this.props;
             const projectStore = project._store;
-            const { displayWidth, displayHeight } = project.settings.general;
+            const { width: displayWidth, height: displayHeight } =
+                getProjectDisplaySize(project);
 
             const selectedTheme =
                 projectStore.navigationStore.selectedThemeObject.get();
@@ -137,11 +141,18 @@ const EezGuiPreview = observer(
                 themes.findIndex(theme => theme == selectedTheme)
             );
 
+            let assets: Uint8Array | undefined;
             try {
                 // what the widgets don't draw is transparent
-                const assets = buildEditorAssets(this.previewPage, {
+                assets = buildEditorAssets(this.previewPage, {
                     pageBackgroundColor: "transparent"
                 });
+                if (
+                    this.abortedAssets &&
+                    Buffer.from(assets).equals(this.abortedAssets)
+                ) {
+                    return;
+                }
 
                 editorWasm.load(assets, displayWidth, displayHeight);
                 editorWasm.setTheme(themeIndex);
@@ -151,10 +162,15 @@ const EezGuiPreview = observer(
                     .getContext("2d")!
                     .putImageData(editorWasm.renderPage(0, 0, width, height), 0, 0);
             } catch (err) {
-                console.error("EEZ-GUI preview drawing:", err);
                 if (err instanceof WebAssembly.RuntimeError) {
+                    // only the message: a logged error keeps the aborted
+                    // instance (its WASM memory) alive
+                    console.error("EEZ-GUI preview drawing: " + err.message);
+                    this.abortedAssets = assets;
                     this.editorWasm = undefined;
                     this.createWasm();
+                } else {
+                    console.error("EEZ-GUI preview drawing:", err);
                 }
             }
         }
@@ -333,7 +349,7 @@ export const EezGuiFontPreview = observer(
             return (
                 <EezGuiPreview
                     project={project}
-                    width={project.settings.general.displayWidth}
+                    width={getProjectDisplaySize(project).width}
                     height={FONT_PREVIEW_LINES.length * this.lineHeight}
                     getComponents={this.getComponents}
                 />

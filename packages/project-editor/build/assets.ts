@@ -265,13 +265,16 @@ export class Assets {
     // global variables must be known in advance (because of flow and variable
     // indexes), so used ones are collected in missingMasterProjectAssets and
     // the Assets is constructed again with them in includedMasterProjectAssets
-    // (see createAssets).
+    // (see createAssets). The page editor draws a page with these assets only,
+    // so its build includes them for every project type with a master project
+    // (an applet, a BB3+ script).
     get isMasterProjectIncluded() {
         return (
             this.option == "buildAssets" &&
             !!this.projectStore.masterProject &&
-            this.projectStore.project.settings.general.projectType ==
-                ProjectType.FIRMWARE
+            (this.projectStore.project.settings.general.projectType ==
+                ProjectType.FIRMWARE ||
+                this.editorBuild != undefined)
         );
     }
 
@@ -2030,18 +2033,32 @@ export class Assets {
     }
 }
 
+// The display size of the project settings. A project without a display size of
+// its own (an applet, a BB3+ script: hasDisplaySizeProperty is false) is drawn
+// on the display of its master project.
+export function getProjectDisplaySize(project: Project) {
+    let general = project.settings.general;
+    if (
+        !project.projectTypeTraits.hasDisplaySizeProperty &&
+        project.masterProject
+    ) {
+        general = project.masterProject.settings.general;
+    }
+    return {
+        width: general.displayWidth || 0,
+        height: general.displayHeight || 0
+    };
+}
+
 // The display an EEZ-GUI project with flow support is drawn on (the Studio
 // runtime, the page editor): the display size of the project settings, or the
 // size of the largest page when it is larger. The pages of a BB3 module are
 // drawn on the BB3+ display, their project can keep the default display size.
 export function getFlowGuiDisplaySize(project: Project) {
-    const { displayWidth, displayHeight } = project.settings.general;
+    const { width, height } = getProjectDisplaySize(project);
     return {
-        width: Math.max(displayWidth, ...project.pages.map(page => page.width)),
-        height: Math.max(
-            displayHeight,
-            ...project.pages.map(page => page.height)
-        )
+        width: Math.max(width, ...project.pages.map(page => page.width)),
+        height: Math.max(height, ...project.pages.map(page => page.height))
     };
 }
 

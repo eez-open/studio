@@ -114,6 +114,15 @@ const TEXT_WIDGET_TYPES = new Set([
     "ToggleButton"
 ]);
 
+// the type of a widget in a project file can also be its class name (e.g.
+// "TextWidget" for "Text")
+function isTextWidget(widget: Widget) {
+    return (
+        TEXT_WIDGET_TYPES.has(widget.type) ||
+        TEXT_WIDGET_TYPES.has(widget.type.replace(/Widget$/, ""))
+    );
+}
+
 // The text the editor shows for a data expression that isn't a constant: the
 // preview, the widget name, or the expression in braces (as getTextValue).
 function getEditorText(widget: Widget, expression: string) {
@@ -172,13 +181,13 @@ function getWidgetPropertyExpression(
 
     if (
         (propertyName == "data" || propertyName == "text") &&
-        TEXT_WIDGET_TYPES.has(widget.type)
+        isTextWidget(widget)
     ) {
         return JSON.stringify(getEditorText(widget, expression));
     }
 
     // the label of a DisplayData or Input widget
-    if (propertyName == "label" && TEXT_WIDGET_TYPES.has(widget.type)) {
+    if (propertyName == "label" && isTextWidget(widget)) {
         return JSON.stringify(`{${expression}}`);
     }
 
