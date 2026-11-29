@@ -1,25 +1,19 @@
 // The state of the Terminal view of one instrument: side panel open and its
-// tab, feed or table view, the search text. Kept per instrument in the local
+// tab, feed or grouped view, the search text. Kept per instrument in the local
 // storage (not the search text).
 
 import { action, makeObservable, observable } from "mobx";
 
 export type SidePanelTab = "calendar" | "sessions" | "scrapbook";
 
-// "feed": every command with its response as a block, "table": the
-// successive commands and responses in two columns
-export type HistoryViewMode = "feed" | "table";
-
-// the width of the command column of the table view, a part of the table
-export const DEFAULT_COMMAND_COLUMN = 0.4;
-const MIN_COMMAND_COLUMN = 0.15;
-const MAX_COMMAND_COLUMN = 0.85;
+// "feed": every command with its response as lines of text, "grouped": the
+// successive commands and responses in boxes
+export type HistoryViewMode = "feed" | "grouped";
 
 interface IPersistedState {
     sidePanelOpen: boolean;
     sidePanelTab: SidePanelTab;
     viewMode: HistoryViewMode;
-    commandColumn: number;
 }
 
 export class TerminalViewState {
@@ -27,7 +21,6 @@ export class TerminalViewState {
     sidePanelTab: SidePanelTab = "sessions";
 
     viewMode: HistoryViewMode = "feed";
-    commandColumn = DEFAULT_COMMAND_COLUMN;
 
     searchText = "";
 
@@ -42,14 +35,12 @@ export class TerminalViewState {
             sidePanelOpen: observable,
             sidePanelTab: observable,
             viewMode: observable,
-            commandColumn: observable,
             searchText: observable,
             focusSessionSearchRequest: observable,
             newItemsPending: observable,
             setSidePanelOpen: action,
             setSidePanelTab: action,
             setViewMode: action,
-            setCommandColumn: action,
             setSearchText: action,
             openSessions: action,
             setNewItemsPending: action
@@ -69,13 +60,8 @@ export class TerminalViewState {
                 ) {
                     this.sidePanelTab = state.sidePanelTab;
                 }
-                if (state.viewMode == "feed" || state.viewMode == "table") {
+                if (state.viewMode == "feed" || state.viewMode == "grouped") {
                     this.viewMode = state.viewMode;
-                }
-                if (typeof state.commandColumn == "number") {
-                    this.commandColumn = clampCommandColumn(
-                        state.commandColumn
-                    );
                 }
             }
         } catch (err) {
@@ -91,8 +77,7 @@ export class TerminalViewState {
         const state: IPersistedState = {
             sidePanelOpen: this.sidePanelOpen,
             sidePanelTab: this.sidePanelTab,
-            viewMode: this.viewMode,
-            commandColumn: this.commandColumn
+            viewMode: this.viewMode
         };
         try {
             window.localStorage.setItem(this.storageKey, JSON.stringify(state));
@@ -116,14 +101,6 @@ export class TerminalViewState {
         this.save();
     }
 
-    // while the column border is dragged: saved only at the end
-    setCommandColumn(value: number, save = true) {
-        this.commandColumn = clampCommandColumn(value);
-        if (save) {
-            this.save();
-        }
-    }
-
     setSearchText(text: string) {
         this.searchText = text;
     }
@@ -139,11 +116,4 @@ export class TerminalViewState {
     setNewItemsPending(value: boolean) {
         this.newItemsPending = value;
     }
-}
-
-function clampCommandColumn(value: number) {
-    if (!isFinite(value)) {
-        return DEFAULT_COMMAND_COLUMN;
-    }
-    return Math.max(MIN_COMMAND_COLUMN, Math.min(MAX_COMMAND_COLUMN, value));
 }

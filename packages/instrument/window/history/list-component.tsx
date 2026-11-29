@@ -22,12 +22,17 @@ import {
     formatFeedTime,
     getRowDate,
     getRowItems,
-    IScpiTableOptions,
-    isScpiTableRow,
+    getScpiGroupCaption,
+    getScpiGroupWidths,
+    getScpiRowParts,
+    IScpiGroupWidths,
+    isScpiGroupRow,
+    isScpiRow,
     isScrapbookItemType,
     ScpiBlock,
-    ScpiTableHead,
-    ScpiTableRow
+    ScpiGroupCaption,
+    ScpiGroupRow,
+    ScpiSoloBox
 } from "instrument/window/history/feed";
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -489,22 +494,22 @@ const CONF_LOAD_DISTANCE = 800;
 const CONF_STICKY_HEADING_HEIGHT = 44;
 // at most this many renders in a row while measuring
 const CONF_MAX_SYNC_RENDERS = 10;
+// the grouped view: a box of successive commands ends at a longer pause (ms)
+const CONF_SCPI_GROUP_MAX_PAUSE = 30000;
 
 const DEFAULT_HEIGHTS: { [kind: string]: number } = {
     heading: 44,
-    pair: 84,
-    scpi: 48,
+    pair: 42,
+    scpi: 22,
     divider: 32,
     note: 52,
     card: 330,
-    tableHead: 40,
-    table: 33
+    groupRow: 22,
+    solo: 38,
+    caption: 24
 };
 
-function getEstimateKind(row: FeedRow, tableMode: boolean) {
-    if (tableMode && isScpiTableRow(row)) {
-        return "table";
-    }
+function getEstimateKind(row: FeedRow) {
     if (row.kind == "pair") {
         return "pair";
     }
@@ -532,12 +537,25 @@ interface ILayoutItem {
     key: string;
     kind: string;
     dayIndex: number;
-    // undefined for the day heading and the table head
+    // undefined for the day heading and the caption
     row: FeedRow | undefined;
-    // the table view: the last row of a table
-    tableLast?: boolean;
-    // the table head: the first history item of its first row
-    headOfItemId?: string;
+    // the grouped view: a row in a box of successive rows or in a box of
+    // its own
+    grouped?: IScpiGroupedRowLayout;
+    // the caption of a box of successive rows (the grouped view)
+    caption?: string;
+    // the caption: the first history item of the last row of its box
+    captionOfItemId?: string;
+}
+
+interface IScpiGroupedRowLayout {
+    // "group": a row of a box of successive rows, "solo": a box of its own
+    variant: "group" | "solo";
+    first?: boolean;
+    last?: boolean;
+    // a caption under the box
+    captioned?: boolean;
+    widths?: IScpiGroupWidths;
 }
 
 // the rows (and day headings) in a column, positions in the list content
@@ -569,7 +587,7 @@ type Anchor =
       };
 
 function getLayoutItemId(item: ILayoutItem) {
-    return item.row ? getRowItems(item.row)[0].id : item.headOfItemId;
+    return item.row ? getRowItems(item.row)[0].id : item.captionOfItemId;
 }
 
 interface IRubberBand {
@@ -606,9 +624,8 @@ export class HistoryListComponentClass extends React.Component<
         history: History;
         jumpToPresentCondition: IObservableValue<boolean>;
         onScroll?: () => void;
-        // the table view: the successive commands and responses in two
-        // columns
-        scpiTable?: IScpiTableOptions;
+        // the grouped view: successive commands and responses in boxes
+        groupedView?: boolean;
     },
     { version: number }
 > {
@@ -621,9 +638,9 @@ export class HistoryListComponentClass extends React.Component<
     // average measured height per row kind, for the estimates
     kindStats = new Map<string, { sum: number; count: number }>();
 
-    // the heights are kept per view (feed, table): the measured heights of
+    // the heights are kept per view (feed, grouped): the measured heights of
     // the other view
-    tableMode = false;
+    groupedMode = false;
     otherHeights = new Map<string, number>();
     otherKindStats = new Map<string, { sum: number; count: number }>();
 
@@ -741,9 +758,9 @@ export class HistoryListComponentClass extends React.Component<
         return DEFAULT_HEIGHTS[kind] ?? 60;
     }
 
-    // in the table view a table head before the first row of every run of
-    // successive commands and responses
-    buildLayout(days: FeedDay[], tableMode: boolean): IFeedLayout {
+    // in the grouped view: the boxes of successive rows (column widths, a
+    // caption under a box of several rows) and the boxes of their own
+    buildLayout(days: FeedDay[], groupedMode: boolean): IFeedLayout {
         const items: ILayoutItem[] = [];
         const dayStart: number[] = [];
         const dayEnd: number[] = [];
@@ -760,37 +777,76 @@ export class HistoryListComponentClass extends React.Component<
                 dayIndex,
                 row: undefined
             });
-            let previousInTable = false;
-            day.rows.forEach((row, rowIndex) => {
-                const inTable = tableMode && isScpiTableRow(row);
-                if (inTable && !previousInTable) {
-                    const headKey = "head-" + row.key;
-                    keyIndex.set(headKey, items.length);
-                    items.push({
-                        key: headKey,
-                        kind: "tableHead",
-                        dayIndex,
-                        row: undefined,
-                        headOfItemId: getRowItems(row)[0].id
-                    });
-                }
-                previousInTable = inTable;
-
+            const addRow = (
+                row: FeedRow,
+                kind: string,
+                grouped?: IScpiGroupedRowLayout
+            ) => {
                 keyIndex.set(row.key, items.length);
                 for (const item of getRowItems(row)) {
                     itemIndex.set(item.id, items.length);
                 }
-                items.push({
-                    key: row.key,
-                    kind: getEstimateKind(row, tableMode),
-                    dayIndex,
-                    row,
-                    tableLast:
-                        inTable &&
-                        (rowIndex == day.rows.length - 1 ||
-                            !isScpiTableRow(day.rows[rowIndex + 1]))
-                });
-            });
+                items.push({ key: row.key, kind, dayIndex, row, grouped });
+            };
+
+            const rows = day.rows;
+            let i = 0;
+            while (i < rows.length) {
+                const row = rows[i];
+
+                if (!groupedMode || !isScpiRow(row)) {
+                    addRow(row, getEstimateKind(row));
+                    i++;
+                    continue;
+                }
+
+                if (!isScpiGroupRow(row)) {
+                    addRow(row, "solo", { variant: "solo" });
+                    i++;
+                    continue;
+                }
+
+                // a box of successive rows, not more than 30 s apart
+                let end = i + 1;
+                while (
+                    end < rows.length &&
+                    isScpiGroupRow(rows[end]) &&
+                    getRowDate(rows[end]).getTime() -
+                        getRowDate(rows[end - 1]).getTime() <=
+                        CONF_SCPI_GROUP_MAX_PAUSE
+                ) {
+                    end++;
+                }
+                const groupRows = rows.slice(i, end);
+                const widths = getScpiGroupWidths(
+                    this.props.appStore,
+                    groupRows
+                );
+                const captioned = groupRows.length > 1;
+                groupRows.forEach((groupRow, j) =>
+                    addRow(groupRow, "groupRow", {
+                        variant: "group",
+                        first: j == 0,
+                        last: j == groupRows.length - 1,
+                        captioned,
+                        widths
+                    })
+                );
+                if (captioned) {
+                    const lastRow = groupRows[groupRows.length - 1];
+                    const captionKey = "caption-" + lastRow.key;
+                    keyIndex.set(captionKey, items.length);
+                    items.push({
+                        key: captionKey,
+                        kind: "caption",
+                        dayIndex,
+                        row: undefined,
+                        caption: getScpiGroupCaption(groupRows),
+                        captionOfItemId: getRowItems(lastRow)[0].id
+                    });
+                }
+                i = end;
+            }
             dayEnd.push(items.length - 1);
         });
 
@@ -1395,15 +1451,14 @@ export class HistoryListComponentClass extends React.Component<
         }
 
         // not on the rows that can be dragged (to the scrapbook), the controls
-        // (also the column border of the table view) and the text of the
-        // commands and responses (selected with the mouse): elsewhere also on
-        // the rows
+        // and the text of the commands and responses (selected with the
+        // mouse): elsewhere also on the rows
         const target = event.target;
         if (!(target instanceof Element)) {
             return;
         }
         const excluded = target.closest(
-            '.EezStudio_HistoryItemEnclosure[draggable="true"], button, a, input, textarea, select, [contenteditable], pre, [role="separator"]'
+            '.EezStudio_HistoryItemEnclosure[draggable="true"], button, a, input, textarea, select, [contenteditable], pre'
         );
         if (excluded && this.div.contains(excluded)) {
             return;
@@ -1779,40 +1834,44 @@ export class HistoryListComponentClass extends React.Component<
 
     renderLayoutItem(item: ILayoutItem) {
         if (!item.row) {
-            // the table head (the day heading is rendered by renderRows)
+            // the caption of a box (the day heading is rendered by
+            // renderRows)
             return (
-                <ScpiTableHead
+                <ScpiGroupCaption
                     key={item.key}
                     feedKey={item.key}
-                    options={this.props.scpiTable!}
+                    caption={item.caption ?? ""}
                 />
             );
         }
-        return this.renderRow(item.row, item.kind == "table", item.tableLast);
+        return this.renderRow(item.row, item.grouped);
     }
 
-    renderRow(row: FeedRow, inTable: boolean, tableLast?: boolean) {
+    // grouped: a row of the grouped view
+    renderRow(row: FeedRow, grouped?: IScpiGroupedRowLayout) {
         const { appStore } = this.props;
 
         let element: React.ReactNode;
-        if (inTable) {
-            let request: IHistoryItem | undefined;
-            let answer: IHistoryItem | undefined;
-            if (row.kind == "pair") {
-                request = row.request;
-                answer = row.answer;
-            } else if (row.item.type == "instrument/request") {
-                request = row.item;
+        if (grouped) {
+            const { request, answer } = getScpiRowParts(row);
+            if (grouped.variant == "group") {
+                element = (
+                    <ScpiGroupRow
+                        appStore={appStore}
+                        request={request!}
+                        answer={answer}
+                        {...grouped.widths!}
+                    />
+                );
             } else {
-                answer = row.item;
+                element = (
+                    <ScpiSoloBox
+                        appStore={appStore}
+                        request={request}
+                        answer={answer}
+                    />
+                );
             }
-            element = (
-                <ScpiTableRow
-                    appStore={appStore}
-                    request={request}
-                    answer={answer}
-                />
-            );
         } else if (row.kind == "item") {
             element = row.item.getListItemElement(appStore, "chat");
         } else {
@@ -1830,8 +1889,14 @@ export class HistoryListComponentClass extends React.Component<
                 ? "EezStudio_FeedRow_" + row.item.type.replace(/[^a-z]+/gi, "_")
                 : "EezStudio_FeedRow_" + row.kind,
             {
-                EezStudio_FeedRow_table: inTable,
-                tableLast: inTable && tableLast
+                EezStudio_FeedRow_grouped: !!grouped,
+                groupRow: grouped?.variant == "group",
+                groupFirst: grouped?.variant == "group" && grouped.first,
+                groupLast: grouped?.variant == "group" && grouped.last,
+                captioned: grouped?.variant == "group" && grouped.captioned,
+                solo: grouped?.variant == "solo",
+                // a command and its response as lines of text (the feed)
+                EezStudio_FeedRow_scpi: !grouped && isScpiRow(row)
             }
         );
 
@@ -1942,26 +2007,25 @@ export class HistoryListComponentClass extends React.Component<
     render() {
         this.state.version;
 
-        const scpiTable = this.props.scpiTable;
-        const tableMode = !!scpiTable;
-        if (tableMode != this.tableMode) {
-            // the row stays in place, not the table head above it (the other
-            // view has no table heads)
+        const groupedMode = !!this.props.groupedView;
+        if (groupedMode != this.groupedMode) {
+            // the row stays in place, not the caption under it (the other
+            // view has no captions)
             const layout = this.layout;
             const anchor = this.anchor;
             if (layout && anchor.type == "item") {
                 const index = layout.keyIndex.get(anchor.key);
                 if (
                     index != undefined &&
-                    layout.items[index].kind == "tableHead" &&
-                    index + 1 < layout.items.length
+                    index > 0 &&
+                    layout.items[index].kind == "caption"
                 ) {
                     this.anchor = {
                         type: "item",
-                        key: layout.items[index + 1].key,
-                        itemId: getLayoutItemId(layout.items[index + 1]),
-                        index: index + 1,
-                        offset: anchor.offset + layout.heights[index]
+                        key: layout.items[index - 1].key,
+                        itemId: getLayoutItemId(layout.items[index - 1]),
+                        index: index - 1,
+                        offset: anchor.offset - layout.heights[index - 1]
                     };
                 }
             }
@@ -1975,10 +2039,10 @@ export class HistoryListComponentClass extends React.Component<
                 this.otherKindStats,
                 this.kindStats
             ];
-            this.tableMode = tableMode;
+            this.groupedMode = groupedMode;
         }
 
-        const layout = this.buildLayout(this.getDays(), tableMode);
+        const layout = this.buildLayout(this.getDays(), groupedMode);
         this.layout = layout;
         this.resolveAnchor(layout);
         this.range = this.computeRange(layout);
@@ -1986,14 +2050,6 @@ export class HistoryListComponentClass extends React.Component<
         return (
             <div
                 className="EezStudio_HistoryListComponentContainer EezStudio_TermTokens"
-                style={
-                    scpiTable
-                        ? ({
-                              "--scpi-command-column":
-                                  scpiTable.commandColumn * 100 + "%"
-                          } as React.CSSProperties)
-                        : undefined
-                }
                 ref={this.ref}
                 onClick={event => {
                     if (

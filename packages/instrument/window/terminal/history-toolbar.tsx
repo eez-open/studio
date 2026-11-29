@@ -1,5 +1,5 @@
 // The toolbar of the history panel: active session, search, quick filter,
-// Filters popover, feed or table view and the side panel toggle.
+// Filters popover, feed or grouped view and the side panel toggle.
 
 import React from "react";
 import { observer } from "mobx-react";
@@ -203,9 +203,9 @@ export const HistoryToolbar = observer(
                                 icon: "list"
                             },
                             {
-                                key: "table",
-                                label: "Table view",
-                                icon: "table"
+                                key: "grouped",
+                                label: "Grouped view: consecutive commands in boxes",
+                                icon: "grouped"
                             }
                         ]}
                         value={viewState.viewMode}

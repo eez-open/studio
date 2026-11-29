@@ -5,7 +5,7 @@
 
 import React from "react";
 import { observer } from "mobx-react";
-import { clipboard, shell } from "electron";
+import { shell } from "electron";
 import classNames from "classnames";
 
 import { formatDuration } from "eez-studio-shared/util";
@@ -21,6 +21,7 @@ import type { IHistoryItem, HistoryItem } from "instrument/window/history/item";
 import { logDelete, logUndelete } from "instrument/window/history/activity-log";
 import { confirm } from "eez-studio-ui/dialog-electron";
 import { HistoryItemInstrumentInfo } from "instrument/window/history/HistoryItemInstrumentInfo";
+import { instruments } from "instrument/instrument-object";
 
 import {
     Button,
@@ -30,7 +31,6 @@ import {
     SvgIcon,
     showToast
 } from "instrument/window/terminal/ui";
-import { DEFAULT_COMMAND_COLUMN } from "instrument/window/terminal/view-state";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -126,11 +126,6 @@ export function isScpiError(text: string) {
         return parseInt(match[1]) != 0;
     }
     return text.indexOf("**ERROR") != -1;
-}
-
-function copyText(text: string, what = "Copied") {
-    clipboard.writeText(text);
-    showToast(what);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -325,16 +320,18 @@ export function ConnectionDivider({
 
 const RESPONSE_COLLAPSED_LINES = 6;
 
-// the terminal of the instrument window, if this history is shown in one
-interface ITerminalCommands {
+// The Terminal this history is shown in (the Terminal tab, the terminal
+// next to the scripts): Run again runs the command there. Not the terminal of
+// the app store, that's the Terminal mounted last (also a hidden one).
+export interface ITerminalCommands {
     canRunCommand: boolean;
     runCommand(command: string): void;
     fillCommand(command: string): void;
 }
 
-function getTerminal(appStore: IAppStore): ITerminalCommands | undefined {
-    return (appStore as any).terminal ?? undefined;
-}
+export const TerminalCommandsContext = React.createContext<
+    ITerminalCommands | undefined
+>(undefined);
 
 // the response text, a long one collapsed to its first lines
 function ScpiResponse({ response }: { response: string }) {
@@ -367,61 +364,35 @@ function ScpiResponse({ response }: { response: string }) {
     );
 }
 
-// Run again (in the Terminal) and Copy
-const CommandTools = observer(function CommandTools({
-    appStore,
+// Run again (in the Terminal), right after the command text, shown when the
+// row is hovered (or the button has the keyboard focus)
+const RunAgainButton = observer(function RunAgainButton({
     command
 }: {
-    appStore: IAppStore;
     command: string;
 }) {
-    const terminal = getTerminal(appStore);
+    const terminal = React.useContext(TerminalCommandsContext);
+    // only when the instrument is connected
+    if (!terminal || !terminal.canRunCommand) {
+        return null;
+    }
     return (
-        <div className="EezStudio_Feed_RowTools">
-            {terminal && (
-                <IconButton
-                    icon="play"
-                    compact
-                    label="Run again (Shift+click to edit first)"
-                    disabled={!terminal.canRunCommand}
-                    onClick={event => {
-                        event.stopPropagation();
-                        if (event.shiftKey) {
-                            terminal.fillCommand(command);
-                        } else {
-                            terminal.runCommand(command);
-                        }
-                    }}
-                />
-            )}
-            <IconButton
-                icon="copy"
-                compact
-                label="Copy command"
-                onClick={event => {
-                    event.stopPropagation();
-                    copyText(command);
-                }}
-            />
-        </div>
+        <IconButton
+            className="EezStudio_Feed_RunAgain"
+            icon="play"
+            compact
+            label="Run again (Shift+click to edit first)"
+            onClick={event => {
+                event.stopPropagation();
+                if (event.shiftKey) {
+                    terminal.fillCommand(command);
+                } else {
+                    terminal.runCommand(command);
+                }
+            }}
+        />
     );
 });
-
-function ResponseTools({ response }: { response: string }) {
-    return (
-        <div className="EezStudio_Feed_RowTools">
-            <IconButton
-                icon="copy"
-                compact
-                label="Copy response"
-                onClick={event => {
-                    event.stopPropagation();
-                    copyText(response);
-                }}
-            />
-        </div>
-    );
-}
 
 export const ScpiBlock = observer(
     class ScpiBlock extends React.Component<{
@@ -439,24 +410,24 @@ export const ScpiBlock = observer(
             return (
                 <div className="EezStudio_Feed_Scpi">
                     {request && (
-                        <div className="EezStudio_Feed_ScpiSent">
-                            <HistoryItemInstrumentInfo
-                                appStore={appStore}
-                                historyItem={request as HistoryItem}
-                            />
-                            <SvgIcon
-                                icon="arrowRight"
-                                size={14}
-                                className="EezStudio_Feed_ScpiArrow"
-                            />
-                            <pre className="EezStudio_Feed_ScpiText">
-                                {command}
-                            </pre>
-                            <CommandTools
-                                appStore={appStore}
-                                command={command}
-                            />
-                        </div>
+                        <>
+                            <span
+                                className="EezStudio_Feed_ScpiPrompt"
+                                aria-hidden="true"
+                            >
+                                &gt;
+                            </span>
+                            <div className="EezStudio_Feed_ScpiSent">
+                                <HistoryItemInstrumentInfo
+                                    appStore={appStore}
+                                    historyItem={request as HistoryItem}
+                                />
+                                <pre className="EezStudio_Feed_ScpiText">
+                                    {command}
+                                </pre>
+                                <RunAgainButton command={command} />
+                            </div>
+                        </>
                     )}
                     {answer && (
                         <div
@@ -473,13 +444,7 @@ export const ScpiBlock = observer(
                                     historyItem={answer as HistoryItem}
                                 />
                             )}
-                            <SvgIcon
-                                icon="arrowLeft"
-                                size={14}
-                                className="EezStudio_Feed_ScpiArrow"
-                            />
                             <ScpiResponse response={response} />
-                            <ResponseTools response={response} />
                         </div>
                     )}
                 </div>
@@ -489,19 +454,16 @@ export const ScpiBlock = observer(
 );
 
 ////////////////////////////////////////////////////////////////////////////////
-// The table view: the successive commands and responses (rows of the
-// feed) as one table with the Command and Response columns. The column
-// widths come from --scpi-command-column on the list.
+// The grouped view: the commands and responses in boxes. Successive commands
+// with a short one line response (or without a response) are one box with
+// aligned columns: command -> response, a caption under it ("3 queries in
+// 11 s"). A long response (under its command), an error (red) and anything
+// else is a box of its own. Every command stays a row of the list (selected,
+// measured on its own), a box is drawn by its rows.
 
-// the width of the command column, the border between the columns can be
-// dragged (TerminalViewState)
-export interface IScpiTableOptions {
-    commandColumn: number;
-    setCommandColumn(value: number, save?: boolean): void;
-}
-
-// a row of the table: a command, a response or both
-export function isScpiTableRow(row: FeedRow) {
+// a command, a response or both (a box in the grouped view, lines of text in
+// the feed)
+export function isScpiRow(row: FeedRow) {
     if (row.kind == "pair") {
         return true;
     }
@@ -511,71 +473,232 @@ export function isScpiTableRow(row: FeedRow) {
     );
 }
 
-export function ScpiTableHead({
-    options,
-    feedKey
-}: {
-    options: IScpiTableOptions;
-    // the key of the head in the virtual list (measured)
-    feedKey: string;
-}) {
-    const columnsRef = React.useRef<HTMLDivElement>(null);
+export function getScpiRowParts(row: FeedRow): {
+    request?: IHistoryItem;
+    answer?: IHistoryItem;
+} {
+    if (row.kind == "pair") {
+        return { request: row.request, answer: row.answer };
+    }
+    if (row.item.type == "instrument/request") {
+        return { request: row.item };
+    }
+    return { answer: row.item };
+}
 
-    const onMouseDown = (event: React.MouseEvent) => {
-        const columns = columnsRef.current;
-        if (event.button != 0 || !columns) {
-            return;
+// longer commands and responses are in a box of their own
+const GROUP_MAX_COMMAND = 48;
+const GROUP_MAX_RESPONSE = 32;
+
+// a row of a box of successive rows: a short command with a short one line
+// response that is not an error, or without a response
+export function isScpiGroupRow(row: FeedRow) {
+    const { request, answer } = getScpiRowParts(row);
+    if (!request) {
+        return false;
+    }
+    const command = request.message;
+    if (command.length > GROUP_MAX_COMMAND || command.indexOf("\n") != -1) {
+        return false;
+    }
+    if (!answer) {
+        return true;
+    }
+    const response = answer.message.trim();
+    return (
+        response.length <= GROUP_MAX_RESPONSE &&
+        response.indexOf("\n") == -1 &&
+        !isScpiError(response)
+    );
+}
+
+// the longest line of the message, in characters (messages don't change);
+// a collapsed response: also its "Show all (N lines)" link
+const lineLengths = new WeakMap<IHistoryItem, number>();
+
+function getLongestLine(item: IHistoryItem) {
+    let length = lineLengths.get(item);
+    if (length == undefined) {
+        const lines = item.message.trim().split("\n");
+        length = 0;
+        for (const line of lines) {
+            length = Math.max(length, line.length);
         }
-        event.preventDefault();
-        event.stopPropagation();
-
-        const rect = columns.getBoundingClientRect();
-        const onMove = (event: MouseEvent) => {
-            options.setCommandColumn(
-                (event.clientX - rect.left) / rect.width,
-                false
+        if (lines.length > RESPONSE_COLLAPSED_LINES) {
+            length = Math.max(
+                length,
+                `Show all (${lines.length} lines)`.length
             );
-        };
-        const onUp = (event: MouseEvent) => {
-            document.removeEventListener("mousemove", onMove);
-            document.removeEventListener("mouseup", onUp);
-            document.body.classList.remove("EezStudio_Feed_ColumnResizing");
-            options.setCommandColumn((event.clientX - rect.left) / rect.width);
-        };
-        document.addEventListener("mousemove", onMove);
-        document.addEventListener("mouseup", onUp);
-        document.body.classList.add("EezStudio_Feed_ColumnResizing");
-    };
+        }
+        lineLengths.set(item, length);
+    }
+    return length;
+}
+
+// "[instrument name] " before the text (the history of all instruments)
+function getInstrumentInfoLength(appStore: IAppStore, item: IHistoryItem) {
+    if (!appStore.oids) {
+        return 0;
+    }
+    const instrument = instruments.get(item.oid);
+    return instrument ? instrument.name.length + 4 : 0;
+}
+
+// the widths of the columns of a box of successive rows, in characters (0
+// responses: commands only)
+export interface IScpiGroupWidths {
+    commandChars: number;
+    responseChars: number;
+}
+
+export function getScpiGroupWidths(
+    appStore: IAppStore,
+    rows: FeedRow[]
+): IScpiGroupWidths {
+    let commandChars = 0;
+    let responseChars = 0;
+    for (const row of rows) {
+        const { request, answer } = getScpiRowParts(row);
+        if (request) {
+            commandChars = Math.max(
+                commandChars,
+                getInstrumentInfoLength(appStore, request) +
+                    getLongestLine(request)
+            );
+        }
+        if (answer) {
+            responseChars = Math.max(responseChars, getLongestLine(answer));
+        }
+    }
+    return { commandChars, responseChars };
+}
+
+// "3 queries in 11 s · 11:07:23 to 11:07:34"
+export function getScpiGroupCaption(rows: FeedRow[]) {
+    let queries = 0;
+    let commands = 0;
+    for (const row of rows) {
+        // a group row always has its command
+        if (isQuery(getScpiRowParts(row).request!.message)) {
+            queries++;
+        } else {
+            commands++;
+        }
+    }
+    const counts: string[] = [];
+    if (queries > 0) {
+        counts.push(`${queries} ${queries == 1 ? "query" : "queries"}`);
+    }
+    if (commands > 0) {
+        counts.push(`${commands} ${commands == 1 ? "command" : "commands"}`);
+    }
+
+    const from = getRowDate(rows[0]);
+    const to = getRowDate(rows[rows.length - 1]);
+    const duration = to.getTime() - from.getTime();
+    const fromText = formatFeedTime(from);
+    const toText = formatFeedTime(to);
 
     return (
-        <div
-            className="EezStudio_Feed_TableHeadRow"
-            data-feed-key={feedKey}
-            onClick={event => event.stopPropagation()}
-        >
+        counts.join(", ") +
+        " in " +
+        (duration < 1000 ? "< 1 s" : formatConnectionDuration(duration)) +
+        " · " +
+        (fromText == toText ? fromText : `${fromText} to ${toText}`)
+    );
+}
+
+export function ScpiGroupCaption({
+    feedKey,
+    caption
+}: {
+    // the key of the caption in the virtual list (measured)
+    feedKey: string;
+    caption: string;
+}) {
+    return (
+        <div className="EezStudio_Feed_GroupCaptionRow" data-feed-key={feedKey}>
             <div />
-            <div className="EezStudio_Feed_TableHead" ref={columnsRef}>
-                <div className="EezStudio_Feed_TableHeadCell">Command</div>
-                <div className="EezStudio_Feed_TableHeadCell">Response</div>
-                <div
-                    className="EezStudio_Feed_TableResize"
-                    role="separator"
-                    aria-orientation="vertical"
-                    aria-label="Command column width"
-                    title="Drag to resize the columns, double-click for the default width"
-                    onMouseDown={onMouseDown}
-                    onDoubleClick={event => {
-                        event.stopPropagation();
-                        options.setCommandColumn(DEFAULT_COMMAND_COLUMN);
-                    }}
-                />
-            </div>
+            <div className="EezStudio_Feed_GroupCaption">{caption}</div>
         </div>
     );
 }
 
-export const ScpiTableRow = observer(
-    class ScpiTableRow extends React.Component<{
+function ScpiArrow() {
+    return (
+        <SvgIcon icon="arrowRight" size={14} className="EezStudio_Feed_Arrow" />
+    );
+}
+
+// a row of a box of successive rows: the columns from the widths of the box
+// (--command-ch, --response-ch); a box of commands only: room for Run again
+// while it is shown
+export const ScpiGroupRow = observer(
+    class ScpiGroupRow extends React.Component<
+        {
+            appStore: IAppStore;
+            request: IHistoryItem;
+            answer?: IHistoryItem;
+        } & IScpiGroupWidths
+    > {
+        static contextType = TerminalCommandsContext;
+        declare context: React.ContextType<typeof TerminalCommandsContext>;
+
+        render() {
+            const { appStore, request, answer, commandChars, responseChars } =
+                this.props;
+
+            const command = request.message;
+
+            return (
+                <div
+                    className={classNames("EezStudio_Feed_GroupRow", {
+                        canRun: !!this.context?.canRunCommand,
+                        commandsOnly: responseChars == 0
+                    })}
+                    style={
+                        {
+                            "--command-ch": commandChars,
+                            "--response-ch": responseChars
+                        } as React.CSSProperties
+                    }
+                >
+                    <div className="EezStudio_Feed_GroupCommand">
+                        <HistoryItemInstrumentInfo
+                            appStore={appStore}
+                            historyItem={request as HistoryItem}
+                        />
+                        <span className="EezStudio_Feed_CommandText">
+                            <pre className="EezStudio_Feed_ScpiText">
+                                {command}
+                            </pre>
+                            <RunAgainButton command={command} />
+                        </span>
+                    </div>
+                    {responseChars > 0 && (
+                        <>
+                            <div className="EezStudio_Feed_GroupArrow">
+                                {answer && <ScpiArrow />}
+                            </div>
+                            <div className="EezStudio_Feed_Response">
+                                {answer && (
+                                    <pre className="EezStudio_Feed_ScpiText">
+                                        {answer.message.trim()}
+                                    </pre>
+                                )}
+                            </div>
+                        </>
+                    )}
+                </div>
+            );
+        }
+    }
+);
+
+// a box of its own: an error (red), a long response (under the command), a
+// long command, a response without a command
+export const ScpiSoloBox = observer(
+    class ScpiSoloBox extends React.Component<{
         appStore: IAppStore;
         request?: IHistoryItem;
         answer?: IHistoryItem;
@@ -586,45 +709,51 @@ export const ScpiTableRow = observer(
             const command = request?.message ?? "";
             const response = answer ? answer.message.trim() : "";
             const error = answer ? isScpiError(response) : false;
+            const stacked =
+                !!answer &&
+                (!request ||
+                    response.length > GROUP_MAX_RESPONSE ||
+                    response.indexOf("\n") != -1);
 
             return (
-                <div className="EezStudio_Feed_TableRow">
-                    <div className="EezStudio_Feed_TableCell command">
-                        {request && (
-                            <>
-                                <HistoryItemInstrumentInfo
-                                    appStore={appStore}
-                                    historyItem={request as HistoryItem}
-                                />
+                <div
+                    className={classNames("EezStudio_Feed_Solo", {
+                        error,
+                        stacked,
+                        noResponse: !answer
+                    })}
+                >
+                    {request && (
+                        <div className="EezStudio_Feed_SoloLine">
+                            <HistoryItemInstrumentInfo
+                                appStore={appStore}
+                                historyItem={request as HistoryItem}
+                            />
+                            <span className="EezStudio_Feed_CommandText">
                                 <pre className="EezStudio_Feed_ScpiText">
                                     {command}
                                 </pre>
-                                <CommandTools
+                                <RunAgainButton command={command} />
+                            </span>
+                            {answer && <ScpiArrow />}
+                            {answer && !stacked && (
+                                <pre className="EezStudio_Feed_ScpiText EezStudio_Feed_Response">
+                                    {response}
+                                </pre>
+                            )}
+                        </div>
+                    )}
+                    {answer && stacked && (
+                        <div className="EezStudio_Feed_SoloLine EezStudio_Feed_Response">
+                            {!request && (
+                                <HistoryItemInstrumentInfo
                                     appStore={appStore}
-                                    command={command}
+                                    historyItem={answer as HistoryItem}
                                 />
-                            </>
-                        )}
-                    </div>
-                    <div
-                        className={classNames(
-                            "EezStudio_Feed_TableCell response",
-                            { error, empty: !answer }
-                        )}
-                    >
-                        {answer && (
-                            <>
-                                {!request && (
-                                    <HistoryItemInstrumentInfo
-                                        appStore={appStore}
-                                        historyItem={answer as HistoryItem}
-                                    />
-                                )}
-                                <ScpiResponse response={response} />
-                                <ResponseTools response={response} />
-                            </>
-                        )}
-                    </div>
+                            )}
+                            <ScpiResponse response={response} />
+                        </div>
+                    )}
                 </div>
             );
         }

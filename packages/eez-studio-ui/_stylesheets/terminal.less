@@ -22,8 +22,10 @@
     --ok-dot: #17b26a;
     --error: #b42318;
     --error-bg: #fef3f2;
-    --sent: #b54708;
-    --received-bg: #f0f7ff;
+    --error-border: #fecdca;
+    // the ">" prompt and the arrows: distinct from the responses (blue) and
+    // the errors (red)
+    --prompt: #6938ef;
     --note-bg: #fffbeb;
     --note-border: #fde68a;
     --seg-bg: #f2f4f7;
@@ -82,8 +84,8 @@
     --ok-dot: #17b26a;
     --error: #f97066;
     --error-bg: rgba(240, 68, 56, 0.12);
-    --sent: #fdb022;
-    --received-bg: rgba(110, 168, 254, 0.07);
+    --error-border: rgba(240, 68, 56, 0.4);
+    --prompt: #a48afb;
     --note-bg: rgba(253, 230, 138, 0.09);
     --note-border: rgba(253, 230, 138, 0.32);
     --seg-bg: #16191c;
@@ -824,7 +826,7 @@
     margin-left: auto;
 }
 
-// feed or table view, at the end (before the side panel toggle)
+// feed or grouped view, at the end (before the side panel toggle)
 .EezStudio_Term_ViewSwitch {
     margin-left: auto;
 
@@ -1001,8 +1003,9 @@
         margin: 0;
     }
 
-    &:hover .EezStudio_Feed_RowTools .EezStudio_Term_IconButton {
-        color: var(--text-2);
+    &:hover .EezStudio_Feed_RunAgain,
+    .EezStudio_Feed_RunAgain:focus-visible {
+        opacity: 1;
     }
 }
 
@@ -1038,55 +1041,64 @@
     padding-top: 10px;
 }
 
-// command and response
+// command and response: "> command" (the prompt in --prompt) and the
+// response on the next line under the command (blue, an error red), lines
+// of text without a box, the rows close together like a terminal
+
+.EezStudio_HistoryItemEnclosure.EezStudio_FeedRow.EezStudio_FeedRow_scpi {
+    padding-top: 1px;
+    padding-bottom: 1px;
+
+    .EezStudio_FeedRow_Time {
+        padding-top: 0;
+        line-height: 20px;
+    }
+}
 
 .EezStudio_Feed_Scpi {
-    overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg-panel);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
+    row-gap: 1px;
     font-family: var(--mono);
-    font-size: 12.5px;
+    font-size: 13px;
+    line-height: 20px;
+
+    .EezStudio_Feed_ScpiText {
+        line-height: 20px;
+    }
+
+    .EezStudio_Feed_RunAgain.EezStudio_Term_IconButton {
+        margin-top: -2px;
+        margin-bottom: -2px;
+    }
+}
+
+.EezStudio_Feed_ScpiPrompt {
+    grid-column: 1;
+    color: var(--prompt);
+    user-select: none;
 }
 
 .EezStudio_Feed_ScpiSent,
 .EezStudio_Feed_ScpiReceived {
-    min-height: 34px;
-    padding: 7px 6px 7px 12px;
+    grid-column: 2;
+    min-width: 0;
     display: flex;
     align-items: flex-start;
     gap: 10px;
+}
+
+.EezStudio_Feed_ScpiSent {
     color: var(--text);
 }
 
-.EezStudio_Feed_ScpiSent .EezStudio_Feed_ScpiArrow {
-    color: var(--sent);
-}
-
 .EezStudio_Feed_ScpiReceived {
-    border-top: 1px solid var(--border);
-    background: var(--received-bg);
-
-    &:first-child {
-        border-top: 0;
-    }
-
-    .EezStudio_Feed_ScpiArrow {
-        color: var(--accent);
-    }
+    color: var(--accent);
 
     &.error {
-        background: var(--error-bg);
         color: var(--error);
-
-        .EezStudio_Feed_ScpiArrow {
-            color: var(--error);
-        }
     }
-}
-
-.EezStudio_Feed_ScpiArrow {
-    margin-top: 2px;
 }
 
 // as wide as the text: the space after it starts the rubber band selection
@@ -1116,146 +1128,210 @@
     }
 }
 
-.EezStudio_Feed_RowTools {
+// right after the command text (4 px), as high as a text line, shown when the
+// row is hovered
+.EezStudio_Feed_RunAgain.EezStudio_Term_IconButton {
     flex-shrink: 0;
-    margin: -3px 0 -3px auto;
+    margin: -3px 0 -3px -6px;
+    color: var(--text-2);
+    opacity: 0;
+}
+
+// the grouped view: boxes of successive rows (command -> response in aligned
+// columns, a caption under the box) and boxes of their own (an error in red,
+// a long response under its command). A box of successive rows is drawn by
+// its rows: the first one has the top border, the last one the bottom
+// border. The columns come from --command-ch and --response-ch (characters
+// of the monospaced font, 1ch). Run again is on the arrow, right after the
+// command text, in the row background (--row-bg); with nothing after the
+// command it is in the line (a box of commands only: room for it in the
+// column while it is shown, .canRun).
+
+@group-command-width: ~"calc(var(--command-ch, 0) * 1ch + var(--run-space, 0px))";
+@group-response-width: ~"calc(var(--response-ch, 0) * 1ch + 2px)";
+
+.EezStudio_Feed_GroupRow,
+.EezStudio_Feed_Solo {
+    --row-bg: var(--bg-panel);
+    width: fit-content;
+    max-width: 100%;
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    background: var(--row-bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 20px;
+
+    .EezStudio_Feed_ScpiText {
+        line-height: 20px;
+    }
+
+    // right after the command text (4 px), in the line
+    .EezStudio_Feed_RunAgain.EezStudio_Term_IconButton {
+        margin: -2px 0 -2px 4px;
+    }
+}
+
+.EezStudio_Feed_CommandText {
+    position: relative;
+    min-width: 0;
     display: flex;
-    gap: 2px;
+    align-items: flex-start;
+}
 
-    .EezStudio_Term_IconButton {
-        color: var(--text-4);
+// on the arrow (nothing moves when it is shown)
+.EezStudio_Feed_GroupRow:not(.commandsOnly),
+.EezStudio_Feed_Solo:not(.noResponse) {
+    .EezStudio_Feed_CommandText
+        .EezStudio_Feed_RunAgain.EezStudio_Term_IconButton {
+        position: absolute;
+        z-index: 1;
+        top: 0;
+        left: 100%;
+        margin: -2px 0 0 4px;
 
-        &:focus-visible {
-            color: var(--text);
+        &:not(:hover) {
+            background: var(--row-bg);
         }
     }
 }
 
-// the table view: the successive commands and responses as one table, a
-// head (a layout item of its own) and a row per command and response; the
-// command column is --scpi-command-column of the list, both columns at
-// least 160 px wide
+.EezStudio_Feed_GroupRow {
+    padding: 1px 12px;
+    display: grid;
+    grid-template-columns: ~"minmax(min(@{group-command-width}, 120px), @{group-command-width}) 14px @{group-response-width}";
+    column-gap: 8px;
 
-@scpi-command-column: clamp(
-    160px,
-    var(--scpi-command-column, 40%),
-    calc(100% - 160px)
-);
+    &.commandsOnly.canRun {
+        --run-space: 28px;
+    }
 
-.EezStudio_Feed_TableHeadRow {
-    padding: 6px 16px 0;
+    &.commandsOnly {
+        grid-template-columns: ~"minmax(min(@{group-command-width}, 120px), @{group-command-width})";
+    }
+}
+
+.EezStudio_Feed_GroupCommand,
+.EezStudio_Feed_SoloLine {
+    min-width: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.EezStudio_Feed_GroupArrow {
+    display: flex;
+}
+
+.EezStudio_Feed_Arrow {
+    flex-shrink: 0;
+    margin-top: 3px;
+    color: var(--prompt);
+}
+
+.EezStudio_Feed_Response {
+    min-width: 0;
+    color: var(--accent);
+}
+
+.EezStudio_Feed_Solo {
+    padding: 2px 12px;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    border-radius: var(--radius);
+
+    &.error {
+        --row-bg: var(--error-bg);
+        border-color: var(--error-border);
+
+        .EezStudio_Feed_Response {
+            color: var(--error);
+        }
+    }
+}
+
+.EezStudio_HistoryItemEnclosure.EezStudio_FeedRow.EezStudio_FeedRow_grouped {
+    // a box of its own: border 1 + padding 2
+    .EezStudio_FeedRow_Time {
+        padding-top: 3px;
+        line-height: 20px;
+    }
+
+    &.groupRow {
+        padding-top: 0;
+        padding-bottom: 0;
+
+        .EezStudio_FeedRow_Time {
+            padding-top: 1px;
+        }
+
+        // the time of the first row of the box, of the others on hover
+        &:not(.groupFirst) .EezStudio_FeedRow_Time {
+            opacity: 0;
+        }
+
+        &:not(.groupFirst):hover .EezStudio_FeedRow_Time {
+            opacity: 1;
+        }
+
+        &:not(.selected):hover .EezStudio_Feed_GroupRow {
+            --row-bg: var(--bg-subtle);
+        }
+    }
+
+    &.groupFirst {
+        padding-top: 6px;
+
+        .EezStudio_Feed_GroupRow {
+            padding-top: 5px;
+            border-top: 1px solid var(--border);
+            border-top-left-radius: var(--radius);
+            border-top-right-radius: var(--radius);
+        }
+
+        .EezStudio_FeedRow_Time {
+            padding-top: 6px;
+        }
+    }
+
+    &.groupLast {
+        padding-bottom: 6px;
+
+        .EezStudio_Feed_GroupRow {
+            padding-bottom: 5px;
+            border-bottom: 1px solid var(--border);
+            border-bottom-left-radius: var(--radius);
+            border-bottom-right-radius: var(--radius);
+        }
+
+        // the caption is under it
+        &.captioned {
+            padding-bottom: 0;
+        }
+    }
+
+    &.solo:not(.selected):hover .EezStudio_Feed_Solo:not(.error) {
+        --row-bg: var(--bg-subtle);
+    }
+
+    &.selected .EezStudio_Feed_GroupRow,
+    &.selected .EezStudio_Feed_Solo {
+        --row-bg: var(--selected-bg);
+    }
+}
+
+// "3 queries in 11 s · 11:07:23 to 11:07:34" under a box of successive rows
+.EezStudio_Feed_GroupCaptionRow {
+    padding: 4px 16px 8px;
     display: grid;
     grid-template-columns: 64px minmax(0, 1fr);
 }
 
-.EezStudio_Feed_TableHead,
-.EezStudio_Feed_TableRow {
-    display: grid;
-    grid-template-columns: minmax(0, @scpi-command-column) minmax(0, 1fr);
-    border-left: 1px solid var(--border);
-    border-right: 1px solid var(--border);
-}
-
-.EezStudio_Feed_TableHead {
-    position: relative;
-    border-top: 1px solid var(--border);
-    border-radius: var(--radius) var(--radius) 0 0;
-    background: var(--bg-subtle);
-}
-
-.EezStudio_Feed_TableHeadCell {
-    height: 32px;
-    padding: 0 12px;
-    display: flex;
-    align-items: center;
+.EezStudio_Feed_GroupCaption {
     color: var(--text-3);
-    font-size: 10.5px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-
-    & + & {
-        border-left: 1px solid var(--line);
-    }
-}
-
-// on the border between the columns
-.EezStudio_Feed_TableResize {
-    position: absolute;
-    z-index: 1;
-    top: 0;
-    bottom: 0;
-    left: calc(@scpi-command-column - 4px);
-    width: 9px;
-    cursor: col-resize;
-
-    &:hover,
-    .EezStudio_Feed_ColumnResizing & {
-        background: linear-gradient(var(--accent), var(--accent)) center / 2px
-            100% no-repeat;
-    }
-}
-
-body.EezStudio_Feed_ColumnResizing,
-body.EezStudio_Feed_ColumnResizing * {
-    cursor: col-resize !important;
-    user-select: none;
-}
-
-.EezStudio_HistoryItemEnclosure.EezStudio_FeedRow.EezStudio_FeedRow_table {
-    padding-top: 0;
-    padding-bottom: 0;
-
-    &.tableLast {
-        padding-bottom: 6px;
-
-        .EezStudio_Feed_TableRow {
-            border-bottom: 1px solid var(--border);
-            border-radius: 0 0 var(--radius) var(--radius);
-        }
-    }
-
-    &:hover .EezStudio_Feed_TableCell.command {
-        background: var(--bg-subtle);
-    }
-
-    &.selected .EezStudio_Feed_TableCell,
-    &.selected:hover .EezStudio_Feed_TableCell {
-        background: var(--selected-bg);
-    }
-}
-
-.EezStudio_Feed_TableRow {
-    overflow: hidden;
-    border-top: 1px solid var(--line);
-    background: var(--bg-panel);
-    font-family: var(--mono);
-    font-size: 12.5px;
-}
-
-.EezStudio_Feed_TableCell {
-    min-width: 0;
-    min-height: 32px;
-    padding: 7px 6px 7px 12px;
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    color: var(--text);
-
-    &.response {
-        border-left: 1px solid var(--line);
-        background: var(--received-bg);
-
-        // a command without a response
-        &.empty {
-            background: transparent;
-        }
-
-        &.error {
-            background: var(--error-bg);
-            color: var(--error);
-        }
-    }
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
 }
 
 // connects and disconnects

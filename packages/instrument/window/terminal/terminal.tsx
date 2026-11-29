@@ -20,6 +20,7 @@ import { parseScpi, SCPI_PART_QUERY } from "eez-studio-shared/scpi-parser";
 import { AppBar } from "instrument/window/app";
 import { TerminalState } from "instrument/window/terminal/terminalState";
 import { Button, IconButton } from "instrument/window/terminal/ui";
+import { TerminalCommandsContext } from "instrument/window/history/feed";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -330,7 +331,7 @@ export class TerminalComponent extends React.Component<{
         }
     }
 
-    // used by the feed: "Run again"
+    // used by the feed: "Run again" (TerminalCommandsContext)
     get canRunCommand() {
         return this.props.appStore.instrument.connection.isConnected;
     }
@@ -416,14 +417,16 @@ export class TerminalComponent extends React.Component<{
                 )}
 
                 <div className="EezStudio_Terminal_Content">
-                    <HistoryView
-                        appStore={this.props.appStore}
-                        persistId={"instrument/window/history"}
-                        showSideBar={this.props.showSideBar}
-                        sidePanel={this.props.sidePanel}
-                        design="terminal"
-                        footer={input}
-                    />
+                    <TerminalCommandsContext.Provider value={this}>
+                        <HistoryView
+                            appStore={this.props.appStore}
+                            persistId={"instrument/window/history"}
+                            showSideBar={this.props.showSideBar}
+                            sidePanel={this.props.sidePanel}
+                            design="terminal"
+                            footer={input}
+                        />
+                    </TerminalCommandsContext.Provider>
 
                     {this.props.showShortcuts && (
                         <ShortcutsToolbar
