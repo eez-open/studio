@@ -463,13 +463,15 @@ registerClass("BB3Script", BB3Script);
 ////////////////////////////////////////////////////////////////////////////////
 // The script variables: the native variables of a BB3+ Script project
 
-// Writes the metadata of a BB3+ Script project (Assets::metadata), the
-// description of each variable of variableNames, in the same order:
+// Writes the metadata of a BB3+ Script project (Assets::metadata): the
+// description of each variable of variableNames, in the same order, and the
+// names of the pages (page id = index + 1):
 //
 //   struct ScriptMetadata {
 //       uint16_t version;                // BB3_SCRIPT_METADATA_VERSION
-//       uint16_t reserved;
+//       uint16_t numNativeActions;       // the last ones of actionNames
 //       ListOfAssetsPtr<ScriptVariableMetadata> variables;
+//       ListOfAssetsPtr<const char> pageNames;
 //   };
 //
 //   struct ScriptVariableMetadata {
@@ -494,8 +496,16 @@ export function writeBB3ScriptMetadata(assets: Assets, dataBuffer: DataBuffer) {
     dataBuffer.writeObjectOffset(() => {
         // version
         dataBuffer.writeUint16(BB3_SCRIPT_METADATA_VERSION);
-        // reserved
-        dataBuffer.writeUint16(0);
+        // numNativeActions: with flow, the native actions are after the
+        // actions with flow in actionNames; a flow calls one by its index
+        // among them
+        dataBuffer.writeUint16(
+            assets.projectStore.projectTypeTraits.hasFlowSupport
+                ? assets.actions.filter(
+                      action => action.implementationType == "native"
+                  ).length
+                : assets.actions.length
+        );
 
         // variables
         dataBuffer.writeArray(assets.globalVariables, (variable: Variable) => {
@@ -558,6 +568,12 @@ export function writeBB3ScriptMetadata(assets: Assets, dataBuffer: DataBuffer) {
                 }
             );
         });
+
+        // pageNames
+        dataBuffer.writeArray(
+            assets.pages.map(page => (page ? page.name : "")),
+            name => dataBuffer.writeString(name)
+        );
     });
 }
 

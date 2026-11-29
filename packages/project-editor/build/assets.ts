@@ -573,6 +573,18 @@ export class Assets {
                   ...nativeActions
               ];
 
+        // A BB3+ Script project with flow: the native actions get the flow
+        // indexes after the flows in their order, so the native action index
+        // of a call (flow index - number of flows) is the index among the
+        // native actions (the script serves them, BB3+ finds the name).
+        if (
+            !this.editorBuild &&
+            this.projectStore.projectTypeTraits.isBB3Script &&
+            hasFlowSupport
+        ) {
+            nativeActions.forEach(action => action && this.getFlowState(action));
+        }
+
         //
         // styles
         //
@@ -884,6 +896,40 @@ export class Assets {
         return assetIndex;
     }
 
+    // A BB3+ Script project without flow: a widget refers to a variable or an
+    // action of the master project (bb3-plus-shared) by its ID, the ID of the
+    // data item or action in the main assets of BB3+ (the external assets
+    // give BB3+ the ids >= 0 as they are). Undefined if the name isn't one of
+    // the master project.
+    getMasterProjectAssetIdOfBB3Script(
+        name: string,
+        collection: "variables" | "actions"
+    ) {
+        if (
+            !this.projectStore.projectTypeTraits.isBB3Script ||
+            !this.masterProject ||
+            !name
+        ) {
+            return undefined;
+        }
+        const assets =
+            collection == "variables"
+                ? this.rootProject.variables?.globalVariables ?? []
+                : this.rootProject.actions;
+        if (assets.find((asset: { name: string }) => asset.name == name)) {
+            return undefined;
+        }
+        const masterAssets =
+            collection == "variables"
+                ? this.masterProject.variables?.globalVariables ?? []
+                : this.masterProject.actions;
+        const masterAsset = masterAssets.find(
+            (asset: { name: string; id: number | undefined }) =>
+                asset.name == name && asset.id != undefined
+        );
+        return masterAsset ? masterAsset.id : undefined;
+    }
+
     getWidgetDataItemIndex(object: any, propertyName: string) {
         if (this.projectStore.projectTypeTraits.hasFlowSupport) {
             return this.getFlowWidgetDataItemIndex(object, propertyName);
@@ -891,6 +937,14 @@ export class Assets {
 
         if (!getProperty(object, propertyName)) {
             return 0;
+        }
+
+        const masterVariableId = this.getMasterProjectAssetIdOfBB3Script(
+            getProperty(object, propertyName),
+            "variables"
+        );
+        if (masterVariableId != undefined) {
+            return masterVariableId;
         }
 
         return this.getAssetIndex(
@@ -908,6 +962,14 @@ export class Assets {
 
         if (!getProperty(object, propertyName)) {
             return 0;
+        }
+
+        const masterActionId = this.getMasterProjectAssetIdOfBB3Script(
+            getProperty(object, propertyName),
+            "actions"
+        );
+        if (masterActionId != undefined) {
+            return masterActionId;
         }
 
         return this.getAssetIndex(
@@ -1777,9 +1839,12 @@ export class Assets {
                 return 0;
             }
 
+            // (a native action of a BB3+ Script project is called like an
+            // action with flow, executeCallAction calls the script)
             if (
                 (this.option == "buildFiles" || this.getAssetId(action) != undefined) &&
-                action.implementationType === "native"
+                action.implementationType === "native" &&
+                !this.projectStore.projectTypeTraits.isBB3Script
             ) {
                 const actionIndex = this.actions
                     .filter(
