@@ -1456,13 +1456,10 @@ const ChangeBitsPerPixel = observer(
 ////////////////////////////////////////////////////////////////////////////////
 
 // Vector fonts (Font.vector) are drawn by eez-framework at runtime: the EEZ-GUI
-// projects whose pages the framework WASM draws in the editor (with flow
-// support), not eez-gui-lite.
+// projects, whose pages the framework WASM draws in the editor, not
+// eez-gui-lite.
 export function isVectorFontProject(object: IEezObject) {
-    return (
-        isEezGuiProject(object) &&
-        ProjectEditor.getProject(object).projectTypeTraits.hasFlowSupport
-    );
+    return isEezGuiProject(object);
 }
 
 export class Font extends EezObject {

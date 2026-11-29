@@ -547,7 +547,11 @@ function buildFlow(assets: Assets, dataBuffer: DataBuffer, flow: Flow) {
 }
 
 export function buildFlowData(assets: Assets, dataBuffer: DataBuffer) {
-    if (assets.projectStore.projectTypeTraits.hasFlowSupport) {
+    const hasFlowSupport = assets.projectStore.projectTypeTraits.hasFlowSupport;
+    // the editor build of a project without flow has the flows of its pages
+    // too: the widget properties are evaluated there (see
+    // getWidgetDataItemIndex)
+    if (hasFlowSupport || assets.editorBuild) {
         dataBuffer.writeObjectOffset(() => {
             // flows
             dataBuffer.writeArray(assets.flows, flow => {
@@ -574,9 +578,12 @@ export function buildFlowData(assets: Assets, dataBuffer: DataBuffer) {
                     type: globalVariable.type
                 })
             );
+            // (a project without flow has none: all its variables are native,
+            // and its editor build doesn't read them)
             dataBuffer.writeArray(
                 assets.globalVariables.filter(
                     globalVariable =>
+                        hasFlowSupport &&
                         !(
                             (assets.option == "buildFiles" ||
                                 assets.getAssetId(globalVariable) != undefined) &&

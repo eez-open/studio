@@ -823,8 +823,13 @@ export class Assets {
         return this.usedFlowEntries.size == numFlowEntries;
     }
 
+    // the strings in UTF-8; also in the editor build of a project without
+    // flow, the framework WASM of the editor reads them so
     get utf8Support() {
-        return this.projectStore.projectTypeTraits.hasFlowSupport;
+        return (
+            this.projectStore.projectTypeTraits.hasFlowSupport ||
+            this.editorBuild != undefined
+        );
     }
 
     getAssetIndexByAssetName<T extends EezObject>(
@@ -934,7 +939,13 @@ export class Assets {
     }
 
     getWidgetDataItemIndex(object: any, propertyName: string) {
-        if (this.projectStore.projectTypeTraits.hasFlowSupport) {
+        // The editor build of a project without flow too: the editor shows
+        // what getWidgetPropertyExpression gives (e.g. "{voltage}" for a
+        // native variable), the WASM has no data functions of the project.
+        if (
+            this.projectStore.projectTypeTraits.hasFlowSupport ||
+            this.editorBuild
+        ) {
             return this.getFlowWidgetDataItemIndex(object, propertyName);
         }
 
@@ -959,7 +970,11 @@ export class Assets {
     }
 
     getWidgetActionIndex(object: any, propertyName: string) {
-        if (this.projectStore.projectTypeTraits.hasFlowSupport) {
+        // the editor build has no actions (getFlowWidgetActionIndex)
+        if (
+            this.projectStore.projectTypeTraits.hasFlowSupport ||
+            this.editorBuild
+        ) {
             return this.getFlowWidgetActionIndex(object, propertyName);
         }
 
