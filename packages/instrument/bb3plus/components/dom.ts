@@ -60,6 +60,29 @@ export function setText(element: HTMLElement, text: string) {
     }
 }
 
+// The texts of values side by side that change often (the values at the
+// markers, the measurements): a value never gets narrower than the widest
+// text it had, so the values after it don't move when the number of digits
+// changes. New elements start again from their text. All the texts first,
+// then the widths: one layout.
+export function setTextsKeepWidth(elements: HTMLElement[], texts: string[]) {
+    const changed: HTMLElement[] = [];
+    elements.forEach((element, i) => {
+        if (element.textContent != texts[i]) {
+            element.textContent = texts[i];
+            changed.push(element);
+        }
+    });
+    const widths = changed.map(element =>
+        Math.ceil(element.getBoundingClientRect().width)
+    );
+    changed.forEach((element, i) => {
+        if (widths[i] > (parseFloat(element.style.minWidth) || 0)) {
+            element.style.minWidth = `${widths[i]}px`;
+        }
+    });
+}
+
 export function setVisible(element: HTMLElement, visible: boolean) {
     const display = visible ? "" : "none";
     if (element.style.display != display) {

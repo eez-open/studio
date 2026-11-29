@@ -40,6 +40,7 @@ import { PopupMenu, MenuItem } from "instrument/bb3plus/components/popup-menu";
 import {
     h,
     setText,
+    setTextsKeepWidth,
     setVisible,
     setClass,
     showModal,
@@ -1680,9 +1681,11 @@ export class ScopeMarkerBar {
         const traces = bb3PlusInstrument.traces.filter(
             trace => !trace.hidden && trace.fieldIndex >= 0
         );
+        // the readout size too: new values, their widths for the new size
         const key = JSON.stringify([
             settings.scopeMarkersX,
             settings.scopeMarkersY,
+            settings.scopeReadoutSize,
             [traces, markerTrace ? [markerTrace] : []].flatMap(list =>
                 list.map(trace => [
                     trace.key,
@@ -1847,9 +1850,10 @@ export class ScopeMarkerBar {
                     .bufferOf(trace, capture)
                     .getSampleAt(time, trace.bits)?.value ?? NaN
         };
-        for (const item of this.items) {
-            setText(item.value, item.text(values));
-        }
+        setTextsKeepWidth(
+            this.items.map(item => item.value),
+            this.items.map(item => item.text(values))
+        );
     }
 
     // the analog channels, the one of the Y markers checked
@@ -2038,12 +2042,12 @@ export class ScopeMeasureBar {
     }
 
     updateStats(stats: Map<ScopeTrace, SampleStats | undefined>) {
-        for (const item of this.items) {
-            setText(
-                item.value,
+        setTextsKeepWidth(
+            this.items.map(item => item.value),
+            this.items.map(item =>
                 formatMeasurement(stats.get(item.trace), item.kind, item.unit)
-            );
-        }
+            )
+        );
     }
 
     // a trace: its measurements; more: a submenu per trace
