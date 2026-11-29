@@ -149,7 +149,8 @@ export type CodeEditorMode =
     | "json"
     | "scpi"
     | "python"
-    | "css";
+    | "css"
+    | "text";
 
 interface CodeEditorProps {
     mode: CodeEditorMode;

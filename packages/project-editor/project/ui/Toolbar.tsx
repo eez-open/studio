@@ -407,6 +407,21 @@ const EditorButtons = observer(
                             </div>
                         )}
 
+                    {this.context.projectTypeTraits.isBB3Script &&
+                        this.context.project.bb3Script && (
+                            <div className="btn-group" role="group">
+                                <IconAction
+                                    title="Run Script"
+                                    icon={RUN_ICON}
+                                    iconSize={28}
+                                    onClick={() =>
+                                        this.context.project.bb3Script.runScript()
+                                    }
+                                    enabled={this.context.project._fullyLoaded}
+                                />
+                            </div>
+                        )}
+
                     {this.context.projectTypeTraits.isResource &&
                         this.context.project.micropython && (
                             <div className="btn-group" role="group">

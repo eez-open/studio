@@ -2102,7 +2102,9 @@ export function buildGuiAssetsDataSync(
     buildLanguages(assets, dataBuffer);
     // metadata
     const bb3ModuleMetadata = assets.projectStore.project.bb3ModuleMetadata
-    if (bb3ModuleMetadata) {
+    if (assets.projectStore.projectTypeTraits.isBB3Script) {
+        ProjectEditor.writeBB3ScriptMetadata(assets, dataBuffer);
+    } else if (bb3ModuleMetadata) {
         ProjectEditor.writeBB3ModuleMetadata(
             bb3ModuleMetadata,
             dataBuffer,

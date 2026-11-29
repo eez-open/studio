@@ -13,6 +13,7 @@ import {
 } from "project-editor/features/action/ActionEditor";
 import { FontEditor } from "project-editor/features/font/FontEditor";
 import { MicroPythonEditor } from "project-editor/features/micropython/micropython";
+import { BB3ScriptEditor } from "project-editor/features/bb3-script";
 import {
     PageEditor,
     PageTabState
@@ -53,6 +54,10 @@ export function getEditorComponent(
 
     if (object == project.micropython) {
         return { object, EditorComponent: MicroPythonEditor };
+    }
+
+    if (object == project.bb3Script) {
+        return { object, EditorComponent: BB3ScriptEditor };
     }
 
     if (object instanceof Page) {

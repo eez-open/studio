@@ -43,6 +43,10 @@ class ProjectTypeTraits {
         return false;
     }
 
+    get isBB3Script() {
+        return false;
+    }
+
     get isDashboard() {
         return false;
     }
@@ -169,6 +173,41 @@ class AppletProjectTypeTraits extends FirmwareProjectTypeTraits {
     }
 }
 
+// A BB3+ script: the GUI (with the bb3-plus-shared master project, optional
+// flow) of a script in a language of a BB3+ script plugin, which is a file
+// next to the project (BB3Script.scriptFile). The script serves the native
+// variables and the native actions; the build writes their description into
+// the metadata of the .res (features/bb3-script).
+class BB3ScriptProjectTypeTraits extends FirmwareProjectTypeTraits {
+    override get id() {
+        return 9;
+    }
+
+    override get isBB3Script() {
+        return true;
+    }
+
+    override get runtimeType() {
+        return RuntimeType.NONE;
+    }
+
+    override get hasDisplaySizeProperty() {
+        return false;
+    }
+
+    // no arrays and structs yet
+    isVariableTypeSupportedAsNative(type: ValueType) {
+        return (
+            type == "boolean" ||
+            type == "integer" ||
+            type == "float" ||
+            type == "double" ||
+            type == "string" ||
+            !!isEnumType(type)
+        );
+    }
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 
 class DashboardProjectTypeTraits extends ProjectTypeTraits {
@@ -286,7 +325,8 @@ export function isFirmwareProject(object: IEezObject) {
         project.projectTypeTraits.isFirmware ||
         project.projectTypeTraits.isFirmwareModule ||
         project.projectTypeTraits.isResource ||
-        project.projectTypeTraits.isApplet
+        project.projectTypeTraits.isApplet ||
+        project.projectTypeTraits.isBB3Script
     );
 }
 
@@ -297,6 +337,11 @@ export function isNotFirmwareProject(object: IEezObject) {
 export function isAppletProject(object: IEezObject) {
     const project = ProjectEditor.getProject(object);
     return project.projectTypeTraits.isApplet;
+}
+
+export function isBB3ScriptProject(object: IEezObject) {
+    const project = ProjectEditor.getProject(object);
+    return project.projectTypeTraits.isBB3Script;
 }
 
 export function hasFlowSupport(object: IEezObject) {
@@ -378,6 +423,8 @@ export function createProjectTypeTraits(project: Project) {
         return new ResourceProjectTypeTraits(project);
     if (projectType === ProjectType.APPLET)
         return new AppletProjectTypeTraits(project);
+    if (projectType === ProjectType.BB3_SCRIPT)
+        return new BB3ScriptProjectTypeTraits(project);
     if (projectType === ProjectType.DASHBOARD)
         return new DashboardProjectTypeTraits(project);
     if (projectType === ProjectType.LVGL)

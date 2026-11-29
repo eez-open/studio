@@ -57,6 +57,7 @@ import type { InstrumentCommands } from "project-editor/features/instrument-comm
 import type { Shortcuts } from "project-editor/features/shortcuts/project-shortcuts";
 import type { ExtensionDefinition } from "project-editor/features/extension-definitions/extension-definitions";
 import type { MicroPython } from "project-editor/features/micropython/micropython";
+import type { BB3Script } from "project-editor/features/bb3-script";
 
 import { visitObjects } from "project-editor/core/search";
 import {
@@ -1202,6 +1203,7 @@ export const PROJECT_TYPE_NAMES = {
     [ProjectType.FIRMWARE_MODULE]: "EEZ-GUI Library",
     [ProjectType.RESOURCE]: "BB3 MicroPython Script",
     [ProjectType.APPLET]: "BB3 Applet",
+    [ProjectType.BB3_SCRIPT]: "BB3+ Script",
     [ProjectType.DASHBOARD]: "Dashboard",
     [ProjectType.LVGL]: "LVGL",
     [ProjectType.IEXT]: "IEXT",
@@ -1283,6 +1285,10 @@ export class General extends EezObject {
                         label: PROJECT_TYPE_NAMES[ProjectType.APPLET]
                     },
                     {
+                        id: ProjectType.BB3_SCRIPT,
+                        label: PROJECT_TYPE_NAMES[ProjectType.BB3_SCRIPT]
+                    },
+                    {
                         id: ProjectType.DASHBOARD,
                         label: PROJECT_TYPE_NAMES[ProjectType.DASHBOARD]
                     },
@@ -1356,6 +1362,7 @@ export class General extends EezObject {
                     return !(
                         general.projectType == ProjectType.RESOURCE ||
                         general.projectType == ProjectType.APPLET ||
+                        general.projectType == ProjectType.BB3_SCRIPT ||
                         general.projectType == ProjectType.FIRMWARE
                     );
                 }
@@ -1468,7 +1475,8 @@ export class General extends EezObject {
                     return (
                         general.projectType != ProjectType.FIRMWARE &&
                         general.projectType != ProjectType.FIRMWARE_MODULE &&
-                        general.projectType != ProjectType.LVGL
+                        general.projectType != ProjectType.LVGL &&
+                        general.projectType != ProjectType.BB3_SCRIPT
                     );
                 }
             },
@@ -1690,7 +1698,8 @@ export class General extends EezObject {
                     jsObject.projectType == ProjectType.FIRMWARE ||
                     jsObject.projectType == ProjectType.FIRMWARE_MODULE ||
                     jsObject.projectType == ProjectType.RESOURCE ||
-                    jsObject.projectType == ProjectType.APPLET
+                    jsObject.projectType == ProjectType.APPLET ||
+                    jsObject.projectType == ProjectType.BB3_SCRIPT
                 ) {
                     jsObject.bitmapColorFormat = jsObject.flowSupport ? "RGB" : "BGR";
                 } else if (jsObject.projectType == ProjectType.LVGL) {
@@ -1796,7 +1805,8 @@ const EEZ_GUI_SETTINGS_PROJECT_TYPES: string[] = [
     ProjectType.FIRMWARE,
     ProjectType.FIRMWARE_MODULE,
     ProjectType.RESOURCE,
-    ProjectType.APPLET
+    ProjectType.APPLET,
+    ProjectType.BB3_SCRIPT
 ];
 
 // The settings only an EEZ-GUI project has, the section "EEZ GUI" of the
@@ -2246,6 +2256,7 @@ function getProjectClassInfo() {
                             projectFeature.key == "styles" ||
                             projectFeature.key == "texts" ||
                             projectFeature.key == "micropython" ||
+                            projectFeature.key == "bb3Script" ||
                             projectFeature.key == "extensionDefinitions" ||
                             projectFeature.key == "scpi" ||
                             projectFeature.key == "instrumentCommands" ||
@@ -2311,6 +2322,7 @@ export class Project extends EezObject {
     instrumentCommands: InstrumentCommands;
     shortcuts: Shortcuts;
     micropython: MicroPython;
+    bb3Script: BB3Script;
     extensionDefinitions: ExtensionDefinition[];
     changes: Changes;
 
@@ -2362,6 +2374,7 @@ export class Project extends EezObject {
             instrumentCommands: observable,
             shortcuts: observable,
             micropython: observable,
+            bb3Script: observable,
             extensionDefinitions: observable,
             changes: observable,
             colors: observable,

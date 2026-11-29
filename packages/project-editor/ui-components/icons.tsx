@@ -2995,6 +2995,25 @@ export const MICROPYTHON_ICON = (size: number) => (
     </svg>
 );
 
+// a BB3+ script project and its script file
+export const BB3_SCRIPT_ICON = (size: number) => (
+    <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        strokeWidth="2"
+        stroke="currentColor"
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+    >
+        <path d="M0 0h24v24H0z" stroke="none" />
+        <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+        <path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z" />
+        <path d="m10 13-1 2 1 2m4-4 1 2-1 2" />
+    </svg>
+);
+
 export const PYTHON_ICON = (
     <svg
         strokeWidth="2"

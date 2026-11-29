@@ -93,7 +93,8 @@ export const enum ProjectType {
     DASHBOARD = "dashboard",
     LVGL = "lvgl",
     IEXT = "iext",
-    EEZ_GUI_LITE = "eez-gui-lite"
+    EEZ_GUI_LITE = "eez-gui-lite",
+    BB3_SCRIPT = "bb3-script"
 }
 
 ////////////////////////////////////////////////////////////////////////////////

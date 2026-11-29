@@ -23,6 +23,7 @@ import scpiFeature from "project-editor/features/scpi/scpi";
 import instrumentCommandsFeature from "project-editor/features/instrument-commands/instrument-commands";
 import shortcutsFeature from "project-editor/features/shortcuts/project-shortcuts";
 import microPythonFeature from "project-editor/features/micropython/micropython";
+import bb3ScriptFeature from "project-editor/features/bb3-script";
 import textsFeature from "project-editor/features/texts";
 import readmeFeature from "project-editor/features/readme";
 import bb3ModuleMetadataFeature from "project-editor/features/bb3-module-metadata";
@@ -82,6 +83,7 @@ export function getProjectFeatures() {
             instrumentCommandsFeature,
             shortcutsFeature,
             microPythonFeature,
+            bb3ScriptFeature,
             diffFeature,
             readmeFeature,
             bb3ModuleMetadataFeature,

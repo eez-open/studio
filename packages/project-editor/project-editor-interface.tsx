@@ -151,6 +151,7 @@ import type { newComponentMenuItem } from "project-editor/flow/editor/Components
 
 import type { LVGLPageEditorRuntime } from "project-editor/lvgl/page-runtime";
 import type { writeBB3ModuleMetadata } from "project-editor/features/bb3-module-metadata";
+import type { writeBB3ScriptMetadata } from "project-editor/features/bb3-script";
 
 export interface IProjectEditor {
     homeTabs?: Tabs;
@@ -276,6 +277,7 @@ export interface IProjectEditor {
     FlowEditorClass: typeof FlowEditor;
     newComponentMenuItem: typeof newComponentMenuItem;
     writeBB3ModuleMetadata: typeof writeBB3ModuleMetadata;
+    writeBB3ScriptMetadata: typeof writeBB3ScriptMetadata;
 }
 
 export const ProjectEditor: IProjectEditor = {} as any;

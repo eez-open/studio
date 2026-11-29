@@ -174,6 +174,7 @@ import { newComponentMenuItem } from "project-editor/flow/editor/ComponentsPalet
 
 import { LVGLPageEditorRuntime } from "project-editor/lvgl/page-runtime";
 import { writeBB3ModuleMetadata } from "project-editor/features/bb3-module-metadata";
+import { writeBB3ScriptMetadata } from "project-editor/features/bb3-script";
 
 export function createProjectEditor(
     homeTabs: Tabs | undefined,
@@ -318,7 +319,8 @@ export function createProjectEditor(
         BuildFileClass: BuildFile,
         FlowEditorClass: FlowEditor,
         newComponentMenuItem,
-        writeBB3ModuleMetadata
+        writeBB3ModuleMetadata,
+        writeBB3ScriptMetadata
     };
 
     return projectEditor;

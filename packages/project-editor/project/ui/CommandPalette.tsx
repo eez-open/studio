@@ -754,6 +754,18 @@ function getCommandItems(projectStore: ProjectStore) {
             }
 
             if (
+                projectStore.projectTypeTraits.isBB3Script &&
+                project.bb3Script
+            ) {
+                items.push({
+                    id: "run-bb3-script",
+                    label: "Run Script",
+                    icon: RUN_ICON,
+                    run: () => project.bb3Script.runScript()
+                });
+            }
+
+            if (
                 projectStore.projectTypeTraits.isResource &&
                 project.micropython
             ) {

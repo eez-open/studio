@@ -370,6 +370,10 @@ export const SettingsContent = observer(
                             return this.context.projectTypeTraits.isResource;
                         }
 
+                        if (extension.key == "bb3Script") {
+                            return this.context.projectTypeTraits.isBB3Script;
+                        }
+
                         if (extension.key == "extensionDefinitions") {
                             return (
                                 this.context.project.settings.general

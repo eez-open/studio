@@ -503,7 +503,14 @@ function getBB3ModuleFieldLabelsOfChannel(variable: Variable) {
     return labels;
 }
 
-function isNativeVariableDisabled(variable: Variable) {
+// The native flag of a global variable in a project with flow. A project
+// with a master project has no native variables, except a BB3+ Script
+// project: the script serves its native variables. type: the type of the
+// variable (beforeLoadHook gives the one being loaded).
+function isNativeVariableDisabled(
+    variable: Variable,
+    type: ValueType = variable.type
+) {
     const project = ProjectEditor.getProject(variable);
     if (!project.projectTypeTraits) {
         return false;
@@ -511,11 +518,42 @@ function isNativeVariableDisabled(variable: Variable) {
     return (
         !isGlobalVariable(variable) ||
         !hasFlowSupport(variable) ||
-        !project.projectTypeTraits.isVariableTypeSupportedAsNative(
-            variable.type
-        ) ||
-        !!project.settings.general.masterProject
+        !project.projectTypeTraits.isVariableTypeSupportedAsNative(type) ||
+        (!!project.settings.general.masterProject &&
+            !project.projectTypeTraits.isBB3Script)
     );
+}
+
+// The BB3+ script properties of a script variable (features/bb3-script),
+// like the ones of a BB3 module field. No position: after the properties
+// without a group.
+const bb3ScriptVariableGroup: IPropertyGridGroupDefinition = {
+    id: "bb3-script-variable",
+    title: "BB3+ Script Variable"
+};
+
+// A script variable: a global variable of a BB3+ Script project that is
+// native (all of them in a project without flow), the script serves its
+// value.
+export function isBB3ScriptVariable(variable: Variable) {
+    if (!isGlobalVariable(variable)) {
+        return false;
+    }
+    const project = ProjectEditor.getProject(variable);
+    return (
+        !!project.projectTypeTraits &&
+        project.projectTypeTraits.isBB3Script &&
+        (!project.projectTypeTraits.hasFlowSupport || variable.native)
+    );
+}
+
+export function isBB3ScriptVariableFloat(variable: Variable) {
+    return variable.type == "float" || variable.type == "double";
+}
+
+// a number: the range (min, max)
+export function isBB3ScriptVariableNumber(variable: Variable) {
+    return variable.type == "integer" || isBB3ScriptVariableFloat(variable);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -572,6 +610,17 @@ export class Variable extends EezObject {
     // module with this role ("leader" or "follower") to the field with the
     // same name in the other one (BB3_FIELD_FLAG_LINK_FROM_...)
     bb3ModuleFieldLink: string | undefined;
+    // the name of a script variable shown by BB3+ (e.g. the title of its
+    // keypad), its name if not set
+    bb3ScriptLabel: string | undefined;
+    // the unit and the resolution of a float script variable, as of a BB3
+    // module field
+    bb3ScriptUnit: string | undefined;
+    bb3ScriptResolution: number | undefined;
+    // the range of a number script variable: BB3+ refuses a value out of it
+    // that the user enters
+    bb3ScriptMin: number | undefined;
+    bb3ScriptMax: number | undefined;
 
     constructor() {
         super();
@@ -610,7 +659,12 @@ export class Variable extends EezObject {
             bb3ModuleFieldMin: observable,
             bb3ModuleFieldMax: observable,
             bb3ModuleFieldUpdatePeriod: observable,
-            bb3ModuleFieldLink: observable
+            bb3ModuleFieldLink: observable,
+            bb3ScriptLabel: observable,
+            bb3ScriptUnit: observable,
+            bb3ScriptResolution: observable,
+            bb3ScriptMin: observable,
+            bb3ScriptMax: observable
         });
     }
 
@@ -686,7 +740,8 @@ export class Variable extends EezObject {
             {
                 name: "native",
                 type: PropertyType.Boolean,
-                disabled: isNativeVariableDisabled,
+                disabled: (variable: Variable) =>
+                    isNativeVariableDisabled(variable),
                 checkboxStyleSwitch: true
             },
             {
@@ -903,6 +958,56 @@ export class Variable extends EezObject {
                 disabled: (variable: Variable) =>
                     isBB3ModuleFieldPropertyDisabled(variable) ||
                     variable.bb3ModuleFieldDirection != "input-output"
+            },
+            {
+                name: "bb3ScriptLabel",
+                displayName: "Label",
+                type: PropertyType.String,
+                propertyGridGroup: bb3ScriptVariableGroup,
+                disabled: (variable: Variable) => !isBB3ScriptVariable(variable)
+            },
+            {
+                name: "bb3ScriptUnit",
+                displayName: "Unit",
+                type: PropertyType.Enum,
+                enumItems: BB3_MODULE_FIELD_UNITS.map(unit => ({
+                    id: unit.id,
+                    label: unit.label
+                })),
+                propertyGridGroup: bb3ScriptVariableGroup,
+                disabled: (variable: Variable) =>
+                    !isBB3ScriptVariable(variable) ||
+                    !isBB3ScriptVariableFloat(variable)
+            },
+            {
+                name: "bb3ScriptResolution",
+                displayName: "Resolution",
+                type: PropertyType.Number,
+                isOptional: true,
+                propertyGridGroup: bb3ScriptVariableGroup,
+                disabled: (variable: Variable) =>
+                    !isBB3ScriptVariable(variable) ||
+                    !isBB3ScriptVariableFloat(variable)
+            },
+            {
+                name: "bb3ScriptMin",
+                displayName: "Min",
+                type: PropertyType.Number,
+                isOptional: true,
+                propertyGridGroup: bb3ScriptVariableGroup,
+                disabled: (variable: Variable) =>
+                    !isBB3ScriptVariable(variable) ||
+                    !isBB3ScriptVariableNumber(variable)
+            },
+            {
+                name: "bb3ScriptMax",
+                displayName: "Max",
+                type: PropertyType.Number,
+                isOptional: true,
+                propertyGridGroup: bb3ScriptVariableGroup,
+                disabled: (variable: Variable) =>
+                    !isBB3ScriptVariable(variable) ||
+                    !isBB3ScriptVariableNumber(variable)
             }
         ],
         icon: VARIABLE_ICON,
@@ -959,7 +1064,7 @@ export class Variable extends EezObject {
         beforeLoadHook: (object: Variable, objectJS: any) => {
             migrateType(objectJS);
 
-            if (isNativeVariableDisabled(object)) {
+            if (isNativeVariableDisabled(object, objectJS.type)) {
                 objectJS.native = false;
             }
 
@@ -998,7 +1103,8 @@ export class Variable extends EezObject {
                     ).projectTypeTraits.isVariableTypeSupportedAsNative(
                         values.type
                     ) &&
-                    project.masterProject == null
+                    (project.masterProject == null ||
+                        project.projectTypeTraits.isBB3Script)
                 );
             }
 
@@ -1216,6 +1322,49 @@ export class Variable extends EezObject {
                             MessageType.ERROR,
                             `BB3 module field min is greater than max`,
                             getChildOfObject(variable, "bb3ModuleFieldMin")
+                        )
+                    );
+                }
+            }
+
+            if (isBB3ScriptVariable(variable)) {
+                if (
+                    !projectStore.projectTypeTraits.isVariableTypeSupportedAsNative(
+                        variable.type
+                    )
+                ) {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            `A script variable must be a boolean, integer, float, double, string or enum`,
+                            getChildOfObject(variable, "type")
+                        )
+                    );
+                }
+                if (
+                    isBB3ScriptVariableNumber(variable) &&
+                    variable.bb3ScriptMin != undefined &&
+                    variable.bb3ScriptMax != undefined &&
+                    variable.bb3ScriptMin > variable.bb3ScriptMax
+                ) {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            `Script variable min is greater than max`,
+                            getChildOfObject(variable, "bb3ScriptMin")
+                        )
+                    );
+                }
+                if (
+                    isBB3ScriptVariableFloat(variable) &&
+                    variable.bb3ScriptResolution != undefined &&
+                    !(variable.bb3ScriptResolution > 0)
+                ) {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            `Script variable resolution must be greater than 0`,
+                            getChildOfObject(variable, "bb3ScriptResolution")
                         )
                     );
                 }

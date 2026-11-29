@@ -494,7 +494,8 @@ class Model {
                     enabledInComponentPalette(ProjectType.FIRMWARE) ||
                     enabledInComponentPalette(ProjectType.FIRMWARE_MODULE) ||
                     enabledInComponentPalette(ProjectType.RESOURCE) ||
-                    enabledInComponentPalette(ProjectType.APPLET)
+                    enabledInComponentPalette(ProjectType.APPLET) ||
+                    enabledInComponentPalette(ProjectType.BB3_SCRIPT)
                 ) {
                     isEEZGUIComponent = true;
                 }

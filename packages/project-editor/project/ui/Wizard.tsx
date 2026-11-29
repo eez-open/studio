@@ -43,6 +43,7 @@ import {
     LVGL_PROJECT_ICON,
     LVGL_WITH_FLOW_PROJECT_ICON,
     MICROPYTHON_ICON,
+    BB3_SCRIPT_ICON,
     APPLET_ICON,
     IEXT_PROJECT_ICON,
     EEZ_GUI_LITE_PROJECT_ICON
@@ -173,6 +174,105 @@ const SAVED_OPTIONS_VERSION = 12;
 enum SaveOptionsFlags {
     All,
     View
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+// A new BB3+ Script project (ProjectType.BB3_SCRIPT): one page with the title
+// (the project name, set by createProject), no flow; the master project and
+// the script file are set by createProject.
+function createBB3ScriptProject() {
+    const style = (useStyle: string) => ({
+        objID: guid(),
+        isStateStyle: false,
+        useStyle,
+        conditionalStyles: [],
+        childStyles: []
+    });
+    return {
+        objID: guid(),
+        settings: {
+            objID: guid(),
+            general: {
+                objID: guid(),
+                projectVersion: "v3",
+                projectType: ProjectType.BB3_SCRIPT,
+                masterProject: "",
+                extensions: [],
+                imports: [],
+                flowSupport: false,
+                displayBorderRadius: 0,
+                resourceFiles: [],
+                hiddenWidgetLines: "dimmed",
+                dimmedLinesOpacity: "20"
+            },
+            build: {
+                objID: guid(),
+                configurations: [{ objID: guid(), name: "Default" }],
+                files: []
+            }
+        },
+        variables: {
+            objID: guid(),
+            globalVariables: [],
+            structures: [],
+            enums: []
+        },
+        actions: [],
+        userPages: [
+            {
+                objID: guid(),
+                components: [
+                    {
+                        objID: guid(),
+                        type: "TextWidget",
+                        left: 24,
+                        top: 24,
+                        width: 752,
+                        height: 48,
+                        customInputs: [],
+                        customOutputs: [],
+                        text: "",
+                        style: style("ui_text"),
+                        timeline: [],
+                        eventHandlers: []
+                    }
+                ],
+                connectionLines: [],
+                localVariables: [],
+                componentGroups: [],
+                userProperties: [],
+                name: "main",
+                style: "ui_screen",
+                left: 0,
+                top: 0,
+                width: 800,
+                height: 480
+            }
+        ],
+        userWidgets: [],
+        styles: [],
+        fonts: [],
+        bitmaps: [],
+        colors: [],
+        themes: [],
+        bb3Script: {
+            objID: guid(),
+            scriptFile: ""
+        }
+    };
+}
+
+// the first text of the script of a new BB3+ Script project
+function getBB3ScriptText(name: string) {
+    return `# The script of the BB3+ Script project ${name}.
+import bb3
+
+print(bb3.scpi("*IDN?"))
+
+# runs until the script is stopped
+bb3.run()
+`;
 }
 
 export class WizardModel {
@@ -854,6 +954,16 @@ export class WizardModel {
                 projectFileUrl: getTemplatePathOrUrl(
                     "templates/resource.eez-project"
                 )
+            },
+            {
+                id: "bb3-script",
+                projectType: PROJECT_TYPE_NAMES[ProjectType.BB3_SCRIPT],
+                image: BB3_SCRIPT_ICON(128),
+                projectName: "BB3+ Script",
+                description:
+                    "The GUI of a BB3+ script, with the script (Python) next to the project.",
+                // made by createBB3ScriptProject, not a template file
+                projectFileUrl: "bb3-script"
             }
         ].filter(projectType => this.searchFilter(projectType));
     }
@@ -1075,6 +1185,10 @@ export class WizardModel {
     }
 
     async loadEezProject() {
+        if (this.section == "templates" && this.type == "bb3-script") {
+            return createBB3ScriptProject();
+        }
+
         let projectFilePath;
 
         if (this.section == "templates") {
@@ -1204,7 +1318,7 @@ export class WizardModel {
     validateBB3ProjectFile() {
         this.bb3ProjectFileDownloadError = undefined;
 
-        if (this.bb3ProjectOption == "download") {
+        if (this.bb3ProjectOption == "download" && this.type != "bb3-script") {
             this.bb3ProjectFileError = undefined;
             return true;
         }
@@ -1289,7 +1403,9 @@ export class WizardModel {
 
                 if (
                     this.section == "templates" &&
-                    (this.type == "applet" || this.type == "resource")
+                    (this.type == "applet" ||
+                        this.type == "resource" ||
+                        this.type == "bb3-script")
                 ) {
                     this.validateBB3ProjectFile();
 
@@ -1649,6 +1765,38 @@ export class WizardModel {
                                     "Scripts/resource.res",
                                     `Scripts/${this.name}.res`
                                 );
+                        }
+                    } else if (this.type == "bb3-script") {
+                        projectTemplate.settings.general.masterProject =
+                            path.relative(
+                                path.dirname(projectFilePath),
+                                this.bb3ProjectFile!
+                            );
+
+                        projectTemplate.userPages[0].components[0].text =
+                            this.name;
+
+                        // the script, next to the project
+                        const scriptFileName = `${this.name}.py`;
+                        projectTemplate.bb3Script.scriptFile = scriptFileName;
+                        const scriptFilePath = path.join(
+                            path.dirname(projectFilePath),
+                            scriptFileName
+                        );
+                        if (!fs.existsSync(scriptFilePath)) {
+                            try {
+                                await fs.promises.writeFile(
+                                    scriptFilePath,
+                                    getBB3ScriptText(this.name!),
+                                    "utf8"
+                                );
+                            } catch (err: any) {
+                                runInAction(() => {
+                                    this.projectCreationError =
+                                        err.toString();
+                                });
+                                return false;
+                            }
                         }
                     } else if (
                         this.type == "LVGL" ||
@@ -2555,6 +2703,34 @@ const ProjectProperties = observer(
                                     </>
                                 )}
 
+                            {wizardModel.section == "templates" &&
+                                wizardModel.type == "bb3-script" && (
+                                    <div className="mb-3">
+                                        <label
+                                            htmlFor="new-project-wizard-bb3-plus-project-file-path-input"
+                                            className="form-label"
+                                        >
+                                            BB3+ project file path
+                                            (bb3-plus-shared.eez-project)
+                                        </label>
+                                        <FileBrowserInput
+                                            id="new-project-wizard-bb3-plus-project-file-path-input"
+                                            value={wizardModel.bb3ProjectFile}
+                                            onChange={action(
+                                                (value: string | undefined) =>
+                                                    (wizardModel.bb3ProjectFile =
+                                                        value)
+                                            )}
+                                        />
+                                        {wizardModel.bb3ProjectFileError && (
+                                            <div className="form-text text-danger">
+                                                {
+                                                    wizardModel.bb3ProjectFileError
+                                                }
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
 
                             <div className="d-flex justify-content-end">
                                 {wizardModel.section == "templates" ? (

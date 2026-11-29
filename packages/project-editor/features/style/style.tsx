@@ -3303,7 +3303,8 @@ const EEZ_GUI_PROJECT_TYPES = [
     "firmware",
     "firmware-module",
     "resource",
-    "applet"
+    "applet",
+    "bb3-script"
 ];
 
 // the project JSON of an EEZ-GUI project (see isNotEezGuiStyle)

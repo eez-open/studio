@@ -6,6 +6,7 @@ import {
     LVGL_PROJECT_ICON,
     LVGL_WITH_FLOW_PROJECT_ICON,
     MICROPYTHON_ICON,
+    BB3_SCRIPT_ICON,
     APPLET_ICON,
     IEXT_PROJECT_ICON
 } from "project-editor/ui-components/icons";
@@ -33,6 +34,10 @@ export function getProjectIcon(
 
     if (projectType == ProjectType.RESOURCE) {
         return MICROPYTHON_ICON(size);
+    }
+
+    if (projectType == ProjectType.BB3_SCRIPT) {
+        return BB3_SCRIPT_ICON(size);
     }
 
     if (projectType == ProjectType.APPLET) {
