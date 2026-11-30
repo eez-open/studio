@@ -1,5 +1,6 @@
 // Tests of the spectrum and the harmonics of the BB3+ scope
-// (packages/instrument/bb3plus/spectrum.ts, run as TypeScript by Node 23.6+):
+// (packages/instrument/bb3plus/spectrum.ts, spectrum-average.ts, run as
+// TypeScript by Node 23.6+):
 //     node --test "tests/bb3plus/*.test.mjs"
 
 import { test } from "node:test";
@@ -7,16 +8,18 @@ import assert from "node:assert/strict";
 
 import {
     analyzeSpectrum,
+    thdOfTotal,
     MAX_SPECTRUM_SAMPLES
 } from "../../packages/instrument/bb3plus/spectrum.ts";
+import { SpectrumAverager } from "../../packages/instrument/bb3plus/spectrum-average.ts";
 
 const WINDOWS = ["rectangular", "hann", "blackman-harris", "flat-top"];
 
 // count samples at rate of the sum of the components (amplitude, frequency,
-// phase of the sine in radians) and dc
-function signal(rate, count, components, dc = 0, noise = 0) {
+// phase of the sine in radians) and dc, the RMS of the noise (another seed:
+// other noise)
+function signal(rate, count, components, dc = 0, noise = 0, seed = 1) {
     const values = new Float32Array(count);
-    let seed = 1;
     const random = () => {
         seed = (seed * 16807) % 2147483647;
         return seed / 2147483647;
@@ -315,4 +318,152 @@ test("a sampled square wave: no even harmonics with Synchronous", () => {
             );
         }
     }
+});
+
+// IEC 61000-4-7 at 50 Hz: windows of 10 periods, bins 5 Hz apart. 155 Hz is
+// in the subgroup and in the group of H3, 165 Hz only in its group.
+test("IEC 61000-4-7: harmonic, subgroup, group at 50 Hz", () => {
+    const values = signal(10000, 30000, [
+        [1, 50],
+        [0.1, 150, 0.5],
+        [0.05, 155],
+        [0.05, 165]
+    ]);
+    for (const [iecValue, h3] of [
+        ["harmonic", 10],
+        ["subgroup", Math.hypot(10, 5)],
+        ["group", Math.hypot(10, 5, 5)]
+    ]) {
+        const result = analyze(values, 10000, { method: "iec", iecValue });
+        assert.equal(result.periods, 10, iecValue);
+        assert.equal(result.windows, 14, iecValue);
+        near(result.harmonics[0].rms, Math.SQRT1_2, 1e-5, `${iecValue} H1`);
+        near(result.harmonics[2].percent, h3, 1e-3, `${iecValue} H3`);
+        near(result.thd, h3, 1e-3, `${iecValue} THD`);
+        // the interharmonics are distortion and noise
+        near(result.thdN, Math.hypot(10, 5, 5), 1e-3, `${iecValue} THD+N`);
+        phaseNear(
+            result.harmonics[2].phase,
+            relativePhase(0.5, 3, 0),
+            0.05,
+            `${iecValue} H3 phase`
+        );
+    }
+});
+
+// At 60 Hz windows of 12 periods: a group goes 6 bins (30 Hz) each way, the
+// bins at 6 count half (in both groups next to them).
+test("IEC 61000-4-7: groups at 60 Hz share the bin half way", () => {
+    const values = signal(12000, 36000, [
+        [1, 60],
+        [0.1, 180],
+        [0.05, 210]
+    ]);
+    const result = analyze(values, 12000, { method: "iec", iecValue: "group" });
+    assert.equal(result.periods, 12);
+    near(result.harmonics[2].percent, Math.sqrt(100 + 25 / 2), 1e-3, "H3");
+    near(result.harmonics[3].percent, Math.sqrt(25 / 2), 1e-3, "H4");
+});
+
+test("IEC 61000-4-7: less than one window", () => {
+    // 150 ms of 50 Hz
+    const result = analyze(signal(10000, 1500, [[1, 50]]), 10000, {
+        method: "iec"
+    });
+    assert.equal(result.harmonics.length, 0);
+    assert.match(result.warning, /one IEC window/);
+});
+
+test("THD relative to the total (THD-R)", () => {
+    near(thdOfTotal(10), 100 / Math.sqrt(101), 1e-9, "10 %");
+    near(thdOfTotal(100), 100 / Math.SQRT2, 1e-9, "100 %");
+    near(thdOfTotal(0), 0, 1e-12, "0 %");
+});
+
+// the power of the bins from the bin to the end, away from the sine
+function noiseFloor(result, from) {
+    const levels = [];
+    for (let k = from; k < result.rms.length; k++) {
+        levels.push(20 * Math.log10(result.rms[k]));
+    }
+    const mean = levels.reduce((sum, level) => sum + level, 0) / levels.length;
+    const sd = Math.sqrt(
+        levels.reduce((sum, level) => sum + (level - mean) ** 2, 0) /
+            levels.length
+    );
+    return { mean, sd };
+}
+
+test("averaging the noise: a smooth floor at the same level", () => {
+    const averager = new SpectrumAverager();
+    let single;
+    let averaged;
+    for (let seed = 1; seed <= 16; seed++) {
+        const result = analyze(
+            signal(10000, 8192, [[1, 50]], 0, 0.01, seed),
+            10000
+        );
+        single ??= result;
+        averaged = averager.add(result, "exp", 16);
+    }
+    assert.equal(averager.count, 16);
+    // from 500 Hz: away from the sine
+    const from = Math.ceil(500 / single.binWidth);
+    const one = noiseFloor(single, from);
+    const many = noiseFloor(averaged, from);
+    // 16 averages: about 4 times less spread; the power the same (the mean
+    // of the dB of one is 2.5 dB under the dB of the mean power)
+    assert.ok(many.sd < one.sd / 3, `spread ${many.sd} vs ${one.sd}`);
+    near(many.mean - one.mean, 2.5, 1, "level");
+    near(averaged.harmonics[0].rms, Math.SQRT1_2, 1e-3, "H1");
+});
+
+test("exponential and linear averages, peak hold", () => {
+    const one = analyze(signal(10000, 10000, [[1, 50]]), 10000);
+    const two = analyze(signal(10000, 10000, [[2, 50]]), 10000);
+    // the first ones weigh the same: the RMS of 0.707 and 1.414
+    for (const mode of ["exp", "linear"]) {
+        const averager = new SpectrumAverager();
+        averager.add(one, mode, 4);
+        const result = averager.add(two, mode, 4);
+        near(result.harmonics[0].rms, Math.sqrt(1.25), 1e-6, mode);
+        near(result.totalRms, Math.sqrt(1.25), 1e-4, `${mode} RMS`);
+    }
+    // count 2: linear forgets one after two more, exponential not
+    const linear = new SpectrumAverager();
+    const exp = new SpectrumAverager();
+    let linearResult;
+    let expResult;
+    for (const result of [one, two, two]) {
+        linearResult = linear.add(result, "linear", 2);
+        expResult = exp.add(result, "exp", 2);
+    }
+    near(linearResult.harmonics[0].rms, Math.SQRT2, 1e-6, "linear");
+    near(expResult.harmonics[0].rms, Math.sqrt(1.625), 1e-6, "exp");
+    // peak hold: the highest bins, the harmonics of the newest
+    const peak = new SpectrumAverager();
+    peak.add(one, "peak", 0);
+    peak.add(two, "peak", 0);
+    const held = peak.add(one, "peak", 0);
+    assert.equal(peak.count, 3);
+    near(Math.max(...held.rms), Math.max(...two.rms), 1e-6, "peak");
+    near(held.harmonics[0].rms, Math.SQRT1_2, 1e-6, "peak harmonics");
+});
+
+test("averaging starts again when the bins change, keeps the harmonics", () => {
+    const averager = new SpectrumAverager();
+    averager.add(analyze(signal(10000, 10000, [[1, 50]]), 10000), "exp", 16);
+    averager.add(analyze(signal(10000, 10000, [[1, 50]]), 10000), "exp", 16);
+    assert.equal(averager.count, 2);
+    // another FFT size
+    averager.add(analyze(signal(10000, 20000, [[1, 50]]), 10000), "exp", 16);
+    assert.equal(averager.count, 1);
+    // no fundamental in the newest: the averaged harmonics stay
+    const result = averager.add(
+        analyze(signal(10000, 20000, [], 0, 0.1, 7), 10000),
+        "exp",
+        16
+    );
+    assert.equal(result.harmonics.length, 40);
+    near(result.fundamental, 50, 1e-6, "fundamental");
 });

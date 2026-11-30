@@ -9,11 +9,15 @@
 // The fundamental is the strongest peak (or the strongest near the frequency
 // given), its frequency made exact from the phases of the two halves of the
 // samples. The harmonics are measured at the whole multiples of it, by one of
-// two methods (HarmonicsMethod):
+// the methods (HarmonicsMethod):
 //     fft   the power of the bins of the main lobe of the window around each
 //           harmonic (with the window chosen)
 //     sync  the Fourier integral over the newest whole periods of the
 //           fundamental (no window: exact when the fundamental is)
+//     iec   as IEC 61000-4-7: windows of about 200 ms (10 periods at 50 Hz,
+//           12 at 60 Hz) one after another, the harmonics, their subgroups
+//           or their groups (IecValue) of each, aggregated over the windows
+//           (RMS)
 //
 // No imports: tests/bb3plus/spectrum.test.mjs runs this file in Node.
 
@@ -23,7 +27,11 @@ export type SpectrumWindow =
     | "blackman-harris"
     | "flat-top";
 
-export type HarmonicsMethod = "fft" | "sync";
+export type HarmonicsMethod = "fft" | "sync" | "iec";
+
+// IEC 61000-4-7: the harmonic component alone, its subgroup (with the bins
+// next to it) or its group (with the bins half way to the next harmonics)
+export type IecValue = "harmonic" | "subgroup" | "group";
 
 interface WindowInfo {
     value: SpectrumWindow;
@@ -84,8 +92,34 @@ export const HARMONICS_METHODS: {
         value: "sync",
         label: "Synchronous",
         title: "Each harmonic from the Fourier integral over the newest whole periods of the fundamental, no window (as a power analyzer)"
+    },
+    {
+        value: "iec",
+        label: "IEC 61000-4-7",
+        title: "Windows of about 200 ms (10 periods at 50 Hz, 12 at 60 Hz) one after another over the time shown, each without a window function in 5 Hz bins (at 50 Hz); the harmonics, subgroups or groups of the windows aggregated (RMS)"
     }
 ];
+
+export const IEC_VALUES: { value: IecValue; label: string; title: string }[] = [
+    {
+        value: "group",
+        label: "Group",
+        title: "The harmonic with the bins between it and half way to the next harmonics (IEC 61000-3-2, 61000-3-12)"
+    },
+    {
+        value: "subgroup",
+        label: "Subgroup",
+        title: "The harmonic with the bin on each side of it (IEC 61000-4-30)"
+    },
+    {
+        value: "harmonic",
+        label: "Harmonic",
+        title: "The bin of the harmonic alone"
+    }
+];
+
+// IEC 61000-4-7: the windows, the whole periods nearest to this (s)
+const IEC_WINDOW_TIME = 0.2;
 
 export function getSpectrumWindow(value: SpectrumWindow) {
     return (
@@ -119,6 +153,8 @@ export interface SpectrumOptions {
     // the fundamental is looked for near this frequency (Hz), 0: the
     // strongest peak
     fundamental: number;
+    // iec: group if not given
+    iecValue?: IecValue;
 }
 
 export interface Harmonic {
@@ -164,8 +200,10 @@ export interface SpectrumResult {
     thdN: number;
     method: HarmonicsMethod;
     // the periods of the fundamental in the samples (sync: the whole
-    // periods measured)
+    // periods measured; iec: in a window)
     periods: number;
+    // iec: the windows measured, else 0
+    windows: number;
     // why the harmonics are not there or not exact
     warning: string | undefined;
 }
@@ -472,6 +510,7 @@ export function analyzeSpectrum(
         thdN: NaN,
         method: options.method,
         periods: NaN,
+        windows: 0,
         warning: undefined
     };
 
@@ -541,6 +580,14 @@ export function analyzeSpectrum(
     const harmonicCount = Math.max(1, Math.round(options.harmonics));
     if (options.method == "sync") {
         measureSynchronous(result, values, frequency, harmonicCount);
+    } else if (options.method == "iec") {
+        measureIec(
+            result,
+            values,
+            frequency,
+            harmonicCount,
+            options.iecValue ?? "group"
+        );
     } else {
         measureFromBins(
             result,
@@ -560,8 +607,9 @@ export function analyzeSpectrum(
     }
 
     // THD of the harmonics measured, THD+N of all but the DC and the
-    // fundamental: sync over the whole periods, fft from the bins outside
-    // their lobes (the RMS of the samples is exact only over whole periods)
+    // fundamental: sync and iec over the whole periods, fft from the bins
+    // outside their lobes (the RMS of the samples is exact only over whole
+    // periods)
     const h1 = result.harmonics[0]?.rms ?? NaN;
     let harmonicsPower = 0;
     for (const harmonic of result.harmonics.slice(1)) {
@@ -570,7 +618,7 @@ export function analyzeSpectrum(
         }
     }
     let distortionAndNoise: number;
-    if (options.method == "sync") {
+    if (options.method == "sync" || options.method == "iec") {
         distortionAndNoise = Math.sqrt(
             Math.max(0, result.acRms * result.acRms - h1 * h1)
         );
@@ -685,9 +733,119 @@ function measureFromBins(
     }
 }
 
+// The value at the time t (samples), linear between the samples.
+function valueAt(values: Float64Array, time: number) {
+    const i = Math.min(Math.floor(time), values.length - 2);
+    return values[i] + (values[i + 1] - values[i]) * (time - i);
+}
+
+// The integral of the values (linear between the samples) times
+// e^(-j 2 pi frequency t) from the time from to the time to (samples, also
+// between two samples): the trapezoidal rule, the sum of the samples between
+// by Goertzel. Frequency in cycles per sample, the times from the first
+// value.
+function integrate(
+    values: Float64Array,
+    from: number,
+    to: number,
+    frequency: number
+) {
+    const at = (time: number) => {
+        const value = valueAt(values, time);
+        const angle = -turn(frequency * time);
+        return { re: value * Math.cos(angle), im: value * Math.sin(angle) };
+    };
+    const a = at(from);
+    const b = at(to);
+    const first = Math.ceil(from);
+    const last = Math.floor(to);
+    if (first > last) {
+        // both between the same two samples
+        return {
+            re: ((to - from) * (a.re + b.re)) / 2,
+            im: ((to - from) * (a.im + b.im)) / 2
+        };
+    }
+    const sum = goertzel(values, first, last - first + 1, frequency);
+    // at the times from the first value
+    const shift = -turn(frequency * first);
+    let re = sum.re * Math.cos(shift) - sum.im * Math.sin(shift);
+    let im = sum.re * Math.sin(shift) + sum.im * Math.cos(shift);
+    const f = at(first);
+    const l = at(last);
+    re +=
+        -(f.re + l.re) / 2 +
+        ((first - from) * (a.re + f.re)) / 2 +
+        ((to - last) * (l.re + b.re)) / 2;
+    im +=
+        -(f.im + l.im) / 2 +
+        ((first - from) * (a.im + f.im)) / 2 +
+        ((to - last) * (l.im + b.im)) / 2;
+    return { re, im };
+}
+
+// the integral of the values (or of their squares) from to (as integrate)
+function integrateValues(
+    values: Float64Array,
+    from: number,
+    to: number,
+    square: boolean
+) {
+    const at = (time: number) => {
+        const value = valueAt(values, time);
+        return square ? value * value : value;
+    };
+    const first = Math.ceil(from);
+    const last = Math.floor(to);
+    if (first > last) {
+        return ((to - from) * (at(from) + at(to))) / 2;
+    }
+    let sum = 0;
+    for (let i = first; i <= last; i++) {
+        sum += square ? values[i] * values[i] : values[i];
+    }
+    return (
+        sum -
+        (at(first) + at(last)) / 2 +
+        ((first - from) * (at(from) + at(first))) / 2 +
+        ((to - last) * (at(last) + at(to))) / 2
+    );
+}
+
+// the DC and the RMS of the values from to
+function measureDcRms(
+    result: SpectrumResult,
+    values: Float64Array,
+    from: number,
+    to: number
+) {
+    const length = to - from;
+    const dc = integrateValues(values, from, to, false) / length;
+    const meanSquare = integrateValues(values, from, to, true) / length;
+    result.dc = dc;
+    result.acRms = Math.sqrt(Math.max(0, meanSquare - dc * dc));
+    result.totalRms = Math.sqrt(Math.max(0, meanSquare));
+}
+
+// The RMS of the sine of the frequency (cycles per sample) in the values
+// from to and its phase (radians, of the cosine, at the first value): the
+// coefficient of e^(j 2 pi f t) is the integral / length, the cosine has
+// twice its size.
+function measureSine(
+    values: Float64Array,
+    from: number,
+    to: number,
+    frequency: number
+) {
+    const { re, im } = integrate(values, from, to, frequency);
+    return {
+        rms: (Math.SQRT2 * Math.hypot(re, im)) / (to - from),
+        phase: Math.atan2(im, re)
+    };
+}
+
 // The harmonics over the newest whole periods of the fundamental: the
-// Fourier integral of the values (linear between the samples, the
-// trapezoidal rule, the start between two samples), no window. The phases at
+// Fourier integral of the values (see integrate), no window. The phases at
 // the first value.
 //
 // Linear between two samples is wrong across an edge (a square wave): of the
@@ -700,8 +858,7 @@ function measureSynchronous(
     frequency: number,
     harmonicCount: number
 ) {
-    const count = values.length;
-    const last = count - 1;
+    const last = values.length - 1;
     const mostPeriods = Math.floor(last * frequency);
     if (mostPeriods < 1) {
         result.warning =
@@ -724,34 +881,9 @@ function measureSynchronous(
         }
     }
     result.periods = periods;
-    // the samples of the whole periods: from start (between two samples) to
-    // the last one
-    const length = periods / frequency;
-    const start = last - length;
-    const first = Math.ceil(start);
-    const fraction = first - start;
-    const startValue =
-        fraction > 0
-            ? values[first] + (values[first - 1] - values[first]) * fraction
-            : values[first];
+    const from = last - periods / frequency;
+    measureDcRms(result, values, from, last);
 
-    // the DC and the RMS over the periods
-    let sum = 0;
-    let sumSquares = 0;
-    for (let i = first; i <= last; i++) {
-        sum += values[i];
-        sumSquares += values[i] * values[i];
-    }
-    const ends = (f: (value: number) => number) =>
-        -(f(values[first]) + f(values[last])) / 2 +
-        (fraction * (f(startValue) + f(values[first]))) / 2;
-    const dc = (sum + ends(v => v)) / length;
-    const meanSquare = (sumSquares + ends(v => v * v)) / length;
-    result.dc = dc;
-    result.acRms = Math.sqrt(Math.max(0, meanSquare - dc * dc));
-    result.totalRms = Math.sqrt(Math.max(0, meanSquare));
-
-    const n = last - first + 1;
     for (let number = 1; number <= harmonicCount; number++) {
         const harmonicFrequency = number * frequency;
         const harmonic = newHarmonic(
@@ -759,30 +891,116 @@ function measureSynchronous(
             harmonicFrequency * result.sampleRate
         );
         result.harmonics.push(harmonic);
-        if (harmonicFrequency >= 0.5) {
-            continue;
+        if (harmonicFrequency < 0.5) {
+            const sine = measureSine(values, from, last, harmonicFrequency);
+            harmonic.rms = sine.rms;
+            harmonic.phase = sine.phase;
         }
-        // the value times e^(-j 2 pi f t) at the time t (samples)
-        const at = (time: number, value: number) => {
-            const angle = -turn(harmonicFrequency * time);
-            return {
-                re: value * Math.cos(angle),
-                im: value * Math.sin(angle)
-            };
-        };
-        const sumFirst = goertzel(values, first, n, harmonicFrequency);
-        // the sum from the first sample, at the times from 0
-        const shift = -turn(harmonicFrequency * first);
-        let re = sumFirst.re * Math.cos(shift) - sumFirst.im * Math.sin(shift);
-        let im = sumFirst.re * Math.sin(shift) + sumFirst.im * Math.cos(shift);
-        const a = at(first, values[first]);
-        const b = at(last, values[last]);
-        const s = at(start, startValue);
-        re += -(a.re + b.re) / 2 + (fraction * (s.re + a.re)) / 2;
-        im += -(a.im + b.im) / 2 + (fraction * (s.im + a.im)) / 2;
-        // the coefficient of e^(j 2 pi f t) is the integral / length, the
-        // cosine has twice its size
-        harmonic.rms = (Math.SQRT2 * Math.hypot(re, im)) / length;
-        harmonic.phase = Math.atan2(im, re);
     }
+}
+
+// The bins of a harmonic in IEC 61000-4-7 (bins 1 / window apart, 5 Hz at
+// 50 Hz): their offsets from the bin of the harmonic and their weights in the
+// sum of the squares. A group goes half way to the next harmonics, the bins
+// there count half.
+function getIecBins(value: IecValue, periods: number) {
+    if (value == "harmonic") {
+        return [{ offset: 0, weight: 1 }];
+    }
+    if (value == "subgroup") {
+        return [-1, 0, 1].map(offset => ({ offset, weight: 1 }));
+    }
+    const bins: { offset: number; weight: number }[] = [];
+    const half = periods / 2;
+    for (let offset = -Math.floor(half); offset <= Math.floor(half); offset++) {
+        bins.push({ offset, weight: Math.abs(offset) == half ? 0.5 : 1 });
+    }
+    return bins;
+}
+
+// The harmonics as IEC 61000-4-7 measures them: windows of IEC_WINDOW_TIME
+// (10 periods at 50 Hz, 12 at 60 Hz) one after another to the newest sample,
+// each measured without a window function in bins 1 / window apart; the
+// harmonic, its subgroup or its group (IecValue) of each window, their RMS
+// over the windows. The phases from the bins of the harmonics, relative to
+// the fundamental in each window, averaged as vectors.
+function measureIec(
+    result: SpectrumResult,
+    values: Float64Array,
+    frequency: number,
+    harmonicCount: number,
+    value: IecValue
+) {
+    const periods = Math.max(
+        1,
+        Math.round(IEC_WINDOW_TIME * frequency * result.sampleRate)
+    );
+    const length = periods / frequency;
+    const last = values.length - 1;
+    const windows = Math.floor(last / length);
+    if (windows < 1) {
+        result.warning = `Less than one IEC window (${periods} periods of the fundamental): show a longer time`;
+        return;
+    }
+    result.periods = periods;
+    result.windows = windows;
+    const from = last - windows * length;
+    measureDcRms(result, values, from, last);
+
+    const bins = getIecBins(value, periods);
+    const power = new Float64Array(harmonicCount);
+    const phaseRe = new Float64Array(harmonicCount);
+    const phaseIm = new Float64Array(harmonicCount);
+    for (let window = 0; window < windows; window++) {
+        const start = from + window * length;
+        const end = start + length;
+        let phase1 = 0;
+        for (let number = 1; number <= harmonicCount; number++) {
+            if (number * frequency >= 0.5) {
+                break;
+            }
+            for (const bin of bins) {
+                // cycles per sample
+                const binFrequency =
+                    ((number * periods + bin.offset) * frequency) / periods;
+                if (binFrequency >= 0.5) {
+                    continue;
+                }
+                const sine = measureSine(values, start, end, binFrequency);
+                power[number - 1] += bin.weight * sine.rms * sine.rms;
+                if (bin.offset == 0) {
+                    if (number == 1) {
+                        phase1 = sine.phase;
+                    }
+                    const phase = sine.phase - number * phase1;
+                    phaseRe[number - 1] += sine.rms * Math.cos(phase);
+                    phaseIm[number - 1] += sine.rms * Math.sin(phase);
+                }
+            }
+        }
+    }
+
+    for (let number = 1; number <= harmonicCount; number++) {
+        const harmonicFrequency = number * frequency;
+        const harmonic = newHarmonic(
+            number,
+            harmonicFrequency * result.sampleRate
+        );
+        result.harmonics.push(harmonic);
+        if (harmonicFrequency < 0.5) {
+            harmonic.rms = Math.sqrt(power[number - 1] / windows);
+            // already relative to the fundamental (its phase is 0)
+            harmonic.phase =
+                number == 1
+                    ? 0
+                    : Math.atan2(phaseIm[number - 1], phaseRe[number - 1]);
+        }
+    }
+}
+
+// THD relative to the total of the fundamental and the harmonics (THD-R)
+// from THD relative to the fundamental (THD-F), both in %; also THD+N.
+export function thdOfTotal(thdOfFundamental: number) {
+    const ratio = thdOfFundamental / 100;
+    return (ratio / Math.sqrt(1 + ratio * ratio)) * 100;
 }

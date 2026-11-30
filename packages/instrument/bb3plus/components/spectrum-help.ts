@@ -14,6 +14,7 @@ import {
 } from "instrument/bb3plus/components/help-svg";
 import {
     SPECTRUM_WINDOWS,
+    IEC_VALUES,
     MAX_SPECTRUM_SAMPLES
 } from "instrument/bb3plus/spectrum";
 
@@ -125,12 +126,16 @@ const VALUES: [string, string][] = [
     ["Fundamental", "the frequency of the fundamental (H1)"],
     ["H1", "the RMS of the fundamental"],
     [
-        "THD",
+        "THD-F",
         "the RMS of the harmonics from H2 to the last one measured (below half the sample rate), in % of H1"
     ],
     [
-        "THD+N",
-        "the RMS of everything but the DC and the fundamental (the harmonics, the noise, other tones), in % of H1"
+        "THD-R",
+        "the same in % of the total RMS of H1 and the harmonics (THD option of total, also called CSA): THD-F / √(1 + THD-F²), never above 100 %"
+    ],
+    [
+        "THD+N-F, -R",
+        "the RMS of everything but the DC and the fundamental (the harmonics, the noise, other tones), in % of H1 or of the total"
     ],
     ["DC, RMS", "the mean, the RMS of all (DC included)"],
     [
@@ -251,9 +256,50 @@ export function showSpectrumHelp() {
             [
                 "FFT",
                 "the power of the FFT bins of the main lobe of the window around each harmonic: needs a few periods more (2 × the lobe: 8 with Blackman-Harris), the noise in those bins adds to the harmonics, but it follows the spectrum shown."
-            ]
+            ],
+            ["IEC 61000-4-7", "as the standard for power quality: see below."]
         ]),
         synchronousIllustration()
+    );
+
+    section(
+        "IEC 61000-4-7",
+        p(
+            "The time shown is cut into windows of about 200 ms (10 periods at 50 Hz, 12 at 60 Hz) one after another, ending at the newest sample. Each is measured without a window function: its bins are 1 / 200 ms = 5 Hz apart, a harmonic falls on a bin and the bins between are interharmonics. ",
+            b("Value"),
+            " sets what is a harmonic of a window:"
+        ),
+        table(IEC_VALUES.map(value => [value.label, value.title + "."])),
+        p(
+            "The values of the windows are aggregated: their RMS over all the windows. With a span of 3 s that is the 150 period aggregation (180 at 60 Hz) of IEC 61000-4-30. THD is of the values shown (THDG of the groups, THDS of the subgroups). The rings of the harmonics in the spectrum are at these values, so a group or a subgroup with interharmonics in it is above the line at its frequency."
+        ),
+        p(
+            "It follows the standard's measurement, but it is not a certified instrument: the windows come from the fundamental found in the samples (no PLL), the 1.5 s smoothing of IEC 61000-3-2 is not made (Average Exp comes close), and the accuracy is that of the module."
+        )
+    );
+
+    section(
+        "Average",
+        p(
+            "Average combines the analyses one after another, in the plot and in the table: the noise floor gets smooth and the small values settle. Each analysis is of the time shown, so while the scope runs the analyses share most of their samples; with the trigger each capture is new."
+        ),
+        table([
+            [
+                "Exp ×N",
+                "exponential, as power analyzers: each new analysis weighs 1 / N, the first ones equally until N are there, the older ones fade out."
+            ],
+            [
+                "Linear ×N",
+                "the last N analyses equally, an old one is out after N new ones."
+            ],
+            [
+                "Peak hold",
+                "the plot keeps the highest value of each frequency (it catches tones that come and go); the table shows the newest analysis."
+            ]
+        ]),
+        p(
+            "Exp and Linear average the power: the noise floor gets smooth, not lower (the noise is power). THD, THD+N, DC and RMS are of the averages, the phases are averaged as vectors. The average starts again with another option, when the samples analysed change (the span, a zoom), at Run and with the restart button next to Average; the count is in the info line under the table."
+        )
     );
 
     section("Values", table(VALUES));

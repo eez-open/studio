@@ -56,8 +56,14 @@ import {
     SpectrumWindow,
     HarmonicsMethod,
     SPECTRUM_WINDOWS,
-    HARMONICS_METHODS
+    HARMONICS_METHODS,
+    IecValue,
+    IEC_VALUES
 } from "instrument/bb3plus/spectrum";
+import {
+    SpectrumAverage,
+    SPECTRUM_AVERAGES
+} from "instrument/bb3plus/spectrum-average";
 
 // samples per second asked for: BB3+ sends the averages of the module
 // readings at this rate, every reading if the module doesn't read faster (the
@@ -243,12 +249,17 @@ const DEFAULT_MARKER_POSITIONS: ScopeMarkerPositions = {
 //     axis    the frequencies on a log or on a linear axis
 //     range   the frequencies up to half the sample rate, or up to the
 //             last harmonic measured
+//     average the analyses one after another averaged or the peaks held
+//             (see spectrum-average.ts)
+//     thdOf   THD and THD+N relative to the fundamental (THD-F) or to the
+//             total of the fundamental and the rest (THD-R)
 //     height  the part of the height of the plot and of the spectrum the
 //             spectrum has
 export type SpectrumView = "spectrum" | "harmonics";
 export type SpectrumScale = "db" | "linear";
 export type SpectrumAxis = "log" | "linear";
 export type SpectrumRange = "all" | "harmonics";
+export type SpectrumThdOf = "fundamental" | "total";
 
 export interface ScopeSpectrumSettings {
     shown: boolean;
@@ -257,6 +268,8 @@ export interface ScopeSpectrumSettings {
     view: SpectrumView;
     window: SpectrumWindow;
     method: HarmonicsMethod;
+    // the method IEC 61000-4-7: harmonics, subgroups or groups
+    iecValue: IecValue;
     harmonics: number;
     // look for the fundamental near this frequency (Hz), 0: the strongest
     // peak
@@ -264,6 +277,8 @@ export interface ScopeSpectrumSettings {
     scale: SpectrumScale;
     axis: SpectrumAxis;
     range: SpectrumRange;
+    average: SpectrumAverage;
+    thdOf: SpectrumThdOf;
     height: number;
 }
 
@@ -277,11 +292,14 @@ export const DEFAULT_SPECTRUM_SETTINGS: ScopeSpectrumSettings = {
     view: "spectrum",
     window: "blackman-harris",
     method: "sync",
+    iecValue: "group",
     harmonics: 40,
     fundamental: 0,
     scale: "db",
     axis: "linear",
     range: "harmonics",
+    average: "off",
+    thdOf: "fundamental",
     height: 0.45
 };
 
@@ -1704,6 +1722,11 @@ function loadSpectrum(saved: any): ScopeSpectrumSettings {
             HARMONICS_METHODS.map(method => method.value),
             defaults.method
         ),
+        iecValue: oneOf(
+            saved.iecValue,
+            IEC_VALUES.map(value => value.value),
+            defaults.iecValue
+        ),
         harmonics: oneOf(
             saved.harmonics,
             SPECTRUM_HARMONIC_COUNTS,
@@ -1718,6 +1741,12 @@ function loadSpectrum(saved: any): ScopeSpectrumSettings {
         scale: oneOf(saved.scale, ["db", "linear"], defaults.scale),
         axis: oneOf(saved.axis, ["log", "linear"], defaults.axis),
         range: oneOf(saved.range, ["all", "harmonics"], defaults.range),
+        average: oneOf(
+            saved.average,
+            SPECTRUM_AVERAGES.map(average => average.value),
+            defaults.average
+        ),
+        thdOf: oneOf(saved.thdOf, ["fundamental", "total"], defaults.thdOf),
         height:
             typeof saved.height == "number" &&
             saved.height >= SPECTRUM_MIN_HEIGHT &&

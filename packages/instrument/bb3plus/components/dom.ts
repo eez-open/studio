@@ -128,6 +128,7 @@ export const ICONS = {
     markersX: "M9 4.5v15M15 4.5v15",
     markersY: "M4.5 9h15M4.5 15h15",
     spectrum: "M4 20V8M8 20V4M12 20v-8M16 20v-5M20 20v-3",
+    restart: "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4",
     search: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M15.5 15.5L20 20",
     follow: "M12 4v11M7 10.5l5 5l5-5M5 20h14",
     expandAll: "M7 5.5l5 5l5-5M7 13.5l5 5l5-5",

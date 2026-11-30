@@ -16,6 +16,7 @@ import {
     SpectrumScale,
     SpectrumAxis,
     SpectrumRange,
+    SpectrumThdOf,
     SPECTRUM_HARMONIC_COUNTS,
     DEFAULT_SPECTRUM_SETTINGS
 } from "instrument/bb3plus/BB3PlusInstrument";
@@ -23,13 +24,22 @@ import {
     SpectrumResult,
     SpectrumWindow,
     HarmonicsMethod,
+    IecValue,
     Harmonic,
+    IEC_VALUES,
+    thdOfTotal,
     SPECTRUM_WINDOWS,
     HARMONICS_METHODS,
     MAX_SPECTRUM_SAMPLES,
     getSpectrumWindow
 } from "instrument/bb3plus/spectrum";
 import { SpectrumAnalyzer } from "instrument/bb3plus/spectrum-analyzer";
+import {
+    SpectrumAverager,
+    SpectrumAverage,
+    SPECTRUM_AVERAGES,
+    getSpectrumAverage
+} from "instrument/bb3plus/spectrum-average";
 import { getUnitName, formatNumber } from "instrument/bb3plus/fields-model";
 import {
     formatDigits,
@@ -233,16 +243,27 @@ export class ScopeSpectrum {
     private sourceChip;
     private viewButtons;
     private windowChip;
+    private averageChip;
+    private restartButton: HTMLButtonElement;
     private scaleChip;
     private axisChip;
     private rangeChip;
     private methodChip;
+    private iecValueChip;
+    private thdChip;
     private countChip;
     private fundamentalChip: HTMLSpanElement;
     private fundamentalInput: HTMLInputElement;
     private copyButton: HTMLButtonElement;
 
+    // the newest analysis and what is shown: it averaged (the Average
+    // option)
+    private rawResult: SpectrumResult | undefined;
     private result: SpectrumResult | undefined;
+    private averager = new SpectrumAverager();
+    private averageShown: SpectrumAverage | undefined;
+    // the scope running when updated last (Run starts the average again)
+    private running: boolean | undefined;
     private message = "";
     // the analysis made for this window, samples and options
     private analysisKey = "";
@@ -292,6 +313,22 @@ export class ScopeSpectrum {
                 label: window.label
             }))
         );
+        this.averageChip = createChipSelect<SpectrumAverage>(
+            "Average",
+            "The analyses one after another combined (the plot and the table). Exp: exponential, each new one weighs 1 / N, the older ones fade out. Linear: the last N equally. Both average the power, the noise floor gets smooth, not lower. Peak hold: the highest value of each frequency in the plot, the table of the newest analysis.",
+            average => set({ average })
+        );
+        this.averageChip.setOptions(
+            SPECTRUM_AVERAGES.map(average => ({
+                value: average.value,
+                label: average.label
+            }))
+        );
+        this.restartButton = ghostButton(
+            ICONS.restart,
+            "Start the average again (also with another option, the span or Run)",
+            () => this.restartAverage()
+        );
         this.scaleChip = createChipSelect<SpectrumScale>(
             "Scale",
             "dB: the spectrum in dB of 1 unit RMS, the harmonics in dB of the fundamental (dBc). Linear: the spectrum in the unit (RMS), the harmonics in % of the fundamental.",
@@ -325,6 +362,29 @@ export class ScopeSpectrum {
                 label: method.label
             }))
         );
+        this.iecValueChip = createChipSelect<IecValue>(
+            "Value",
+            "IEC 61000-4-7: " +
+                IEC_VALUES.map(value => `${value.label}: ${value.title}.`).join(
+                    " "
+                ),
+            iecValue => set({ iecValue })
+        );
+        this.iecValueChip.setOptions(
+            IEC_VALUES.map(value => ({
+                value: value.value,
+                label: value.label
+            }))
+        );
+        this.thdChip = createChipSelect<SpectrumThdOf>(
+            "THD",
+            "THD and THD+N relative to the fundamental (THD-F, IEC) or to the total RMS of the fundamental and the rest (THD-R, also called CSA)",
+            thdOf => set({ thdOf })
+        );
+        this.thdChip.setOptions([
+            { value: "fundamental", label: "of H1" },
+            { value: "total", label: "of total" }
+        ]);
         this.countChip = createChipSelect<number>(
             "Up to",
             "The harmonics measured (the fundamental is H1)",
@@ -435,6 +495,8 @@ export class ScopeSpectrum {
                 ),
                 section(
                     this.windowChip.element,
+                    this.averageChip.element,
+                    this.restartButton,
                     this.scaleChip.element,
                     this.axisChip.element,
                     this.rangeChip.element
@@ -442,8 +504,10 @@ export class ScopeSpectrum {
                 section(
                     groupLabel("Harmonics"),
                     this.methodChip.element,
+                    this.iecValueChip.element,
                     this.countChip.element,
-                    this.fundamentalChip
+                    this.fundamentalChip,
+                    this.thdChip.element
                 ),
                 // at the right end
                 toolbarStatusSection(
@@ -526,10 +590,15 @@ export class ScopeSpectrum {
 
         this.viewButtons.setValue(settings.view);
         this.windowChip.setValue(settings.window);
+        this.averageChip.setValue(settings.average);
+        setVisible(this.restartButton, settings.average != "off");
         this.scaleChip.setValue(settings.scale);
         this.axisChip.setValue(settings.axis);
         this.rangeChip.setValue(settings.range);
         this.methodChip.setValue(settings.method);
+        this.iecValueChip.setValue(settings.iecValue);
+        setVisible(this.iecValueChip.element, settings.method == "iec");
+        this.thdChip.setValue(settings.thdOf);
         this.countChip.setValue(settings.harmonics);
         this.updateFundamental(false);
         // only for the spectrum
@@ -540,16 +609,46 @@ export class ScopeSpectrum {
             source?.key,
             settings.window,
             settings.method,
+            settings.iecValue,
             settings.harmonics,
             settings.fundamental
         ]);
+        // the average starts again with another option, with another Average
+        // (with the newest analysis), at Run
+        const running = bb3PlusInstrument.scopeRunning;
+        if (running && this.running === false) {
+            this.averager.reset();
+        }
+        this.running = running;
         if (optionsKey != this.optionsKey) {
             this.optionsKey = optionsKey;
+            this.averager.reset();
             this.updateAnalysis(true);
+        } else if (settings.average != this.averageShown) {
+            this.restartAverage();
         } else {
             this.updatePanel();
         }
         this.plot.invalidate();
+    }
+
+    // the average from the newest analysis on
+    private restartAverage() {
+        this.averager.reset();
+        this.result = this.getAveraged(this.rawResult);
+        this.updatePanel();
+        this.plot.invalidate();
+    }
+
+    // the result with the ones before (the Average option)
+    private getAveraged(result: SpectrumResult | undefined) {
+        const average = getSpectrumAverage(this.settings.average);
+        this.averageShown = average.value;
+        if (!result || !average.mode) {
+            this.averager.reset();
+            return result;
+        }
+        return this.averager.add(result, average.mode, average.count);
     }
 
     // the frequency of the settings, not while it is typed in (unless force)
@@ -630,6 +729,7 @@ export class ScopeSpectrum {
             .analyze(samples.values, buffer.period, {
                 window: settings.window,
                 method: settings.method,
+                iecValue: settings.iecValue,
                 harmonics: settings.harmonics,
                 fundamental: settings.fundamental
             })
@@ -670,7 +770,8 @@ export class ScopeSpectrum {
         message: string,
         time: number
     ) {
-        this.result = result;
+        this.rawResult = result;
+        this.result = this.getAveraged(result);
         this.message = message;
         this.analysisTime = time;
         this.updatePanel();
@@ -682,11 +783,31 @@ export class ScopeSpectrum {
         this.panel.update(
             this.getState(),
             result
-                ? `${groupDigits(result.samplesUsed)} samples · ${formatFrequency(
-                      result.resolution
-                  )} resolution · ${this.analysisTime.toFixed(0)} ms`
+                ? [
+                      `${groupDigits(result.samplesUsed)} samples`,
+                      `${formatFrequency(result.resolution)} resolution`,
+                      this.getAverageText(),
+                      `${this.analysisTime.toFixed(0)} ms`
+                  ]
+                      .filter(text => text)
+                      .join(" · ")
                 : ""
         );
+    }
+
+    // "average 7/16", "average of 16", "peak hold of 40", "" (off)
+    private getAverageText() {
+        const average = getSpectrumAverage(this.settings.average);
+        const count = this.averager.count;
+        if (average.mode == "peak") {
+            return `peak hold of ${count}`;
+        }
+        if (average.mode) {
+            return count < average.count
+                ? `average ${count}/${average.count}`
+                : `average of ${average.count}`;
+        }
+        return "";
     }
 
     // the heights of the plot of the scope and of the spectrum
@@ -744,12 +865,20 @@ export class ScopeSpectrum {
             `Spectrum of ${state.trace.name}\t${state.trace.details}`,
             `Fundamental (Hz)\t${number(result.fundamental)}`,
             `H1 RMS (${unit})\t${number(result.harmonics[0].rms)}`,
-            `THD (%)\t${number(result.thd)}`,
-            `THD+N (%)\t${number(result.thdN)}`,
+            `THD-F (%)\t${number(result.thd)}`,
+            `THD-R (%)\t${number(thdOfTotal(result.thd))}`,
+            `THD+N-F (%)\t${number(result.thdN)}`,
+            `THD+N-R (%)\t${number(thdOfTotal(result.thdN))}`,
             `DC (${unit})\t${number(result.dc)}`,
             `RMS (${unit})\t${number(result.totalRms)}`,
-            `Method\t${getMethodLabel(result)}`,
+            `Method\t${getMethodLabel(result, state.settings)}`,
             `Window\t${getSpectrumWindow(state.settings.window).label}`,
+            `Average\t${[
+                getSpectrumAverage(state.settings.average).label,
+                this.getAverageText()
+            ]
+                .filter(text => text)
+                .join(", ")}`,
             `Samples\t${result.samplesUsed}`,
             `Sample rate (Hz)\t${number(result.sampleRate)}`,
             "",
@@ -792,14 +921,61 @@ export class ScopeSpectrum {
     }
 }
 
-// "Synchronous, 12 periods", "FFT, Blackman-Harris"
-function getMethodLabel(result: SpectrumResult) {
+// "Synchronous, 12 periods", "FFT, Blackman-Harris", "IEC 61000-4-7,
+// groups, 14 windows of 10 periods"
+function getMethodLabel(
+    result: SpectrumResult,
+    settings: ScopeSpectrumSettings
+) {
     const method = HARMONICS_METHODS.find(
         method => method.value == result.method
     );
-    return result.method == "sync" && isFinite(result.periods)
-        ? `${method?.label}, ${result.periods} periods`
-        : (method?.label ?? "");
+    const label = method?.label ?? "";
+    if (result.method == "sync" && isFinite(result.periods)) {
+        return `${label}, ${result.periods} periods`;
+    }
+    if (result.method == "iec" && result.windows > 0) {
+        const value = IEC_VALUES.find(
+            value => value.value == settings.iecValue
+        );
+        return `${label}, ${(value?.label ?? "").toLowerCase()}s, ${
+            result.windows
+        } windows of ${result.periods} periods`;
+    }
+    if (result.method == "fft") {
+        return `${label}, ${getSpectrumWindow(settings.window).label}`;
+    }
+    return label;
+}
+
+// the average in the title of the plot: " · average Exp ×16", " · peak
+// hold" (the spectrum, not the harmonics: they are of the newest analysis)
+function getAverageTitle(settings: ScopeSpectrumSettings, spectrum: boolean) {
+    const average = getSpectrumAverage(settings.average);
+    if (average.mode == "peak") {
+        return spectrum ? " · peak hold" : "";
+    }
+    return average.mode ? ` · average ${average.label}` : "";
+}
+
+// THD and THD+N of the THD option (relative to the fundamental or to the
+// total), their labels and tooltips
+function getThd(state: SpectrumState) {
+    const result = state.result;
+    const total = state.settings.thdOf == "total";
+    const thd = result?.thd ?? NaN;
+    const thdN = result?.thdN ?? NaN;
+    const of = total
+        ? "in % of the total RMS of the fundamental and of them (THD-R)"
+        : "in % of the fundamental (THD-F)";
+    return {
+        thd: total ? thdOfTotal(thd) : thd,
+        thdN: total ? thdOfTotal(thdN) : thdN,
+        thdLabel: total ? "THD-R" : "THD-F",
+        thdNLabel: total ? "THD+N-R" : "THD+N-F",
+        thdTitle: `Total harmonic distortion: the RMS of the harmonics measured from H2, below half the sample rate, ${of}`,
+        thdNTitle: `The RMS of all but the DC and the fundamental (the harmonics, the noise, other tones), ${of}`
+    };
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -819,6 +995,7 @@ interface HarmonicRow {
 class HarmonicsPanel {
     element: HTMLDivElement;
     private summaryValues: HTMLElement[];
+    private summaryItems: HTMLElement[];
     private methodText = h("div", { className: "method" });
     private valueHeader = h("th");
     private body = h("tbody");
@@ -833,38 +1010,26 @@ class HarmonicsPanel {
     private rowsKey = "";
 
     constructor(private onHover: (hover: number | undefined) => void) {
-        const summary = [
-            ["Fundamental", "The frequency of the fundamental (H1)"],
-            ["H1", "The RMS of the fundamental"],
-            [
-                "THD",
-                "Total harmonic distortion: the RMS of the harmonics measured from H2, below half the sample rate, in % of the fundamental"
-            ],
-            [
-                "THD+N",
-                "The RMS of all but the DC and the fundamental (the harmonics and the noise), in % of the fundamental"
-            ],
-            ["DC", "The mean"],
-            ["RMS", "The RMS of all (DC included)"]
-        ];
+        const summary = ["Fundamental", "H1", "THD", "THD+N", "DC", "RMS"];
         this.summaryValues = summary.map(() =>
             h("span", { className: "value" })
         );
+        this.summaryItems = summary.map((label, i) =>
+            h(
+                "div",
+                { className: "item" },
+                h("span", { className: "label" }, label),
+                this.summaryValues[i]
+            )
+        );
+        this.summaryItems[0].title = "The frequency of the fundamental (H1)";
+        this.summaryItems[1].title = "The RMS of the fundamental";
+        this.summaryItems[4].title = "The mean";
+        this.summaryItems[5].title = "The RMS of all (DC included)";
         this.element = h(
             "div",
             { className: "EezStudio_BB3Plus_HarmonicsPanel" },
-            h(
-                "div",
-                { className: "summary" },
-                ...summary.map(([label, title], i) =>
-                    h(
-                        "div",
-                        { className: "item", title },
-                        h("span", { className: "label" }, label),
-                        this.summaryValues[i]
-                    )
-                )
-            ),
+            h("div", { className: "summary" }, ...this.summaryItems),
             this.methodText,
             h(
                 "div",
@@ -947,11 +1112,12 @@ class HarmonicsPanel {
         setText(this.valueHeader, db ? "dBc" : "% of H1");
 
         const h1 = harmonics[0];
+        const thd = getThd(state);
         const summaryTexts = [
             formatFrequencyExact(result?.fundamental ?? NaN),
             formatValue(h1?.rms ?? NaN, unit),
-            formatPercent(result?.thd ?? NaN),
-            formatPercent(result?.thdN ?? NaN),
+            formatPercent(thd.thd),
+            formatPercent(thd.thdN),
             formatValue(result?.dc ?? NaN, unit),
             formatValue(result?.totalRms ?? NaN, unit)
         ];
@@ -959,14 +1125,14 @@ class HarmonicsPanel {
         for (const value of this.summaryValues) {
             value.style.color = color;
         }
+        setText(this.summaryItems[2].firstChild as HTMLElement, thd.thdLabel);
+        setText(this.summaryItems[3].firstChild as HTMLElement, thd.thdNLabel);
+        this.summaryItems[2].title = thd.thdTitle;
+        this.summaryItems[3].title = thd.thdNTitle;
         setText(
             this.methodText,
             result && harmonics.length > 0
-                ? `${getMethodLabel(result)}${
-                      result.method == "fft"
-                          ? `, ${getSpectrumWindow(settings.window).label}`
-                          : ""
-                  }`
+                ? getMethodLabel(result, settings)
                 : ""
         );
 
@@ -1392,9 +1558,10 @@ class SpectrumPlot {
             getTicksWithStep(yBottom, yTop, yStep),
             yOf,
             value => withSign(formatNumber(value, 4), value, false),
-            db
+            (db
                 ? `${trace.name} · dB${unit ? " of 1 " + unit : ""} RMS`
-                : `${trace.name} · ${unit ? unit + " " : ""}RMS`,
+                : `${trace.name} · ${unit ? unit + " " : ""}RMS`) +
+                getAverageTitle(settings, true),
             trace.color
         );
         this.drawFrequencyAxis(ctx, layout, colors, fMin, fMax, log, fToX);
@@ -1745,7 +1912,8 @@ class SpectrumPlot {
             getTicksWithStep(yBottom, yTop, yStep),
             yOf,
             value => withSign(formatNumber(value, 4), value, false),
-            `${trace.name} · ${db ? "dB of the fundamental (dBc)" : "% of the fundamental"}`,
+            `${trace.name} · ${db ? "dB of the fundamental (dBc)" : "% of the fundamental"}` +
+                getAverageTitle(settings, false),
             trace.color
         );
 
