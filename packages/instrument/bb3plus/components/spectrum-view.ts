@@ -1,8 +1,8 @@
 // The spectrum card under the measure bar: the spectrum of a channel (or its
 // harmonics as bars) in a plot, the harmonics in a table next to it, the
-// options in its toolbar (see spectrum.ts). Analysed again a few times a
-// second while the scope runs, less often if that takes long. The card is
-// resized by a drag of the gap above it.
+// options in its toolbar (see spectrum.ts). Analysed in a Web Worker (see
+// SpectrumAnalyzer) again a few times a second while the scope runs. The
+// card is resized by a drag of the gap above it.
 
 import { clipboard, nativeImage } from "electron";
 
@@ -20,7 +20,6 @@ import {
     DEFAULT_SPECTRUM_SETTINGS
 } from "instrument/bb3plus/BB3PlusInstrument";
 import {
-    analyzeSpectrum,
     SpectrumResult,
     SpectrumWindow,
     HarmonicsMethod,
@@ -30,6 +29,7 @@ import {
     MAX_SPECTRUM_SAMPLES,
     getSpectrumWindow
 } from "instrument/bb3plus/spectrum";
+import { SpectrumAnalyzer } from "instrument/bb3plus/spectrum-analyzer";
 import { getUnitName, formatNumber } from "instrument/bb3plus/fields-model";
 import {
     formatDigits,
@@ -61,10 +61,6 @@ import {
     clamp
 } from "instrument/bb3plus/components/scope-common";
 import { showSpectrumHelp } from "instrument/bb3plus/components/spectrum-help";
-
-// the analysis takes at most this part of the time (it runs again after a
-// pause), see ScopeSpectrum.updateAnalysis
-const MAX_LOAD = 0.1;
 
 const AXIS_WIDTH = 58;
 const TOP_MARGIN = 24;
@@ -252,9 +248,13 @@ export class ScopeSpectrum {
     private analysisKey = "";
     // the options of the analysis: when they change it is made at once
     private optionsKey = "";
-    // performance.now() of the next analysis (see MAX_LOAD)
-    private nextAnalysis = 0;
     private analysisTime = 0;
+    // one analysis at a time in the worker; again: another one right after
+    // it (the options changed)
+    private analyzer = new SpectrumAnalyzer();
+    private busy = false;
+    private again = false;
+    private destroyed = false;
     private hover: number | undefined;
     private shown: boolean | undefined;
 
@@ -463,6 +463,8 @@ export class ScopeSpectrum {
     }
 
     destroy() {
+        this.destroyed = true;
+        this.analyzer.terminate();
         this.plot.destroy();
     }
 
@@ -500,6 +502,12 @@ export class ScopeSpectrum {
             this.shown = settings.shown;
             setVisible(this.element, settings.shown);
             this.applyHeights();
+            if (!settings.shown) {
+                // the worker ends (made again when shown), analysed again
+                this.analyzer.terminate();
+                this.analysisKey = "";
+                this.again = false;
+            }
         }
         if (!settings.shown) {
             return;
@@ -558,14 +566,22 @@ export class ScopeSpectrum {
         }
     }
 
-    // The analysis of the samples of the window shown, again only if the
-    // window, the samples or the options changed, and (unless force) after a
-    // pause at least 1 / MAX_LOAD - 1 times longer than it took.
+    // The analysis of the samples of the window shown, in the worker: again
+    // only if the window, the samples or the options changed, one at a time.
+    // force (the options changed): while one is in the worker, another one
+    // right after it (its result is dropped).
     updateAnalysis(force = false) {
-        if (!this.settings.shown || this.element.clientWidth == 0) {
+        if (
+            this.destroyed ||
+            !this.settings.shown ||
+            this.element.clientWidth == 0
+        ) {
             return;
         }
-        if (!force && performance.now() < this.nextAnalysis) {
+        if (this.busy) {
+            if (force) {
+                this.again = true;
+            }
             return;
         }
         const bb3PlusInstrument = this.bb3PlusInstrument;
@@ -589,40 +605,74 @@ export class ScopeSpectrum {
         }
         this.analysisKey = key;
 
-        const startTime = performance.now();
-        let result: SpectrumResult | undefined;
-        let message = "";
         if (!trace || !buffer) {
-            message =
+            this.setResult(
+                undefined,
                 bb3PlusInstrument.traces.length > 0
                     ? "No channel with values"
-                    : "Add a channel";
-        } else {
-            const samples =
-                buffer.period > 0
-                    ? buffer.getNewestSamples(start, end, MAX_SPECTRUM_SAMPLES)
-                    : undefined;
-            if (!samples) {
-                message = "No samples in the time shown";
-            } else {
-                result = analyzeSpectrum(samples.values, buffer.period, {
-                    window: settings.window,
-                    method: settings.method,
-                    harmonics: settings.harmonics,
-                    fundamental: settings.fundamental
-                });
-                if (result) {
-                    result.samplesInWindow = samples.windowCount;
-                } else {
-                    message = "Too few samples in the time shown";
-                }
-            }
+                    : "Add a channel",
+                0
+            );
+            return;
         }
-        const endTime = performance.now();
-        this.analysisTime = endTime - startTime;
-        this.nextAnalysis = endTime + this.analysisTime * (1 / MAX_LOAD - 1);
+        const samples =
+            buffer.period > 0
+                ? buffer.getNewestSamples(start, end, MAX_SPECTRUM_SAMPLES)
+                : undefined;
+        if (!samples) {
+            this.setResult(undefined, "No samples in the time shown", 0);
+            return;
+        }
+
+        const optionsKey = this.optionsKey;
+        this.busy = true;
+        this.analyzer
+            .analyze(samples.values, buffer.period, {
+                window: settings.window,
+                method: settings.method,
+                harmonics: settings.harmonics,
+                fundamental: settings.fundamental
+            })
+            .then(analysis => {
+                this.busy = false;
+                if (this.destroyed || analysis.cancelled) {
+                    return;
+                }
+                if (optionsKey == this.optionsKey) {
+                    const result = analysis.result;
+                    if (result) {
+                        result.samplesInWindow = samples.windowCount;
+                    }
+                    this.setResult(
+                        result,
+                        result
+                            ? ""
+                            : analysis.error
+                              ? `The analysis failed: ${analysis.error}`
+                              : "Too few samples in the time shown",
+                        analysis.time
+                    );
+                }
+                if (analysis.error) {
+                    // again at the next update (on the main thread if the
+                    // worker failed)
+                    this.analysisKey = "";
+                }
+                if (this.again || optionsKey != this.optionsKey) {
+                    this.again = false;
+                    this.updateAnalysis(true);
+                }
+            });
+    }
+
+    private setResult(
+        result: SpectrumResult | undefined,
+        message: string,
+        time: number
+    ) {
         this.result = result;
         this.message = message;
+        this.analysisTime = time;
         this.updatePanel();
         this.plot.invalidate();
     }
