@@ -118,8 +118,10 @@ export const IEC_VALUES: { value: IecValue; label: string; title: string }[] = [
     }
 ];
 
-// IEC 61000-4-7: the windows, the whole periods nearest to this (s)
+// IEC 61000-4-7: the windows, the whole periods nearest to this (s); the
+// time constant of the smoothing (s)
 const IEC_WINDOW_TIME = 0.2;
+const IEC_SMOOTHING_TIME = 1.5;
 
 export function getSpectrumWindow(value: SpectrumWindow) {
     return (
@@ -153,8 +155,9 @@ export interface SpectrumOptions {
     // the fundamental is looked for near this frequency (Hz), 0: the
     // strongest peak
     fundamental: number;
-    // iec: group if not given
+    // iec: group if not given; the smoothing of IEC 61000-4-7 (1.5 s)
     iecValue?: IecValue;
+    iecSmoothing?: boolean;
 }
 
 export interface Harmonic {
@@ -170,6 +173,10 @@ export interface Harmonic {
     // (phase - number * phase of the fundamental, so it doesn't depend on
     // the time); NaN if too small to have one
     phase: number;
+    // iec with smoothing (rms is the smoothed value of the newest window):
+    // the highest and the mean of the smoothed values of the windows
+    smoothedMax?: number;
+    smoothedMean?: number;
 }
 
 export interface SpectrumResult {
@@ -202,8 +209,9 @@ export interface SpectrumResult {
     // the periods of the fundamental in the samples (sync: the whole
     // periods measured; iec: in a window)
     periods: number;
-    // iec: the windows measured, else 0
+    // iec: the windows measured, else 0; the values smoothed (1.5 s)
     windows: number;
+    smoothed: boolean;
     // why the harmonics are not there or not exact
     warning: string | undefined;
 }
@@ -511,6 +519,7 @@ export function analyzeSpectrum(
         method: options.method,
         periods: NaN,
         windows: 0,
+        smoothed: false,
         warning: undefined
     };
 
@@ -586,7 +595,8 @@ export function analyzeSpectrum(
             values,
             frequency,
             harmonicCount,
-            options.iecValue ?? "group"
+            options.iecValue ?? "group",
+            options.iecSmoothing ?? false
         );
     } else {
         measureFromBins(
@@ -924,12 +934,19 @@ function getIecBins(value: IecValue, periods: number) {
 // harmonic, its subgroup or its group (IecValue) of each window, their RMS
 // over the windows. The phases from the bins of the harmonics, relative to
 // the fundamental in each window, averaged as vectors.
+//
+// smoothing: the values of the windows one after another through the
+// first-order low pass of IEC 61000-4-7 (time constant IEC_SMOOTHING_TIME,
+// y += (x - y) / alpha, alpha = 1 / (1 - e^(-window / 1.5 s)), 8.01 for
+// 200 ms), from the value of the first window: the smoothed value of the
+// newest window, the highest and the mean of the smoothed values.
 function measureIec(
     result: SpectrumResult,
     values: Float64Array,
     frequency: number,
     harmonicCount: number,
-    value: IecValue
+    value: IecValue,
+    smoothing: boolean
 ) {
     const periods = Math.max(
         1,
@@ -944,17 +961,28 @@ function measureIec(
     }
     result.periods = periods;
     result.windows = windows;
+    result.smoothed = smoothing;
     const from = last - windows * length;
     measureDcRms(result, values, from, last);
 
     const bins = getIecBins(value, periods);
+    // the sum of the squares of the values of the windows; with smoothing
+    // the smoothed value, its highest and its sum over the windows
     const power = new Float64Array(harmonicCount);
+    const smoothed = new Float64Array(harmonicCount);
+    const smoothedMax = new Float64Array(harmonicCount);
+    const smoothedSum = new Float64Array(harmonicCount);
+    const alpha =
+        1 / (1 - Math.exp(-length / result.sampleRate / IEC_SMOOTHING_TIME));
     const phaseRe = new Float64Array(harmonicCount);
     const phaseIm = new Float64Array(harmonicCount);
+    // the square of the value of each harmonic in a window
+    const windowPower = new Float64Array(harmonicCount);
     for (let window = 0; window < windows; window++) {
         const start = from + window * length;
         const end = start + length;
         let phase1 = 0;
+        windowPower.fill(0);
         for (let number = 1; number <= harmonicCount; number++) {
             if (number * frequency >= 0.5) {
                 break;
@@ -967,7 +995,7 @@ function measureIec(
                     continue;
                 }
                 const sine = measureSine(values, start, end, binFrequency);
-                power[number - 1] += bin.weight * sine.rms * sine.rms;
+                windowPower[number - 1] += bin.weight * sine.rms * sine.rms;
                 if (bin.offset == 0) {
                     if (number == 1) {
                         phase1 = sine.phase;
@@ -976,6 +1004,18 @@ function measureIec(
                     phaseRe[number - 1] += sine.rms * Math.cos(phase);
                     phaseIm[number - 1] += sine.rms * Math.sin(phase);
                 }
+            }
+        }
+        for (let i = 0; i < harmonicCount; i++) {
+            power[i] += windowPower[i];
+            if (smoothing) {
+                const windowValue = Math.sqrt(windowPower[i]);
+                smoothed[i] =
+                    window == 0
+                        ? windowValue
+                        : smoothed[i] + (windowValue - smoothed[i]) / alpha;
+                smoothedMax[i] = Math.max(smoothedMax[i], smoothed[i]);
+                smoothedSum[i] += smoothed[i];
             }
         }
     }
@@ -988,12 +1028,17 @@ function measureIec(
         );
         result.harmonics.push(harmonic);
         if (harmonicFrequency < 0.5) {
-            harmonic.rms = Math.sqrt(power[number - 1] / windows);
+            const i = number - 1;
+            if (smoothing) {
+                harmonic.rms = smoothed[i];
+                harmonic.smoothedMax = smoothedMax[i];
+                harmonic.smoothedMean = smoothedSum[i] / windows;
+            } else {
+                harmonic.rms = Math.sqrt(power[i] / windows);
+            }
             // already relative to the fundamental (its phase is 0)
             harmonic.phase =
-                number == 1
-                    ? 0
-                    : Math.atan2(phaseIm[number - 1], phaseRe[number - 1]);
+                number == 1 ? 0 : Math.atan2(phaseIm[i], phaseRe[i]);
         }
     }
 }

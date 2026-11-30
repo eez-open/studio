@@ -467,3 +467,68 @@ test("averaging starts again when the bins change, keeps the harmonics", () => {
     assert.equal(result.harmonics.length, 40);
     near(result.fundamental, 50, 1e-6, "fundamental");
 });
+
+// The 1.5 s smoothing of IEC 61000-4-7: y += (x - y) / alpha per window of
+// 200 ms, alpha = 1 / (1 - e^(-0.2 / 1.5)) = 8.01, from the first window.
+test("IEC 61000-4-7 smoothing: steady values stay", () => {
+    const values = signal(10000, 30000, [
+        [1, 50],
+        [0.1, 150]
+    ]);
+    const result = analyze(values, 10000, {
+        method: "iec",
+        iecValue: "harmonic",
+        iecSmoothing: true
+    });
+    assert.equal(result.smoothed, true);
+    const h3 = result.harmonics[2];
+    near(h3.percent, 10, 1e-3, "H3");
+    near(h3.smoothedMax, 0.1 * Math.SQRT1_2, 1e-6, "max");
+    near(h3.smoothedMean, 0.1 * Math.SQRT1_2, 1e-6, "mean");
+    // without: no smoothed values
+    const plain = analyze(values, 10000, { method: "iec" });
+    assert.equal(plain.smoothed, false);
+    assert.equal(plain.harmonics[2].smoothedMax, undefined);
+});
+
+test("IEC 61000-4-7 smoothing: a step rises with the time constant", () => {
+    // 5 s at 10 kSPS: 24 windows of 2000 samples to the newest sample, from
+    // sample 1999; H3 of 10 % from the start of window 10 (sample 21999)
+    const count = 50000;
+    const stepAt = 21999;
+    const values = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+        const t = i / 10000;
+        values[i] =
+            Math.sin(2 * Math.PI * 50 * t) +
+            (i >= stepAt ? 0.1 * Math.sin(2 * Math.PI * 150 * t) : 0);
+    }
+    const result = analyze(values, 10000, {
+        method: "iec",
+        iecValue: "harmonic",
+        iecSmoothing: true
+    });
+    assert.equal(result.windows, 24);
+    const alpha = 1 / (1 - Math.exp(-0.2 / 1.5));
+    near(alpha, 8.012, 0.001, "alpha");
+    // the expected smoothed values of the windows
+    const step = 0.1 * Math.SQRT1_2;
+    const smoothed = [];
+    let y = 0;
+    for (let window = 0; window < 24; window++) {
+        const x = window >= 10 ? step : 0;
+        y = window == 0 ? x : y + (x - y) / alpha;
+        smoothed.push(y);
+    }
+    const h3 = result.harmonics[2];
+    near(h3.rms, smoothed[23], 1e-5, "newest");
+    near(h3.smoothedMax, smoothed[23], 1e-5, "max");
+    near(
+        h3.smoothedMean,
+        smoothed.reduce((sum, value) => sum + value, 0) / 24,
+        1e-5,
+        "mean"
+    );
+    // after 14 windows (2.8 s) 85 % of the step
+    near(h3.rms / step, 1 - Math.pow(1 - 1 / alpha, 14), 1e-4, "rise");
+});

@@ -250,6 +250,7 @@ export class ScopeSpectrum {
     private rangeChip;
     private methodChip;
     private iecValueChip;
+    private smoothingChip;
     private thdChip;
     private countChip;
     private fundamentalChip: HTMLSpanElement;
@@ -376,6 +377,15 @@ export class ScopeSpectrum {
                 label: value.label
             }))
         );
+        this.smoothingChip = createChipSelect<string>(
+            "Smoothing",
+            "IEC 61000-4-7: the values of the 200 ms windows one after another through a first-order low pass of 1.5 s (as IEC 61000-3-2 tests them): the table shows the smoothed value of the newest window and the highest one (Max) in the time shown. It settles in about 5 s: show 5 s or more.",
+            value => set({ iecSmoothing: value == "on" })
+        );
+        this.smoothingChip.setOptions([
+            { value: "off", label: "Off" },
+            { value: "on", label: "1.5 s" }
+        ]);
         this.thdChip = createChipSelect<SpectrumThdOf>(
             "THD",
             "THD and THD+N relative to the fundamental (THD-F, IEC) or to the total RMS of the fundamental and the rest (THD-R, also called CSA)",
@@ -505,6 +515,7 @@ export class ScopeSpectrum {
                     groupLabel("Harmonics"),
                     this.methodChip.element,
                     this.iecValueChip.element,
+                    this.smoothingChip.element,
                     this.countChip.element,
                     this.fundamentalChip,
                     this.thdChip.element
@@ -598,6 +609,8 @@ export class ScopeSpectrum {
         this.methodChip.setValue(settings.method);
         this.iecValueChip.setValue(settings.iecValue);
         setVisible(this.iecValueChip.element, settings.method == "iec");
+        this.smoothingChip.setValue(settings.iecSmoothing ? "on" : "off");
+        setVisible(this.smoothingChip.element, settings.method == "iec");
         this.thdChip.setValue(settings.thdOf);
         this.countChip.setValue(settings.harmonics);
         this.updateFundamental(false);
@@ -610,6 +623,7 @@ export class ScopeSpectrum {
             settings.window,
             settings.method,
             settings.iecValue,
+            settings.iecSmoothing,
             settings.harmonics,
             settings.fundamental
         ]);
@@ -730,6 +744,7 @@ export class ScopeSpectrum {
                 window: settings.window,
                 method: settings.method,
                 iecValue: settings.iecValue,
+                iecSmoothing: settings.iecSmoothing,
                 harmonics: settings.harmonics,
                 fundamental: settings.fundamental
             })
@@ -885,10 +900,14 @@ export class ScopeSpectrum {
             [
                 "Harmonic",
                 "Frequency (Hz)",
-                `RMS (${unit})`,
+                result.smoothed ? `Smoothed RMS (${unit})` : `RMS (${unit})`,
                 "% of H1",
                 "dBc",
-                "Phase (°)"
+                "Phase (°)",
+                // the IEC smoothing over the time shown
+                ...(result.smoothed
+                    ? [`Max smoothed (${unit})`, `Mean smoothed (${unit})`]
+                    : [])
             ].join("\t"),
             ...result.harmonics.map(harmonic =>
                 [
@@ -902,7 +921,13 @@ export class ScopeSpectrum {
                     // to a hundredth of a degree (no -7.582e-10)
                     isFinite(harmonic.phase)
                         ? String(Math.round(harmonic.phase * 100) / 100 || 0)
-                        : ""
+                        : "",
+                    ...(result.smoothed
+                        ? [
+                              number(harmonic.smoothedMax ?? NaN),
+                              number(harmonic.smoothedMean ?? NaN)
+                          ]
+                        : [])
                 ].join("\t")
             )
         ];
@@ -922,7 +947,7 @@ export class ScopeSpectrum {
 }
 
 // "Synchronous, 12 periods", "FFT, Blackman-Harris", "IEC 61000-4-7,
-// groups, 14 windows of 10 periods"
+// groups, smoothed 1.5 s, 14 windows of 10 periods"
 function getMethodLabel(
     result: SpectrumResult,
     settings: ScopeSpectrumSettings
@@ -939,8 +964,8 @@ function getMethodLabel(
             value => value.value == settings.iecValue
         );
         return `${label}, ${(value?.label ?? "").toLowerCase()}s, ${
-            result.windows
-        } windows of ${result.periods} periods`;
+            result.smoothed ? "smoothed 1.5 s, " : ""
+        }${result.windows} windows of ${result.periods} periods`;
     }
     if (result.method == "fft") {
         return `${label}, ${getSpectrumWindow(settings.window).label}`;
@@ -986,12 +1011,15 @@ interface HarmonicRow {
     frequency: HTMLElement;
     rms: HTMLElement;
     value: HTMLElement;
+    // the highest smoothed value (IEC smoothing)
+    max: HTMLElement;
     phase: HTMLElement;
 }
 
 // The summary (the fundamental, THD, THD+N, DC, RMS) and a row per
 // harmonic: its frequency, RMS, % or dB of the fundamental (a bar behind
-// it), the phase; the notes.
+// it), with the IEC smoothing the highest smoothed value, the phase; the
+// notes.
 class HarmonicsPanel {
     element: HTMLDivElement;
     private summaryValues: HTMLElement[];
@@ -1050,6 +1078,14 @@ class HarmonicsPanel {
                             h("th", null, "Frequency"),
                             h("th", null, "RMS"),
                             this.valueHeader,
+                            h(
+                                "th",
+                                {
+                                    className: "max",
+                                    title: "The highest smoothed value in the time shown (IEC 61000-3-2: at most 150 % of the limit)"
+                                },
+                                "Max"
+                            ),
                             h("th", null, "Phase")
                         )
                     ),
@@ -1094,6 +1130,7 @@ class HarmonicsPanel {
                     frequency: cell(),
                     rms: cell(),
                     value: h("td", { className: "bar" }),
+                    max: h("td", { className: "max" }),
                     phase: cell()
                 };
                 row.value.style.setProperty("--bar-color", color);
@@ -1102,6 +1139,7 @@ class HarmonicsPanel {
                     row.frequency,
                     row.rms,
                     row.value,
+                    row.max,
                     row.phase
                 );
                 return row;
@@ -1110,6 +1148,8 @@ class HarmonicsPanel {
             this.hover = undefined;
         }
         setText(this.valueHeader, db ? "dBc" : "% of H1");
+        // the Max column
+        setClass(this.element, "smoothed", result?.smoothed ?? false);
 
         const h1 = harmonics[0];
         const thd = getThd(state);
@@ -1161,6 +1201,12 @@ class HarmonicsPanel {
                 "--bar-fill",
                 `${(fill * 100).toFixed(1)}%`
             );
+            setText(
+                row.max,
+                harmonic.smoothedMax != undefined
+                    ? formatValue(harmonic.smoothedMax, unit)
+                    : ""
+            );
             setText(row.phase, formatPhase(harmonic.phase));
         });
 
@@ -1187,6 +1233,13 @@ function getNotes(state: SpectrumState) {
             `The newest ${groupDigits(result.samplesUsed)} of ${groupDigits(
                 result.samplesInWindow
             )} samples.`
+        );
+    }
+    // the smoothing settles in about 3 time constants
+    const shown = (result.windows * result.periods) / result.fundamental;
+    if (result.smoothed && shown < 4.5) {
+        notes.push(
+            `The smoothing settles in about 5 s, ${shown.toFixed(1)} s shown: show 5 s or more.`
         );
     }
     const above = result.harmonics.find(harmonic => !isFinite(harmonic.rms));
@@ -2012,6 +2065,11 @@ class SpectrumPlot {
                     )}`,
                     `Phase ${formatPhase(harmonic.phase)}`
                 );
+                if (harmonic.smoothedMax != undefined) {
+                    lines.push(
+                        `Max ${formatValue(harmonic.smoothedMax, unit)} (smoothed)`
+                    );
+                }
             } else {
                 lines.push("Above half the sample rate");
             }

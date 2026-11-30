@@ -296,6 +296,9 @@ export class SpectrumAverager {
         const [fundamental, distortionPower] = average.values.values;
         const h1 = Math.sqrt(power[0]);
         let harmonicsPower = 0;
+        // the IEC smoothing: the highest and the mean of the newest (they are
+        // over the time shown already)
+        const newest = averaged.harmonics;
         const harmonics: Harmonic[] = [];
         for (let i = 0; i < power.length; i++) {
             const rms = Math.sqrt(power[i]);
@@ -310,7 +313,9 @@ export class SpectrumAverager {
                 phase:
                     Math.hypot(re[i], im[i]) >= h1 * PHASE_MIN_RATIO
                         ? (Math.atan2(im[i], re[i]) * 180) / Math.PI
-                        : NaN
+                        : NaN,
+                smoothedMax: newest[i]?.smoothedMax,
+                smoothedMean: newest[i]?.smoothedMean
             });
         }
         averaged.harmonics = harmonics;

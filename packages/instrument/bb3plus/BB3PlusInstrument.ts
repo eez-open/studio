@@ -268,8 +268,10 @@ export interface ScopeSpectrumSettings {
     view: SpectrumView;
     window: SpectrumWindow;
     method: HarmonicsMethod;
-    // the method IEC 61000-4-7: harmonics, subgroups or groups
+    // the method IEC 61000-4-7: harmonics, subgroups or groups; the values
+    // smoothed (1.5 s)
     iecValue: IecValue;
+    iecSmoothing: boolean;
     harmonics: number;
     // look for the fundamental near this frequency (Hz), 0: the strongest
     // peak
@@ -293,6 +295,7 @@ export const DEFAULT_SPECTRUM_SETTINGS: ScopeSpectrumSettings = {
     window: "blackman-harris",
     method: "sync",
     iecValue: "group",
+    iecSmoothing: false,
     harmonics: 40,
     fundamental: 0,
     scale: "db",
@@ -1727,6 +1730,7 @@ function loadSpectrum(saved: any): ScopeSpectrumSettings {
             IEC_VALUES.map(value => value.value),
             defaults.iecValue
         ),
+        iecSmoothing: saved.iecSmoothing === true,
         harmonics: oneOf(
             saved.harmonics,
             SPECTRUM_HARMONIC_COUNTS,

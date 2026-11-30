@@ -271,10 +271,22 @@ export function showSpectrumHelp() {
         ),
         table(IEC_VALUES.map(value => [value.label, value.title + "."])),
         p(
-            "The values of the windows are aggregated: their RMS over all the windows. With a span of 3 s that is the 150 period aggregation (180 at 60 Hz) of IEC 61000-4-30. THD is of the values shown (THDG of the groups, THDS of the subgroups). The rings of the harmonics in the spectrum are at these values, so a group or a subgroup with interharmonics in it is above the line at its frequency."
+            b("Smoothing"),
+            " Off: the values of the windows are aggregated, their RMS over all the windows. With a span of 3 s that is the 150 period aggregation (180 at 60 Hz) of IEC 61000-4-30."
         ),
         p(
-            "It follows the standard's measurement, but it is not a certified instrument: the windows come from the fundamental found in the samples (no PLL), the 1.5 s smoothing of IEC 61000-3-2 is not made (Average Exp comes close), and the accuracy is that of the module."
+            b("Smoothing"),
+            " 1.5 s: the values of the windows one after another go through a first-order low pass with a time constant of 1.5 s, as IEC 61000-3-2 and 61000-3-12 test the harmonic emissions: y = y + (x − y) / 8.01 per 200 ms window, from the first window. The table shows the smoothed value of the newest window and ",
+            b("Max"),
+            ", the highest smoothed value in the time shown (IEC 61000-3-2 allows at most 150 % of the limit for it); the copied text also has the mean of the smoothed values (at most the limit). A step reaches 63 % in 1.5 s and 95 % in 4.5 s: show 5 s or more, for a test the whole observation period (stop the scope, a long span)."
+        ),
+        p(
+            "THD is of the values shown (THDG of the groups, THDS of the subgroups). The rings of the harmonics in the spectrum are at these values, so a group or a subgroup with interharmonics in it is above the line at its frequency."
+        ),
+        p(
+            "It follows the standard's measurement, but it is not a certified instrument: the windows come from the fundamental found in the samples (no PLL), the time shown is analysed at most up to its newest ",
+            MAX_SPECTRUM_SAMPLES.toLocaleString("en-US"),
+            " samples, and the accuracy is that of the module."
         )
     );
 
