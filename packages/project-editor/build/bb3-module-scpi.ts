@@ -276,8 +276,8 @@ function buildDecl(project: Project, infos: CommandInfo[]) {
 
     return `#define MODULE_SCPI_MAX_MESSAGE_SIZE ${maxMessageSize}
 
-// Called by bb3_scpi_poll (bb3-module.c): reads the parameters of the command
-// and calls its handler.
+// Called by bb3_tick (bb3-module.c) for a received command: reads its
+// parameters and calls its handler.
 int module_scpi_dispatch(bb3_scpi_req_t *req, bb3_scpi_command_t *command);
 
 // Command handlers, implemented by the module. Return BB3_SCPI_OK or
