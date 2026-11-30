@@ -1031,8 +1031,8 @@ export class SampleBuffer {
     }
 
     // The newest samples kept with a time from tFrom to tTo, at most
-    // maxCount (NaN for a gap): their values and the count of all the
-    // samples of the window; undefined if none.
+    // maxCount (NaN for a gap): their values, the time of the first one and
+    // the count of all the samples of the window; undefined if none.
     getNewestSamples(tFrom: number, tTo: number, maxCount: number) {
         const window = this.getWindow(tFrom, tTo);
         if (!window) {
@@ -1045,7 +1045,11 @@ export class SampleBuffer {
             values.set(this.data.subarray(begin, end), offset);
             offset += end - begin;
         }
-        return { values, windowCount: window.last - window.first + 1 };
+        return {
+            values,
+            firstTime: this.getTime(first),
+            windowCount: window.last - window.first + 1
+        };
     }
 
     // the values of the samples shown at the times start + i * step, i from

@@ -17,6 +17,7 @@ import {
     IEC_VALUES,
     MAX_SPECTRUM_SAMPLES
 } from "instrument/bb3plus/spectrum";
+import { LIMIT_CLASSES } from "instrument/bb3plus/spectrum-limits";
 
 // the windows in the illustration, readable on both themes
 const WINDOW_COLORS = ["#6b7785", "#2f9e44", TRACE_COLOR, ACCENT_COLOR];
@@ -287,6 +288,54 @@ export function showSpectrumHelp() {
             "It follows the standard's measurement, but it is not a certified instrument: the windows come from the fundamental found in the samples (no PLL), the time shown is analysed at most up to its newest ",
             MAX_SPECTRUM_SAMPLES.toLocaleString("en-US"),
             " samples, and the accuracy is that of the module."
+        )
+    );
+
+    section(
+        "IEC 61000-3-2 limits",
+        p(
+            b("Limits"),
+            " checks the harmonic currents of equipment up to 16 A per phase against the limits of its class (the channel analysed must be a current, in A):"
+        ),
+        table(
+            LIMIT_CLASSES.filter(limitClass => limitClass.value != "off").map(
+                limitClass => [limitClass.label, limitClass.title + "."]
+            )
+        ),
+        p(
+            "Classes C and D need the active power and the power factor: ",
+            b("Power"),
+            " computes them from a voltage channel (in V) and the current over the same samples, or takes them typed in (P in W, λ from 0 to 1, e.g. from a power meter). Class C up to 25 W is checked by the power-related limits of class D only; the standard also allows other ways (e.g. by the shape of the current), they are not checked."
+        ),
+        p("The rules of the check, for each harmonic from H2 to H40:"),
+        list(
+            [
+                "The mean of its smoothed values over the time shown at most its limit, its highest smoothed value at most 150 % of it."
+            ],
+            [
+                "The odd harmonics from H21 to H39 may be up to 150 % of their limits when their partial odd harmonic current (POHC, the RMS of H21, H23 ... H39) is within the POHC of their limits (amber)."
+            ],
+            [
+                "A harmonic below 0.6 % of the input current or below 5 mA, whichever is greater, is disregarded (faint)."
+            ],
+            [
+                "A harmonic with a limit that is not measured (above half the sample rate, Up to below H40) makes the verdict incomplete."
+            ]
+        ),
+        p(
+            "The standard measures the harmonic groups with the 1.5 s smoothing over its observation period: set ",
+            b("Method"),
+            " IEC 61000-4-7, ",
+            b("Value"),
+            " Group, ",
+            b("Smoothing"),
+            " 1.5 s and show the whole observation period (a long span, stop the scope). Otherwise the values are checked against the limits as they are, without the 150 % check, and a note says so."
+        ),
+        p(
+            "The table then shows the mean (A), the highest smoothed value (Max), the limit and the % of it per harmonic, above it the verdict (PASS, FAIL or INCOMPLETE), the harmonic nearest to its limit, the POHC and the power. Harmonics shows the bars in % of the limits with the lines at 100 % and 150 % (a tick on a bar is its highest smoothed value), the spectrum a red tick at the limit of each harmonic."
+        ),
+        p(
+            "It is a check before a test, not a certified one: the standard also sets the test conditions, the supply (voltage, its distortion), the observation period of each kind of equipment, and how the power is found (the rated power for the limits of 75 W). Check the edition of the standard you test to."
         )
     );
 

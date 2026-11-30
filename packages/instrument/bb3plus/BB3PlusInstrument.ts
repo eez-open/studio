@@ -64,6 +64,7 @@ import {
     SpectrumAverage,
     SPECTRUM_AVERAGES
 } from "instrument/bb3plus/spectrum-average";
+import { LimitClass, LIMIT_CLASSES } from "instrument/bb3plus/spectrum-limits";
 
 // samples per second asked for: BB3+ sends the averages of the module
 // readings at this rate, every reading if the module doesn't read faster (the
@@ -253,6 +254,9 @@ const DEFAULT_MARKER_POSITIONS: ScopeMarkerPositions = {
 //             (see spectrum-average.ts)
 //     thdOf   THD and THD+N relative to the fundamental (THD-F) or to the
 //             total of the fundamental and the rest (THD-R)
+//     limit*  the check of the IEC 61000-3-2 limits (see spectrum-limits.ts):
+//             the class; the key of the voltage trace for the power ("": the
+//             power and the power factor typed, 0 if not)
 //     height  the part of the height of the plot and of the spectrum the
 //             spectrum has
 export type SpectrumView = "spectrum" | "harmonics";
@@ -281,6 +285,10 @@ export interface ScopeSpectrumSettings {
     range: SpectrumRange;
     average: SpectrumAverage;
     thdOf: SpectrumThdOf;
+    limitClass: LimitClass;
+    limitVoltage: string;
+    limitPower: number;
+    limitPowerFactor: number;
     height: number;
 }
 
@@ -303,6 +311,10 @@ export const DEFAULT_SPECTRUM_SETTINGS: ScopeSpectrumSettings = {
     range: "harmonics",
     average: "off",
     thdOf: "fundamental",
+    limitClass: "off",
+    limitVoltage: "",
+    limitPower: 0,
+    limitPowerFactor: 0,
     height: 0.45
 };
 
@@ -1751,6 +1763,23 @@ function loadSpectrum(saved: any): ScopeSpectrumSettings {
             defaults.average
         ),
         thdOf: oneOf(saved.thdOf, ["fundamental", "total"], defaults.thdOf),
+        limitClass: oneOf(
+            saved.limitClass,
+            LIMIT_CLASSES.map(limitClass => limitClass.value),
+            defaults.limitClass
+        ),
+        limitVoltage:
+            typeof saved.limitVoltage == "string" ? saved.limitVoltage : "",
+        limitPower:
+            typeof saved.limitPower == "number" && saved.limitPower > 0
+                ? saved.limitPower
+                : 0,
+        limitPowerFactor:
+            typeof saved.limitPowerFactor == "number" &&
+            saved.limitPowerFactor > 0 &&
+            saved.limitPowerFactor <= 1
+                ? saved.limitPowerFactor
+                : 0,
         height:
             typeof saved.height == "number" &&
             saved.height >= SPECTRUM_MIN_HEIGHT &&

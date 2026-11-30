@@ -28,16 +28,18 @@ export class SpectrumAnalyzer {
     private nextId = 1;
     private pending = new Map<number, (analysis: SpectrumAnalysis) => void>();
 
-    // The values go to the worker (transferred: empty here after this).
+    // The values and the voltage (see analyzeSpectrum) go to the worker
+    // (transferred: empty here after this).
     analyze(
         values: Float32Array,
         period: number,
-        options: SpectrumOptions
+        options: SpectrumOptions,
+        voltage?: Float32Array
     ): Promise<SpectrumAnalysis> {
         const worker = this.getWorker();
         if (!worker) {
             const start = performance.now();
-            const result = analyzeSpectrum(values, period, options);
+            const result = analyzeSpectrum(values, period, options, voltage);
             return Promise.resolve({
                 result,
                 time: performance.now() - start
@@ -46,9 +48,10 @@ export class SpectrumAnalyzer {
         const id = this.nextId++;
         return new Promise(resolve => {
             this.pending.set(id, resolve);
-            worker.postMessage({ id, values, period, options }, [
-                values.buffer
-            ]);
+            worker.postMessage(
+                { id, values, period, options, voltage },
+                voltage ? [values.buffer, voltage.buffer] : [values.buffer]
+            );
         });
     }
 

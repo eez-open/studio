@@ -212,8 +212,21 @@ export interface SpectrumResult {
     // iec: the windows measured, else 0; the values smoothed (1.5 s)
     windows: number;
     smoothed: boolean;
+    // with a voltage: the power of the voltage and the values (a current),
+    // in the units of the traces, over the newest whole periods of the
+    // fundamental (all the samples analysed without one)
+    power?: SpectrumPower;
     // why the harmonics are not there or not exact
     warning: string | undefined;
+}
+
+export interface SpectrumPower {
+    // the mean of voltage * current
+    active: number;
+    voltageRms: number;
+    currentRms: number;
+    // active / (voltageRms * currentRms)
+    powerFactor: number;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -453,12 +466,53 @@ function wrapPhase(radians: number) {
     return phase;
 }
 
+// The power of the voltage and the current from the sample from to the
+// sample to - 1 (the samples where the voltage is NaN left out), undefined
+// without any.
+function measurePower(
+    current: Float64Array,
+    voltage: Float32Array,
+    voltageStart: number,
+    from: number,
+    to: number
+): SpectrumPower | undefined {
+    let count = 0;
+    let sumVi = 0;
+    let sumV2 = 0;
+    let sumI2 = 0;
+    for (let i = from; i < to; i++) {
+        const v = voltage[voltageStart + i];
+        if (!isNaN(v)) {
+            const c = current[i];
+            sumVi += v * c;
+            sumV2 += v * v;
+            sumI2 += c * c;
+            count++;
+        }
+    }
+    if (count == 0) {
+        return undefined;
+    }
+    const active = sumVi / count;
+    const voltageRms = Math.sqrt(sumV2 / count);
+    const currentRms = Math.sqrt(sumI2 / count);
+    return {
+        active,
+        voltageRms,
+        currentRms,
+        powerFactor: active / (voltageRms * currentRms)
+    };
+}
+
 // The spectrum and the harmonics of the values (period seconds apart, NaN
-// for a gap), undefined if there are too few of them.
+// for a gap), undefined if there are too few of them. voltage: the values
+// of a voltage at the same times (NaN where there is none), for the power
+// (SpectrumResult.power).
 export function analyzeSpectrum(
     windowValues: Float32Array,
     period: number,
-    options: SpectrumOptions
+    options: SpectrumOptions,
+    voltage?: Float32Array
 ): SpectrumResult | undefined {
     const runStart = getNewestRun(windowValues, MAX_SPECTRUM_SAMPLES);
     const count = windowValues.length - runStart;
@@ -522,6 +576,11 @@ export function analyzeSpectrum(
         smoothed: false,
         warning: undefined
     };
+    // over all the samples (over whole periods when the fundamental is
+    // found)
+    if (voltage) {
+        result.power = measurePower(values, voltage, runStart, 0, count);
+    }
 
     // the bins of the FFT per bin of the samples (the zero padding)
     const padding = fftSize / count;
@@ -585,6 +644,17 @@ export function analyzeSpectrum(
     const frequency = refineFrequency(values, mean, centroid);
     result.fundamental = frequency * sampleRate;
     result.periods = count * frequency;
+    // the newest whole periods (to the nearest sample)
+    const wholePeriods = Math.floor((count - 1) * frequency);
+    if (voltage && wholePeriods >= 1) {
+        result.power = measurePower(
+            values,
+            voltage,
+            runStart,
+            count - Math.round(wholePeriods / frequency),
+            count
+        );
+    }
 
     const harmonicCount = Math.max(1, Math.round(options.harmonics));
     if (options.method == "sync") {

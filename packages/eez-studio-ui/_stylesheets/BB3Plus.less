@@ -784,11 +784,13 @@
     }
 }
 
+// low: the panel scrolls, the table keeps some rows
 .EezStudio_BB3Plus_HarmonicsPanel {
     flex: 0 0 360px;
     display: flex;
     flex-direction: column;
     min-height: 0;
+    overflow-y: auto;
     padding-left: 10px;
     border-left: 1px solid var(--bb3plus-border);
 
@@ -826,7 +828,7 @@
 
     .tableScroll {
         flex: 1 1 0;
-        min-height: 0;
+        min-height: 110px;
         overflow-y: auto;
     }
 
@@ -891,6 +893,77 @@
 
         .max {
             display: table-cell;
+        }
+    }
+
+    // the IEC 61000-3-2 limits: the limit and the % of it instead of the
+    // frequency, the % or dB of the fundamental and the phase
+    .limit,
+    .pct {
+        display: none;
+    }
+
+    &.limits {
+        .limit,
+        .pct {
+            display: table-cell;
+        }
+
+        .freq,
+        .val,
+        .phase {
+            display: none;
+        }
+
+        tr.fail td {
+            color: var(--bb3plus-error);
+            font-weight: 600;
+        }
+
+        tr.allowed td {
+            color: var(--bb3plus-warning);
+        }
+
+        tr.ignored td,
+        tr.none td,
+        tr.unmeasured td {
+            color: var(--bb3plus-muted);
+        }
+    }
+
+    // the verdict, the class, the nearest to its limit, the power, the POHC
+    .limitsBox {
+        margin: 0 0 6px;
+        font-size: 12px;
+        color: var(--bb3plus-muted);
+
+        .head {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: var(--bs-body-color);
+        }
+
+        .verdict {
+            padding: 1px 8px;
+            border-radius: 10px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            color: #fff;
+            background-color: #6b7785;
+
+            &.pass {
+                background-color: #2f9e44;
+            }
+
+            &.fail {
+                background-color: #e03131;
+            }
+
+            &.incomplete {
+                background-color: #f08c00;
+            }
         }
     }
 

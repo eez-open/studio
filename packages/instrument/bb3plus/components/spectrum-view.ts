@@ -40,6 +40,13 @@ import {
     SPECTRUM_AVERAGES,
     getSpectrumAverage
 } from "instrument/bb3plus/spectrum-average";
+import {
+    LimitClass,
+    LimitCheck,
+    LimitStatus,
+    LIMIT_CLASSES,
+    checkLimits
+} from "instrument/bb3plus/spectrum-limits";
 import { getUnitName, formatNumber } from "instrument/bb3plus/fields-model";
 import {
     formatDigits,
@@ -111,6 +118,33 @@ const BAR_LABEL_SPACING = 18;
 
 // the bars in the table: from this dB of the fundamental to 0 dB
 const TABLE_BAR_DB = -80;
+
+// the IEC 61000-3-2 limits: their ticks in the spectrum and the lines in the
+// bars (% of the limit) on the light and the dark theme, a harmonic above
+// its limit allowed by the POHC; the bars of % of the limit up to at least
+// this (%), the line of the highest smoothed value (%)
+const LIMIT_COLOR_LIGHT = "#e03131";
+const LIMIT_COLOR_DARK = "#ff6b6b";
+const ALLOWED_COLOR = "#f08c00";
+// the bars of % of the limit within it (not in the color of the trace: a
+// red trace would look as above the limit)
+const PASS_COLOR = "#2f9e44";
+const LIMIT_PERCENT_TOP = 160;
+const LIMIT_MAX_PERCENT = 150;
+const LIMIT_TICK_WIDTH = 10;
+
+// the unit of a trace in A or V: its scale (undefined: another unit)
+const CURRENT_SCALES: { [unit: string]: number } = {
+    A: 1,
+    mA: 1e-3,
+    uA: 1e-6,
+    µA: 1e-6
+};
+const VOLTAGE_SCALES: { [unit: string]: number } = {
+    V: 1,
+    mV: 1e-3,
+    kV: 1e3
+};
 
 // the readout box at the mouse (as the one of the scope)
 const READOUT_BACKGROUND_LIGHT = "rgba(28, 32, 38, 0.94)";
@@ -232,6 +266,10 @@ interface SpectrumState {
     // the harmonic under the mouse (in the plot or in the table)
     hover: number | undefined;
     dark: boolean;
+    // the IEC 61000-3-2 check (undefined: off or no result); A per unit of
+    // the trace (undefined: not a current)
+    limits: LimitCheck | undefined;
+    currentScale: number | undefined;
 }
 
 export class ScopeSpectrum {
@@ -255,7 +293,19 @@ export class ScopeSpectrum {
     private countChip;
     private fundamentalChip: HTMLSpanElement;
     private fundamentalInput: HTMLInputElement;
+    private limitClassChip;
+    private powerSourceChip;
+    private powerChip: HTMLSpanElement;
+    private powerInput: HTMLInputElement;
+    private powerFactorChip: HTMLSpanElement;
+    private powerFactorInput: HTMLInputElement;
     private copyButton: HTMLButtonElement;
+    // the check of the result shown with the settings of its key
+    private limitCheck: { key: string; check: LimitCheck | undefined } = {
+        key: "",
+        check: undefined
+    };
+    private resultNumber = 0;
 
     // the newest analysis and what is shown: it averaged (the Average
     // option)
@@ -436,6 +486,98 @@ export class ScopeSpectrum {
             h("span", null, "Hz")
         );
 
+        // the IEC 61000-3-2 limits
+        this.limitClassChip = createChipSelect<LimitClass>(
+            "61000-3-2",
+            "The check of the harmonic currents against the IEC 61000-3-2 limits (equipment up to 16 A per phase) of the class. " +
+                LIMIT_CLASSES.filter(limitClass => limitClass.value != "off")
+                    .map(
+                        limitClass =>
+                            `${limitClass.label}: ${limitClass.title}.`
+                    )
+                    .join(" "),
+            limitClass => set({ limitClass })
+        );
+        this.limitClassChip.setOptions(
+            LIMIT_CLASSES.map(limitClass => ({
+                value: limitClass.value,
+                label: limitClass.label
+            }))
+        );
+        this.powerSourceChip = createChipSelect<string>(
+            "Power",
+            "The active power and the power factor (classes C and D need them): from the voltage of a channel and the current analysed, over the same samples, or typed in (e.g. read from a power meter)",
+            limitVoltage => set({ limitVoltage })
+        );
+        const numberChip = (
+            prefix: string,
+            unit: string,
+            title: string,
+            get: () => number,
+            setValue: (value: number) => boolean
+        ) => {
+            const input = h("input", {
+                placeholder: "—",
+                spellcheck: false,
+                title
+            });
+            input.addEventListener("change", () => {
+                const text = input.value.trim();
+                const value = text ? parseFloat(text) : 0;
+                if (!(text == "" || (isFinite(value) && setValue(value)))) {
+                    const old = get();
+                    input.value = old > 0 ? formatNumber(old, 6) : "";
+                }
+            });
+            input.addEventListener("keydown", event => {
+                if (event.key == "Enter") {
+                    input.blur();
+                }
+            });
+            const chip = h(
+                "span",
+                {
+                    className:
+                        "EezStudio_BB3Plus_Chip EezStudio_BB3Plus_InputChip",
+                    onclick: () => input.focus()
+                },
+                h("span", { className: "prefix" }, prefix),
+                input,
+                unit ? h("span", null, unit) : null
+            );
+            return { chip, input };
+        };
+        const power = numberChip(
+            "P",
+            "W",
+            "The active power (W) of the equipment",
+            () => this.settings.limitPower,
+            value => {
+                if (value >= 0) {
+                    set({ limitPower: value });
+                    return true;
+                }
+                return false;
+            }
+        );
+        this.powerChip = power.chip;
+        this.powerInput = power.input;
+        const powerFactor = numberChip(
+            "λ",
+            "",
+            "The power factor of the equipment (0 to 1): the active power / (the RMS voltage × the RMS current)",
+            () => this.settings.limitPowerFactor,
+            value => {
+                if (value >= 0 && value <= 1) {
+                    set({ limitPowerFactor: value });
+                    return true;
+                }
+                return false;
+            }
+        );
+        this.powerFactorChip = powerFactor.chip;
+        this.powerFactorInput = powerFactor.input;
+
         this.copyButton = ghostButton(
             ICONS.copy,
             "Copy the harmonics (text) or the plot (image) to the clipboard",
@@ -520,6 +662,13 @@ export class ScopeSpectrum {
                     this.fundamentalChip,
                     this.thdChip.element
                 ),
+                section(
+                    groupLabel("Limits"),
+                    this.limitClassChip.element,
+                    this.powerSourceChip.element,
+                    this.powerChip,
+                    this.powerFactorChip
+                ),
                 // at the right end
                 toolbarStatusSection(
                     this.copyButton,
@@ -549,15 +698,122 @@ export class ScopeSpectrum {
 
     private getState(): SpectrumState {
         const trace = this.bb3PlusInstrument.scopeSpectrumSource;
+        const unit = trace ? getUnitName(trace.unit) : "";
         return {
             trace,
-            unit: trace ? getUnitName(trace.unit) : "",
+            unit,
             settings: this.settings,
             result: this.result,
             message: this.message,
             hover: this.hover,
-            dark: this.bb3PlusInstrument.darkTheme
+            dark: this.bb3PlusInstrument.darkTheme,
+            limits: this.getLimitCheck(),
+            currentScale: CURRENT_SCALES[unit]
         };
+    }
+
+    // the voltage trace of the power of the limits: of the settings (not the
+    // trace analysed, an analog one in V), undefined if typed or none
+    private get voltageTrace(): ScopeTrace | undefined {
+        const settings = this.settings;
+        if (settings.limitClass == "off" || !settings.limitVoltage) {
+            return undefined;
+        }
+        return this.bb3PlusInstrument.traces.find(
+            trace =>
+                trace.key == settings.limitVoltage &&
+                trace != this.bb3PlusInstrument.scopeSpectrumSource &&
+                !trace.bits &&
+                trace.fieldIndex >= 0
+        );
+    }
+
+    // The active power (W) and the power factor of the limits: from the
+    // voltage trace (the power of the result in the units of the traces) or
+    // typed in; NaN if not known. How (for the text shown).
+    private getPower() {
+        const settings = this.settings;
+        const voltageTrace = this.voltageTrace;
+        if (voltageTrace) {
+            const power = this.result?.power;
+            const currentScale =
+                CURRENT_SCALES[
+                    getUnitName(
+                        this.bb3PlusInstrument.scopeSpectrumSource?.unit ?? 255
+                    )
+                ];
+            const voltageScale = VOLTAGE_SCALES[getUnitName(voltageTrace.unit)];
+            return {
+                power:
+                    power && currentScale && voltageScale
+                        ? power.active * currentScale * voltageScale
+                        : NaN,
+                powerFactor: power?.powerFactor ?? NaN,
+                from: voltageScale
+                    ? `from ${voltageTrace.name}`
+                    : `${voltageTrace.name} is not a voltage (V)`
+            };
+        }
+        return {
+            power: settings.limitPower > 0 ? settings.limitPower : NaN,
+            powerFactor:
+                settings.limitPowerFactor > 0 ? settings.limitPowerFactor : NaN,
+            from: "typed"
+        };
+    }
+
+    // the IEC 61000-3-2 check of the result shown (made again when it or the
+    // settings change), undefined if off or without a result
+    private getLimitCheck(): LimitCheck | undefined {
+        const settings = this.settings;
+        const result = this.result;
+        if (settings.limitClass == "off" || !result) {
+            return undefined;
+        }
+        const unit = getUnitName(
+            this.bb3PlusInstrument.scopeSpectrumSource?.unit ?? 255
+        );
+        const currentScale = CURRENT_SCALES[unit];
+        const { power, powerFactor } = this.getPower();
+        const key = JSON.stringify([
+            this.resultNumber,
+            settings.limitClass,
+            settings.iecValue,
+            currentScale,
+            power,
+            powerFactor
+        ]);
+        if (key != this.limitCheck.key) {
+            let check: LimitCheck;
+            if (currentScale == undefined) {
+                check = {
+                    limitClass: settings.limitClass,
+                    verdict: "none",
+                    basis: "",
+                    reason: `The limits are of currents: the channel analysed is not in A${
+                        unit ? ` (it is in ${unit})` : ""
+                    }`,
+                    harmonics: [],
+                    worst: undefined,
+                    pohc: undefined,
+                    threshold: NaN,
+                    notes: []
+                };
+            } else {
+                check = checkLimits(result, {
+                    limitClass: settings.limitClass,
+                    currentScale,
+                    power,
+                    powerFactor,
+                    asStandard:
+                        result.method == "iec" &&
+                        settings.iecValue == "group" &&
+                        result.smoothed
+                });
+            }
+            this.limitCheck = { key, check };
+        }
+        return this.limitCheck.check;
     }
 
     private setHover(hover: number | undefined) {
@@ -618,6 +874,36 @@ export class ScopeSpectrum {
         setVisible(this.axisChip.element, settings.view == "spectrum");
         setVisible(this.rangeChip.element, settings.view == "spectrum");
 
+        // the limits: the power from a voltage trace (not the one analysed)
+        // or typed in
+        const limitsOn = settings.limitClass != "off";
+        this.limitClassChip.setValue(settings.limitClass);
+        this.powerSourceChip.setOptions([
+            ...traces
+                .filter(trace => trace != source)
+                .map(trace => ({ value: trace.key, label: trace.name })),
+            { value: "", label: "Typed" }
+        ]);
+        const voltageTrace = this.voltageTrace;
+        this.powerSourceChip.setValue(voltageTrace?.key ?? "");
+        this.powerSourceChip.swatch.style.backgroundColor =
+            voltageTrace?.color ?? "";
+        setVisible(this.powerSourceChip.element, limitsOn);
+        setVisible(this.powerChip, limitsOn && !voltageTrace);
+        setVisible(this.powerFactorChip, limitsOn && !voltageTrace);
+        for (const [input, value] of [
+            [this.powerInput, settings.limitPower],
+            [this.powerFactorInput, settings.limitPowerFactor]
+        ] as const) {
+            if (document.activeElement != input) {
+                const text = value > 0 ? formatNumber(value, 6) : "";
+                if (input.value != text) {
+                    input.value = text;
+                }
+                input.style.width = `${Math.max(3, text.length) + 0.5}ch`;
+            }
+        }
+
         const optionsKey = JSON.stringify([
             source?.key,
             settings.window,
@@ -625,7 +911,9 @@ export class ScopeSpectrum {
             settings.iecValue,
             settings.iecSmoothing,
             settings.harmonics,
-            settings.fundamental
+            settings.fundamental,
+            // the voltage for the power
+            voltageTrace?.key
         ]);
         // the average starts again with another option, with another Average
         // (with the newest analysis), at Run
@@ -650,6 +938,7 @@ export class ScopeSpectrum {
     private restartAverage() {
         this.averager.reset();
         this.result = this.getAveraged(this.rawResult);
+        this.resultNumber++;
         this.updatePanel();
         this.plot.invalidate();
     }
@@ -705,13 +994,20 @@ export class ScopeSpectrum {
         const buffer = trace
             ? this.scopeCanvas.bufferOf(trace, capture)
             : undefined;
+        // the voltage of the power (the limits)
+        const voltageTrace = this.voltageTrace;
+        const voltageBuffer = voltageTrace
+            ? this.scopeCanvas.bufferOf(voltageTrace, capture)
+            : undefined;
         const key = JSON.stringify([
             this.optionsKey,
             start,
             end,
             capture?.capturedAt,
             buffer?.getNewestTime(),
-            buffer?.size
+            buffer?.size,
+            voltageBuffer?.getNewestTime(),
+            voltageBuffer?.size
         ]);
         if (key == this.analysisKey) {
             return;
@@ -737,17 +1033,34 @@ export class ScopeSpectrum {
             return;
         }
 
+        // the voltage at the times of the samples (the nearest sample, NaN
+        // where there is none)
+        const voltage =
+            voltageBuffer && voltageBuffer.size > 0
+                ? voltageBuffer.getValuesAt(
+                      samples.firstTime,
+                      buffer.period,
+                      samples.values.length,
+                      false
+                  )
+                : undefined;
+
         const optionsKey = this.optionsKey;
         this.busy = true;
         this.analyzer
-            .analyze(samples.values, buffer.period, {
-                window: settings.window,
-                method: settings.method,
-                iecValue: settings.iecValue,
-                iecSmoothing: settings.iecSmoothing,
-                harmonics: settings.harmonics,
-                fundamental: settings.fundamental
-            })
+            .analyze(
+                samples.values,
+                buffer.period,
+                {
+                    window: settings.window,
+                    method: settings.method,
+                    iecValue: settings.iecValue,
+                    iecSmoothing: settings.iecSmoothing,
+                    harmonics: settings.harmonics,
+                    fundamental: settings.fundamental
+                },
+                voltage
+            )
             .then(analysis => {
                 this.busy = false;
                 if (this.destroyed || analysis.cancelled) {
@@ -787,6 +1100,7 @@ export class ScopeSpectrum {
     ) {
         this.rawResult = result;
         this.result = this.getAveraged(result);
+        this.resultNumber++;
         this.message = message;
         this.analysisTime = time;
         this.updatePanel();
@@ -806,8 +1120,21 @@ export class ScopeSpectrum {
                   ]
                       .filter(text => text)
                       .join(" · ")
-                : ""
+                : "",
+            this.getPowerText()
         );
+    }
+
+    // "P 145.2 W · λ 0.632 from U", "P — · λ — typed" (only with the
+    // limits)
+    private getPowerText() {
+        if (this.settings.limitClass == "off") {
+            return "";
+        }
+        const { power, powerFactor, from } = this.getPower();
+        return `P ${formatValue(power, "W")} · λ ${
+            isFinite(powerFactor) ? powerFactor.toFixed(3) : "—"
+        } ${from}`;
     }
 
     // "average 7/16", "average of 16", "peak hold of 40", "" (off)
@@ -876,6 +1203,38 @@ export class ScopeSpectrum {
         const unit = state.unit;
         const number = (value: number, digits = 7) =>
             isFinite(value) ? String(+value.toPrecision(digits)) : "";
+        // the IEC 61000-3-2 check: the verdict, the power, the POHC, a limit,
+        // the % of it and the status per harmonic
+        const limits = state.limits;
+        const limitLines = limits
+            ? [
+                  `IEC 61000-3-2\t${limits.verdict.toUpperCase()}\t${
+                      limits.basis
+                  }${limits.reason ? `\t${limits.reason}` : ""}`,
+                  `Power\t${this.getPowerText()}`,
+                  ...(limits.pohc
+                      ? [
+                            `POHC (A)\t${number(
+                                limits.pohc.measured
+                            )}\tlimit ${number(limits.pohc.limit)}`
+                        ]
+                      : []),
+                  ...limits.notes.map(note => `Note\t${note}`)
+              ]
+            : [];
+        const limitColumns = (number_: number) => {
+            if (!limits) {
+                return [];
+            }
+            const item = limits.harmonics[number_];
+            return item
+                ? [
+                      number(item.limit ?? NaN),
+                      number(item.percent, 4),
+                      LIMIT_STATUSES_SHORT[item.status]
+                  ]
+                : ["", "", ""];
+        };
         const lines = [
             `Spectrum of ${state.trace.name}\t${state.trace.details}`,
             `Fundamental (Hz)\t${number(result.fundamental)}`,
@@ -896,6 +1255,7 @@ export class ScopeSpectrum {
                 .join(", ")}`,
             `Samples\t${result.samplesUsed}`,
             `Sample rate (Hz)\t${number(result.sampleRate)}`,
+            ...limitLines,
             "",
             [
                 "Harmonic",
@@ -907,7 +1267,8 @@ export class ScopeSpectrum {
                 // the IEC smoothing over the time shown
                 ...(result.smoothed
                     ? [`Max smoothed (${unit})`, `Mean smoothed (${unit})`]
-                    : [])
+                    : []),
+                ...(limits ? ["Limit (A)", "% of limit", "Status"] : [])
             ].join("\t"),
             ...result.harmonics.map(harmonic =>
                 [
@@ -927,7 +1288,8 @@ export class ScopeSpectrum {
                               number(harmonic.smoothedMax ?? NaN),
                               number(harmonic.smoothedMean ?? NaN)
                           ]
-                        : [])
+                        : []),
+                    ...limitColumns(harmonic.number)
                 ].join("\t")
             )
         ];
@@ -1014,18 +1376,50 @@ interface HarmonicRow {
     // the highest smoothed value (IEC smoothing)
     max: HTMLElement;
     phase: HTMLElement;
+    // the IEC 61000-3-2 limit and the % of it
+    limit: HTMLElement;
+    percent: HTMLElement;
 }
+
+// the status of a harmonic against its limit: the class of its row, its
+// tooltip
+const LIMIT_STATUSES: { [status in LimitStatus]: string } = {
+    pass: "Within the limit",
+    allowed:
+        "Above the limit, allowed: H21 to H39 may be up to 150 % when their partial odd harmonic current (POHC) is within its limit",
+    fail: "Above the limit (the mean), or its highest smoothed value above 150 % of it",
+    ignored:
+        "Disregarded: below 0.6 % of the input current or below 5 mA, whichever is greater",
+    unmeasured:
+        "Not measured: above half the sample rate or not up to it (Up to)",
+    none: "No limit"
+};
+
+// the same in a few words (the readout in the plot, the copied text)
+const LIMIT_STATUSES_SHORT: { [status in LimitStatus]: string } = {
+    pass: "Within the limit",
+    allowed: "Above the limit, allowed by the POHC",
+    fail: "Above the limit",
+    ignored: "Disregarded (below the threshold)",
+    unmeasured: "Not measured",
+    none: "No limit"
+};
 
 // The summary (the fundamental, THD, THD+N, DC, RMS) and a row per
 // harmonic: its frequency, RMS, % or dB of the fundamental (a bar behind
 // it), with the IEC smoothing the highest smoothed value, the phase; the
-// notes.
+// notes. With the IEC 61000-3-2 limits: the verdict, the power, the POHC;
+// the rows with the mean (or the RMS) and the highest smoothed value in A,
+// the limit and the % of it (the frequency, the % or dB of the fundamental
+// and the phase hidden).
 class HarmonicsPanel {
     element: HTMLDivElement;
     private summaryValues: HTMLElement[];
     private summaryItems: HTMLElement[];
     private methodText = h("div", { className: "method" });
-    private valueHeader = h("th");
+    private limitsBox = h("div", { className: "limitsBox" });
+    private rmsHeader = h("th");
+    private valueHeader = h("th", { className: "val" });
     private body = h("tbody");
     private rows: HarmonicRow[] = [];
     private info = h("div", {
@@ -1059,6 +1453,7 @@ class HarmonicsPanel {
             { className: "EezStudio_BB3Plus_HarmonicsPanel" },
             h("div", { className: "summary" }, ...this.summaryItems),
             this.methodText,
+            this.limitsBox,
             h(
                 "div",
                 {
@@ -1075,8 +1470,8 @@ class HarmonicsPanel {
                             "tr",
                             null,
                             h("th", null, "H"),
-                            h("th", null, "Frequency"),
-                            h("th", null, "RMS"),
+                            h("th", { className: "freq" }, "Frequency"),
+                            this.rmsHeader,
                             this.valueHeader,
                             h(
                                 "th",
@@ -1086,7 +1481,23 @@ class HarmonicsPanel {
                                 },
                                 "Max"
                             ),
-                            h("th", null, "Phase")
+                            h("th", { className: "phase" }, "Phase"),
+                            h(
+                                "th",
+                                {
+                                    className: "limit",
+                                    title: "The IEC 61000-3-2 limit of the harmonic current"
+                                },
+                                "Limit"
+                            ),
+                            h(
+                                "th",
+                                {
+                                    className: "pct",
+                                    title: "The mean (or the RMS) in % of the limit (at most 100 %; the highest smoothed value at most 150 %)"
+                                },
+                                "%"
+                            )
                         )
                     ),
                     this.body
@@ -1111,12 +1522,14 @@ class HarmonicsPanel {
         }
     }
 
-    // info: the samples, the resolution, the time of the analysis
-    update(state: SpectrumState, info: string) {
+    // info: the samples, the resolution, the time of the analysis; power:
+    // the power of the limits ("P 145.2 W · λ 0.63 from U")
+    update(state: SpectrumState, info: string, power: string) {
         const { result, settings, unit, trace } = state;
         const harmonics = result?.harmonics ?? [];
         const db = settings.scale == "db";
         const color = trace?.color ?? "";
+        const limits = state.limits;
 
         const rowsKey = JSON.stringify([harmonics.length, color]);
         if (rowsKey != this.rowsKey) {
@@ -1127,11 +1540,13 @@ class HarmonicsPanel {
                     row: h("tr", {
                         onpointerenter: () => this.onHover(harmonic.number)
                     }),
-                    frequency: cell(),
+                    frequency: h("td", { className: "freq" }),
                     rms: cell(),
-                    value: h("td", { className: "bar" }),
+                    value: h("td", { className: "bar val" }),
                     max: h("td", { className: "max" }),
-                    phase: cell()
+                    phase: h("td", { className: "phase" }),
+                    limit: h("td", { className: "limit" }),
+                    percent: h("td", { className: "bar pct" })
                 };
                 row.value.style.setProperty("--bar-color", color);
                 row.row.append(
@@ -1140,7 +1555,9 @@ class HarmonicsPanel {
                     row.rms,
                     row.value,
                     row.max,
-                    row.phase
+                    row.phase,
+                    row.limit,
+                    row.percent
                 );
                 return row;
             });
@@ -1148,8 +1565,19 @@ class HarmonicsPanel {
             this.hover = undefined;
         }
         setText(this.valueHeader, db ? "dBc" : "% of H1");
-        // the Max column
+        // the Max column, the limit columns
         setClass(this.element, "smoothed", result?.smoothed ?? false);
+        setClass(this.element, "limits", limits != undefined);
+        setText(
+            this.rmsHeader,
+            limits ? (result?.smoothed ? "Mean A" : "RMS A") : "RMS"
+        );
+        this.rmsHeader.title = limits
+            ? result?.smoothed
+                ? "The mean of the smoothed values in the time shown (A)"
+                : "The RMS (A)"
+            : "";
+        this.updateLimitsBox(limits, power);
 
         const h1 = harmonics[0];
         const thd = getThd(state);
@@ -1208,10 +1636,149 @@ class HarmonicsPanel {
                     : ""
             );
             setText(row.phase, formatPhase(harmonic.phase));
+
+            // the limit (A), the values in A
+            const item = limits?.harmonics[harmonic.number];
+            const scale = state.currentScale ?? 1;
+            for (const status of Object.keys(LIMIT_STATUSES)) {
+                setClass(row.row, status, item?.status == status);
+            }
+            if (limits) {
+                if (!above) {
+                    row.row.title = item ? LIMIT_STATUSES[item.status] : "";
+                }
+                setText(
+                    row.rms,
+                    formatValue(
+                        item?.mean ??
+                            (harmonic.smoothedMean ?? harmonic.rms) * scale,
+                        "A"
+                    )
+                );
+                if (harmonic.smoothedMax != undefined) {
+                    setText(
+                        row.max,
+                        formatValue(harmonic.smoothedMax * scale, "A")
+                    );
+                }
+                setText(
+                    row.limit,
+                    item?.limit != undefined ? formatValue(item.limit, "") : "—"
+                );
+                setText(
+                    row.percent,
+                    item?.limit != undefined && isFinite(item.percent)
+                        ? formatPercent(item.percent)
+                        : "—"
+                );
+                row.percent.style.setProperty(
+                    "--bar-fill",
+                    `${(
+                        clamp(
+                            (item?.limit != undefined ? item.percent : 0) /
+                                LIMIT_MAX_PERCENT,
+                            0,
+                            1
+                        ) * 100
+                    ).toFixed(1)}%`
+                );
+                row.percent.style.setProperty(
+                    "--bar-color",
+                    item?.status == "fail"
+                        ? state.dark
+                            ? LIMIT_COLOR_DARK
+                            : LIMIT_COLOR_LIGHT
+                        : item?.status == "allowed"
+                          ? ALLOWED_COLOR
+                          : PASS_COLOR
+                );
+            }
         });
 
         setText(this.info, info);
         setText(this.note, getNotes(state).join(" "));
+    }
+
+    // the verdict, the class, the nearest to its limit, the power, the POHC
+    private updateLimitsBox(limits: LimitCheck | undefined, power: string) {
+        setVisible(this.limitsBox, limits != undefined);
+        if (!limits) {
+            return;
+        }
+        const verdicts = {
+            pass: "PASS",
+            fail: "FAIL",
+            incomplete: "INCOMPLETE",
+            none: "—"
+        };
+        const pill = h(
+            "span",
+            { className: `verdict ${limits.verdict}` },
+            verdicts[limits.verdict]
+        );
+        pill.title =
+            limits.verdict == "pass"
+                ? "All the harmonics with a limit are within it"
+                : limits.verdict == "fail"
+                  ? "A harmonic is above its limit"
+                  : limits.verdict == "incomplete"
+                    ? "No harmonic above its limit, but some are not measured"
+                    : (limits.reason ?? "");
+        const lines: (string | HTMLElement)[] = [];
+        const label =
+            LIMIT_CLASSES.find(
+                limitClass => limitClass.value == limits.limitClass
+            )?.label ?? "";
+        lines.push(
+            h(
+                "div",
+                { className: "head" },
+                pill,
+                h("span", null, `IEC 61000-3-2 ${limits.basis || label}`)
+            )
+        );
+        if (limits.reason) {
+            lines.push(h("div", null, limits.reason));
+        }
+        // the nearest to its limit and the POHC in one line
+        const parts: string[] = [];
+        const worst = limits.worst;
+        if (worst) {
+            // the highest smoothed value only when it is higher
+            const max =
+                isFinite(worst.maxPercent) &&
+                worst.maxPercent > worst.percent + 0.5
+                    ? `, max ${formatPercent(worst.maxPercent)}`
+                    : "";
+            parts.push(
+                `Nearest H${worst.number}: ${formatPercent(
+                    worst.percent
+                )} of its limit${max}`
+            );
+        }
+        if (limits.pohc && limits.pohc.measured > 0) {
+            parts.push(
+                `POHC ${formatValue(limits.pohc.measured, "A")} of ${formatValue(
+                    limits.pohc.limit,
+                    "A"
+                )}${limits.pohc.ok ? "" : " (above)"}`
+            );
+        }
+        if (parts.length > 0) {
+            lines.push(
+                h(
+                    "div",
+                    {
+                        title: "The harmonic nearest to its limit (the mean, or the highest smoothed value against 150 %); the partial odd harmonic current: the RMS of H21, H23 ... H39, and of their limits"
+                    },
+                    parts.join(" · ")
+                )
+            );
+        }
+        if (power) {
+            lines.push(h("div", null, power));
+        }
+        this.limitsBox.replaceChildren(...lines);
     }
 }
 
@@ -1249,6 +1816,9 @@ function getNotes(state: SpectrumState) {
                 result.sampleRate / 2
             )}): raise the Rate to measure them.`
         );
+    }
+    if (state.limits) {
+        notes.push(...state.limits.notes);
     }
     return notes;
 }
@@ -1723,6 +2293,14 @@ class SpectrumPlot {
                     valueLine(nearest.harmonic.rms),
                     `${formatPercent(nearest.harmonic.percent)} of H1`
                 );
+                const item = state.limits?.harmonics[nearest.harmonic.number];
+                if (item?.limit != undefined) {
+                    lines.push(
+                        `Limit ${formatValue(item.limit, "A")}: ${formatPercent(
+                            item.percent
+                        )}`
+                    );
+                }
             } else {
                 const from = Math.max(
                     binFrom,
@@ -1766,6 +2344,41 @@ class SpectrumPlot {
             readout = { x, y, lines };
         } else {
             hover = tableHover;
+        }
+
+        // the IEC 61000-3-2 limits: a tick at each harmonic with one (in the
+        // unit of the trace), in the color of the text (not of the trace),
+        // red at a harmonic above it, amber allowed by the POHC
+        const limits = state.limits;
+        const currentScale = state.currentScale;
+        if (limits && currentScale) {
+            const limitColor = state.dark
+                ? LIMIT_COLOR_DARK
+                : LIMIT_COLOR_LIGHT;
+            ctx.lineWidth = 2;
+            for (const item of limits.harmonics) {
+                if (!item || item.limit == undefined) {
+                    continue;
+                }
+                const frequency = item.number * fundamental;
+                if (frequency < fMin || frequency > fMax) {
+                    continue;
+                }
+                const x = fToX(frequency);
+                const y = Math.round(yOf(toValue(item.limit / currentScale)));
+                ctx.strokeStyle =
+                    item.status == "fail"
+                        ? limitColor
+                        : item.status == "allowed"
+                          ? ALLOWED_COLOR
+                          : colors.text;
+                ctx.globalAlpha = item.status == "fail" ? 1 : 0.75;
+                ctx.beginPath();
+                ctx.moveTo(x - LIMIT_TICK_WIDTH / 2, y);
+                ctx.lineTo(x + LIMIT_TICK_WIDTH / 2, y);
+                ctx.stroke();
+            }
+            ctx.globalAlpha = 1;
         }
 
         ctx.font = SMALL_FONT;
@@ -1911,6 +2524,19 @@ class SpectrumPlot {
         mouse: { x: number; y: number } | undefined,
         tableHover: number | undefined
     ): { readout: Readout | undefined; hover: number | undefined } {
+        if (state.limits && state.limits.harmonics.length > 0) {
+            return this.drawLimitBars(
+                ctx,
+                layout,
+                state,
+                state.limits,
+                result,
+                trace,
+                colors,
+                mouse,
+                tableHover
+            );
+        }
         const { settings, unit } = state;
         const { left, right, top, bottom } = layout;
         const plotWidth = right - left;
@@ -2076,6 +2702,220 @@ class SpectrumPlot {
             readout = {
                 x: left + (hover! - 0.5) * band,
                 y: isFinite(harmonic.rms) ? yOf(valueOf(harmonic)) : bottom - 6,
+                lines
+            };
+        }
+        return { readout, hover };
+    }
+
+    // The harmonics H2 to H40 with the IEC 61000-3-2 limits: bars of the
+    // mean (or the RMS) in % of the limit (red above it, amber allowed by
+    // the POHC, faint disregarded), a tick at the highest smoothed value, the
+    // lines at 100 % and at 150 % (the highest smoothed value).
+    private drawLimitBars(
+        ctx: CanvasRenderingContext2D,
+        layout: PlotLayout,
+        state: SpectrumState,
+        limits: LimitCheck,
+        result: SpectrumResult,
+        trace: ScopeTrace,
+        colors: {
+            text: string;
+            muted: string;
+            grid: string;
+            background: string;
+        },
+        mouse: { x: number; y: number } | undefined,
+        tableHover: number | undefined
+    ): { readout: Readout | undefined; hover: number | undefined } {
+        const { left, right, top, bottom } = layout;
+        const plotWidth = right - left;
+        const plotHeight = bottom - top;
+        const items = limits.harmonics.filter(item => item);
+        const count = items.length;
+        const band = plotWidth / count;
+        const barWidth = clamp(band * BAR_PART, 1, BAR_MAX_WIDTH);
+        const limitColor = state.dark ? LIMIT_COLOR_DARK : LIMIT_COLOR_LIGHT;
+        const smoothed = items.some(item => item.max != undefined);
+
+        // from 0 to above the highest (at least LIMIT_PERCENT_TOP)
+        let highest = 0;
+        for (const item of items) {
+            if (item.limit != undefined) {
+                for (const value of [item.percent, item.maxPercent]) {
+                    if (isFinite(value) && value > highest) {
+                        highest = value;
+                    }
+                }
+            }
+        }
+        const yTop = Math.max(
+            LIMIT_PERCENT_TOP,
+            this.getLinearTop(
+                JSON.stringify([trace.key, "limits"]),
+                Math.max(highest, 1)
+            )
+        );
+        const yOf = (value: number) =>
+            clamp(bottom - (value / yTop) * plotHeight, top, bottom);
+
+        const yStep = getTickStep(0, yTop, Math.max(2, plotHeight / 36));
+        const label =
+            LIMIT_CLASSES.find(
+                limitClass => limitClass.value == limits.limitClass
+            )?.label ?? "";
+        this.drawFrame(
+            ctx,
+            layout,
+            colors,
+            getTicksWithStep(0, yTop, yStep),
+            yOf,
+            value => formatNumber(value, 4),
+            `${trace.name} · % of the IEC 61000-3-2 ${label} limits` +
+                getAverageTitle(state.settings, false),
+            trace.color
+        );
+
+        let hover: number | undefined;
+        if (mouse) {
+            const index = Math.floor((mouse.x - left) / band);
+            hover =
+                index >= 0 && index < count ? items[index].number : undefined;
+        } else {
+            hover = tableHover;
+        }
+
+        // the numbers under the bars: every 1, 2, 5, 10 with room
+        let labelStep = 1;
+        for (const step of [1, 2, 5, 10]) {
+            labelStep = step;
+            if (step * band >= BAR_LABEL_SPACING) {
+                break;
+            }
+        }
+        ctx.fillStyle = colors.muted;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        items.forEach((item, i) => {
+            if (i == 0 || item.number % labelStep == 0) {
+                ctx.fillText(
+                    String(item.number),
+                    left + (i + 0.5) * band,
+                    bottom + 5
+                );
+            }
+        });
+        ctx.fillText("Harmonic", (left + right) / 2, bottom + 19);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(left, top, plotWidth, plotHeight);
+        ctx.clip();
+
+        // the limit and the limit of the highest smoothed value (in the
+        // color of the text)
+        ctx.strokeStyle = colors.text;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(left, Math.round(yOf(100)) + 0.5);
+        ctx.lineTo(right, Math.round(yOf(100)) + 0.5);
+        ctx.stroke();
+        if (smoothed) {
+            ctx.setLineDash([5, 4]);
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(left, Math.round(yOf(LIMIT_MAX_PERCENT)) + 0.5);
+            ctx.lineTo(right, Math.round(yOf(LIMIT_MAX_PERCENT)) + 0.5);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
+        items.forEach((item, i) => {
+            const x = left + (i + 0.5) * band;
+            if (item.status == "none") {
+                return;
+            }
+            if (item.status == "unmeasured") {
+                ctx.strokeStyle = colors.muted;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(x - 3, bottom - 9);
+                ctx.lineTo(x + 3, bottom - 3);
+                ctx.moveTo(x + 3, bottom - 9);
+                ctx.lineTo(x - 3, bottom - 3);
+                ctx.stroke();
+                return;
+            }
+            const hovered = item.number == hover;
+            const y = yOf(item.percent);
+            ctx.globalAlpha =
+                item.status == "ignored"
+                    ? 0.3
+                    : hovered || hover == undefined
+                      ? 1
+                      : 0.8;
+            ctx.fillStyle =
+                item.status == "fail"
+                    ? limitColor
+                    : item.status == "allowed"
+                      ? ALLOWED_COLOR
+                      : item.status == "ignored"
+                        ? colors.muted
+                        : PASS_COLOR;
+            ctx.fillRect(x - barWidth / 2, y, barWidth, bottom - y);
+            ctx.globalAlpha = 1;
+            // the highest smoothed value
+            if (isFinite(item.maxPercent)) {
+                const yMax = Math.round(yOf(item.maxPercent)) + 0.5;
+                ctx.strokeStyle =
+                    item.maxPercent > LIMIT_MAX_PERCENT
+                        ? limitColor
+                        : colors.text;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(x - barWidth / 2 - 2, yMax);
+                ctx.lineTo(x + barWidth / 2 + 2, yMax);
+                ctx.stroke();
+            }
+        });
+        ctx.restore();
+
+        let readout: Readout | undefined;
+        const item = mouse && hover ? limits.harmonics[hover] : undefined;
+        if (mouse && item) {
+            const harmonic = result.harmonics[item.number - 1];
+            const lines = [
+                `H${item.number}${
+                    harmonic ? ` · ${formatFrequency(harmonic.frequency)}` : ""
+                }`
+            ];
+            if (isFinite(item.mean)) {
+                lines.push(
+                    `${item.max != undefined ? "Mean" : "RMS"} ${formatValue(
+                        item.mean,
+                        "A"
+                    )}`
+                );
+            }
+            if (item.max != undefined) {
+                lines.push(`Max ${formatValue(item.max, "A")} (smoothed)`);
+            }
+            if (item.limit != undefined) {
+                lines.push(`Limit ${formatValue(item.limit, "A")}`);
+                if (isFinite(item.percent)) {
+                    lines.push(
+                        `${formatPercent(item.percent)} of it${
+                            isFinite(item.maxPercent)
+                                ? `, max ${formatPercent(item.maxPercent)}`
+                                : ""
+                        }`
+                    );
+                }
+            }
+            lines.push(LIMIT_STATUSES_SHORT[item.status]);
+            readout = {
+                x: left + (items.indexOf(item) + 0.5) * band,
+                y: isFinite(item.percent) ? yOf(item.percent) : bottom - 6,
                 lines
             };
         }

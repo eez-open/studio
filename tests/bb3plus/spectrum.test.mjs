@@ -1,6 +1,6 @@
 // Tests of the spectrum and the harmonics of the BB3+ scope
-// (packages/instrument/bb3plus/spectrum.ts, spectrum-average.ts, run as
-// TypeScript by Node 23.6+):
+// (packages/instrument/bb3plus/spectrum.ts, spectrum-average.ts,
+// spectrum-limits.ts, run as TypeScript by Node 23.6+):
 //     node --test "tests/bb3plus/*.test.mjs"
 
 import { test } from "node:test";
@@ -12,6 +12,11 @@ import {
     MAX_SPECTRUM_SAMPLES
 } from "../../packages/instrument/bb3plus/spectrum.ts";
 import { SpectrumAverager } from "../../packages/instrument/bb3plus/spectrum-average.ts";
+import {
+    getClassALimit,
+    getClassLimits,
+    checkLimits
+} from "../../packages/instrument/bb3plus/spectrum-limits.ts";
 
 const WINDOWS = ["rectangular", "hann", "blackman-harris", "flat-top"];
 
@@ -531,4 +536,187 @@ test("IEC 61000-4-7 smoothing: a step rises with the time constant", () => {
     );
     // after 14 windows (2.8 s) 85 % of the step
     near(h3.rms / step, 1 - Math.pow(1 - 1 / alpha, 14), 1e-4, "rise");
+});
+
+// IEC 61000-3-2: the limits of the classes
+test("IEC 61000-3-2: the limits of the classes", () => {
+    // class A
+    near(getClassALimit(3), 2.3, 1e-12, "A H3");
+    near(getClassALimit(5), 1.14, 1e-12, "A H5");
+    near(getClassALimit(15), 0.15, 1e-12, "A H15");
+    near(getClassALimit(21), (0.15 * 15) / 21, 1e-12, "A H21");
+    near(getClassALimit(8), 0.23, 1e-12, "A H8");
+    near(getClassALimit(40), 0.046, 1e-12, "A H40");
+    assert.equal(getClassALimit(1), undefined);
+    assert.equal(getClassALimit(41), undefined);
+    // class B: 1.5 x class A
+    near(getClassLimits("B", NaN, NaN, NaN).limits[5], 1.71, 1e-12, "B H5");
+    // class D: per watt, at most class A; none up to 75 W, class A above 600 W
+    const d200 = getClassLimits("D", 200, NaN, NaN);
+    near(d200.limits[3], 0.68, 1e-12, "D 200 W H3");
+    near(d200.limits[13], (3.85 / 13) * 0.2, 1e-12, "D 200 W H13");
+    assert.equal(d200.limits[2], undefined);
+    near(getClassLimits("D", 600, NaN, NaN).limits[5], 1.14, 1e-12, "D H5");
+    assert.match(getClassLimits("D", 70, NaN, NaN).reason, /up to 75 W/);
+    const d700 = getClassLimits("D", 700, NaN, NaN);
+    near(d700.limits[3], 2.3, 1e-12, "D 700 W H3");
+    assert.match(d700.basis, /class A/);
+    assert.match(getClassLimits("D", NaN, NaN, NaN).reason, /active power/);
+    // class C above 25 W: % of the fundamental, H3 30 x the power factor
+    const c100 = getClassLimits("C", 100, 0.9, 0.5);
+    near(c100.limits[2], 0.01, 1e-12, "C H2");
+    near(c100.limits[3], 0.135, 1e-12, "C H3");
+    near(c100.limits[11], 0.015, 1e-12, "C H11");
+    assert.equal(c100.limits[4], undefined);
+    assert.match(getClassLimits("C", 100, NaN, 0.5).reason, /power factor/);
+    // class C up to 25 W: the power-related limits of class D
+    near(getClassLimits("C", 20, NaN, NaN).limits[3], 0.068, 1e-12, "C 20 W");
+});
+
+// A result with the harmonics (number: the mean, A), the highest smoothed
+// values (number: A, the mean if not given) if smoothed, harmonics up to
+// count, the RMS of the current.
+function limitResult(means, { smoothed = true, max = {}, count = 40 } = {}) {
+    const harmonics = [];
+    for (let number = 1; number <= count; number++) {
+        const mean = means[number] ?? 0;
+        harmonics.push({
+            number,
+            frequency: number * 50,
+            rms: mean,
+            percent: NaN,
+            phase: NaN,
+            smoothedMean: smoothed ? mean : undefined,
+            smoothedMax: smoothed ? (max[number] ?? mean) : undefined
+        });
+    }
+    return {
+        harmonics,
+        totalRms: means[1] ?? 1,
+        smoothed,
+        warning: undefined
+    };
+}
+
+function check(means, options = {}, limitOptions = {}) {
+    return checkLimits(limitResult(means, options), {
+        limitClass: "A",
+        currentScale: 1,
+        power: NaN,
+        powerFactor: NaN,
+        asStandard: true,
+        ...limitOptions
+    });
+}
+
+test("IEC 61000-3-2 check: the mean and the highest smoothed value", () => {
+    // H3 at 43 %, its highest smoothed value at 52 %
+    let result = check({ 1: 5, 3: 1 }, { max: { 3: 1.2 } });
+    assert.equal(result.verdict, "pass");
+    assert.equal(result.harmonics[3].status, "pass");
+    assert.equal(result.worst.number, 3);
+    near(result.harmonics[3].percent, 100 / 2.3, 1e-9, "H3 %");
+    // H5 above its limit (1.14 A)
+    result = check({ 1: 5, 5: 1.2 });
+    assert.equal(result.verdict, "fail");
+    assert.equal(result.harmonics[5].status, "fail");
+    // the mean within, the highest smoothed value above 150 %
+    result = check({ 1: 5, 5: 1 }, { max: { 5: 1.8 } });
+    assert.equal(result.harmonics[5].status, "fail");
+    // not smoothed: no 150 % check, a note
+    result = check({ 1: 5, 5: 1 }, { smoothed: false }, { asStandard: false });
+    assert.equal(result.verdict, "pass");
+    assert.match(result.notes.join(" "), /no 150 % check/);
+});
+
+test("IEC 61000-3-2 check: H21 to H39 up to 150 % with the POHC", () => {
+    const h23 = (0.15 * 15) / 23;
+    // H23 at 123 %, the POHC within its limit
+    let result = check({ 1: 5, 23: h23 * 1.23 });
+    assert.equal(result.harmonics[23].status, "allowed");
+    assert.equal(result.verdict, "pass");
+    assert.ok(result.pohc.ok);
+    // all of H21 to H39 at 110 %: the POHC above its limit
+    const means = { 1: 5 };
+    for (let number = 21; number <= 39; number += 2) {
+        means[number] = getClassALimit(number) * 1.1;
+    }
+    result = check(means);
+    assert.equal(result.pohc.ok, false);
+    assert.equal(result.harmonics[23].status, "fail");
+    assert.equal(result.verdict, "fail");
+    // above 150 %: never allowed
+    result = check({ 1: 5, 23: h23 * 1.6 });
+    assert.equal(result.harmonics[23].status, "fail");
+});
+
+test("IEC 61000-3-2 check: disregarded, incomplete, mA", () => {
+    // class C (100 W, 0.1 A): H2 at 200 % of its 2 mA limit, but below 5 mA
+    let result = check(
+        { 1: 0.1, 2: 0.004 },
+        {},
+        { limitClass: "C", power: 100, powerFactor: 1 }
+    );
+    assert.equal(result.harmonics[2].status, "ignored");
+    near(result.threshold, 0.005, 1e-12, "threshold");
+    assert.equal(result.verdict, "pass");
+    // up to H20 only: the limits from H21 are not checked
+    result = check({ 1: 5, 3: 1 }, { count: 20 });
+    assert.equal(result.verdict, "incomplete");
+    assert.equal(result.harmonics[21].status, "unmeasured");
+    assert.match(result.notes.join(" "), /from H21/);
+    // a trace in mA
+    result = check({ 1: 5000, 3: 1000 }, {}, { currentScale: 1e-3 });
+    near(result.harmonics[3].percent, 100 / 2.3, 1e-9, "mA");
+    // no fundamental, no harmonics
+    result = checkLimits(
+        {
+            harmonics: [],
+            totalRms: 1,
+            smoothed: false,
+            warning: "No fundamental"
+        },
+        {
+            limitClass: "A",
+            currentScale: 1,
+            power: NaN,
+            powerFactor: NaN,
+            asStandard: false
+        }
+    );
+    assert.equal(result.verdict, "none");
+    assert.equal(result.reason, "No fundamental");
+});
+
+test("the power of a voltage and the current", () => {
+    // 230 V, 1 A RMS, 60 degrees behind at 49.7 Hz: 115 W, power factor 0.5
+    const rate = 10000;
+    const count = 20000;
+    const current = signal(rate, count, [[Math.SQRT2, 49.7, -Math.PI / 3]]);
+    const voltage = signal(rate, count, [[230 * Math.SQRT2, 49.7]]);
+    const result = analyzeSpectrum(
+        current,
+        1 / rate,
+        {
+            window: "blackman-harris",
+            method: "sync",
+            harmonics: 40,
+            fundamental: 0
+        },
+        voltage
+    );
+    near(result.power.active, 115, 0.1, "P");
+    near(result.power.powerFactor, 0.5, 1e-3, "power factor");
+    near(result.power.voltageRms, 230, 0.05, "U");
+    near(result.power.currentRms, 1, 1e-3, "I");
+    // without a voltage: none
+    assert.equal(
+        analyzeSpectrum(current, 1 / rate, {
+            window: "blackman-harris",
+            method: "sync",
+            harmonics: 40,
+            fundamental: 0
+        }).power,
+        undefined
+    );
 });
