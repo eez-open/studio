@@ -1,5 +1,6 @@
 import os from "os";
 import fs from "fs";
+import path from "path";
 import {
     app,
     dialog,
@@ -52,7 +53,11 @@ function enableMenuItem(
 }
 
 async function openProjectWithFileDialog(focusedWindow: BaseWindow) {
+    const lastFolder = settings.lastOpenProjectFolder;
+
     const result = await dialog.showOpenDialog(focusedWindow, {
+        defaultPath:
+            lastFolder && fs.existsSync(lastFolder) ? lastFolder : undefined,
         properties: ["openFile"],
         filters: [
             { name: "EEZ Project", extensions: ["eez-project"] },
@@ -65,6 +70,10 @@ async function openProjectWithFileDialog(focusedWindow: BaseWindow) {
     });
     const filePaths = result.filePaths;
     if (filePaths && filePaths[0]) {
+        runInAction(() => {
+            settings.lastOpenProjectFolder = path.dirname(filePaths[0]);
+        });
+
         openFile(filePaths[0], focusedWindow, false);
     }
 }

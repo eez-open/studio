@@ -44,6 +44,9 @@ export interface IMruItem {
 class Settings {
     mru: IMruItem[] = [];
 
+    // folder of the last project picked in the File - Open dialog
+    lastOpenProjectFolder: string = "";
+
     windowStates: {
         [key: string]: WindowState;
     } = {};
@@ -94,6 +97,7 @@ class Settings {
 
         makeObservable(this, {
             mru: observable,
+            lastOpenProjectFolder: observable,
             windowStates: observable,
             activeDbPath: observable,
             dbPaths: observable,
@@ -153,6 +157,10 @@ class Settings {
             }
 
             this.mru = mru;
+        }
+
+        if (typeof settingsJs.lastOpenProjectFolder == "string") {
+            this.lastOpenProjectFolder = settingsJs.lastOpenProjectFolder;
         }
 
         if (settingsJs.windowStates != undefined) {
