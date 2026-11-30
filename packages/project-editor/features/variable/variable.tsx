@@ -87,8 +87,6 @@ import {
     getEnumTypeNameFromType,
     isArrayType,
     getArrayElementTypeFromType,
-    isBB3ModuleFieldType,
-    isBB3ModuleFieldFloatType,
     isIntegerType,
     isStructType
 } from "project-editor/features/variable/value-type";
@@ -116,7 +114,6 @@ import {
     BB3_MODULE_FIELD_TRACKING_ROLES,
     BB3_MODULE_FIELD_UNITS,
     getBB3ModuleFieldItemLabels,
-    hasBB3ModuleFieldChannel,
     isBB3ModuleField,
     isBB3ModuleFieldSampledType
 } from "project-editor/features/variable/bb3-module-field-unit";
@@ -128,8 +125,11 @@ import {
     isBB3ModuleFieldGroup,
     isBB3ModuleFieldGroupOrScalarType,
     isBB3ModuleFieldStructure,
-    isBB3ModuleFieldStructureRecursive
+    isBB3ModuleFieldStructureRecursive,
+    isBB3ModuleFieldPropertyUnused
 } from "project-editor/features/variable/bb3-module-field-groups";
+
+import { BB3ModuleFieldValuesProperty } from "project-editor/features/variable/BB3ModuleFieldValuesProperty";
 
 // The longest name of a module field: BB3+ keeps the module field values in
 // the profiles by name and reads at most this many characters of a name.
@@ -481,18 +481,24 @@ function isBB3ModuleFieldSampledDisabled(object: BB3ModuleFieldObject) {
     );
 }
 
-// the Sampled switch is shown and on: the properties of a sampled field
-// (Label, Color, Bits, Channel) are shown
-function isBB3ModuleFieldSampledOn(object: BB3ModuleFieldObject) {
-    return (
-        !isBB3ModuleFieldSampledDisabled(object) &&
-        !!object.bb3ModuleFieldSampled
-    );
-}
-
 // The module field properties, of a variable and of a member of a BB3 field
-// structure (the defaults of the fields of a group).
-function makeBB3ModuleFieldProperties(): PropertyInfo[] {
+// structure (the defaults of the fields of a group); the per-field values of a
+// group show the same ones. Shown as long as the object has the module field
+// properties and the field uses the property (isBB3ModuleFieldPropertyUnused).
+export function makeBB3ModuleFieldProperties(): PropertyInfo[] {
+    const disabled = (propertyName: string) => (object: BB3ModuleFieldObject) =>
+        isBB3ModuleFieldPropertyDisabled(object) ||
+        isBB3ModuleFieldPropertyUnused(
+            {
+                type: getBB3ModuleFieldObjectType(object),
+                bb3ModuleFieldDirection: object.bb3ModuleFieldDirection,
+                bb3ModuleFieldSampled: object.bb3ModuleFieldSampled,
+                bb3ModuleFieldMaxSampleRate: object.bb3ModuleFieldMaxSampleRate,
+                bb3ModuleFieldTrackingRole: object.bb3ModuleFieldTrackingRole
+            },
+            propertyName
+        );
+
     return [
         {
             name: "bb3ModuleFieldDirection",
@@ -500,7 +506,7 @@ function makeBB3ModuleFieldProperties(): PropertyInfo[] {
             type: PropertyType.Enum,
             enumItems: BB3_MODULE_FIELD_DIRECTIONS,
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: isBB3ModuleFieldPropertyDisabled
+            disabled: disabled("bb3ModuleFieldDirection")
         },
         {
             name: "bb3ModuleFieldUnit",
@@ -511,9 +517,7 @@ function makeBB3ModuleFieldProperties(): PropertyInfo[] {
                 label: unit.label
             })),
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: (object: BB3ModuleFieldObject) =>
-                isBB3ModuleFieldPropertyDisabled(object) ||
-                !isBB3ModuleFieldFloatType(getBB3ModuleFieldObjectType(object))
+            disabled: disabled("bb3ModuleFieldUnit")
         },
         {
             name: "bb3ModuleFieldResolution",
@@ -521,9 +525,7 @@ function makeBB3ModuleFieldProperties(): PropertyInfo[] {
             type: PropertyType.Number,
             isOptional: true,
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: (object: BB3ModuleFieldObject) =>
-                isBB3ModuleFieldPropertyDisabled(object) ||
-                !isBB3ModuleFieldFloatType(getBB3ModuleFieldObjectType(object))
+            disabled: disabled("bb3ModuleFieldResolution")
         },
         {
             name: "bb3ModuleFieldMin",
@@ -531,11 +533,7 @@ function makeBB3ModuleFieldProperties(): PropertyInfo[] {
             type: PropertyType.Number,
             isOptional: true,
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: (object: BB3ModuleFieldObject) =>
-                isBB3ModuleFieldPropertyDisabled(object) ||
-                object.bb3ModuleFieldDirection == "output" ||
-                getBB3ModuleFieldObjectType(object) == "boolean" ||
-                !isBB3ModuleFieldType(getBB3ModuleFieldObjectType(object))
+            disabled: disabled("bb3ModuleFieldMin")
         },
         {
             name: "bb3ModuleFieldMax",
@@ -543,11 +541,7 @@ function makeBB3ModuleFieldProperties(): PropertyInfo[] {
             type: PropertyType.Number,
             isOptional: true,
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: (object: BB3ModuleFieldObject) =>
-                isBB3ModuleFieldPropertyDisabled(object) ||
-                object.bb3ModuleFieldDirection == "output" ||
-                getBB3ModuleFieldObjectType(object) == "boolean" ||
-                !isBB3ModuleFieldType(getBB3ModuleFieldObjectType(object))
+            disabled: disabled("bb3ModuleFieldMax")
         },
         {
             name: "bb3ModuleFieldUpdatePeriod",
@@ -555,9 +549,7 @@ function makeBB3ModuleFieldProperties(): PropertyInfo[] {
             type: PropertyType.Number,
             isOptional: true,
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: (object: BB3ModuleFieldObject) =>
-                isBB3ModuleFieldPropertyDisabled(object) ||
-                object.bb3ModuleFieldDirection == "input"
+            disabled: disabled("bb3ModuleFieldUpdatePeriod")
         },
         {
             name: "bb3ModuleFieldSampled",
@@ -565,7 +557,7 @@ function makeBB3ModuleFieldProperties(): PropertyInfo[] {
             type: PropertyType.Boolean,
             checkboxStyleSwitch: true,
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: isBB3ModuleFieldSampledDisabled
+            disabled: disabled("bb3ModuleFieldSampled")
         },
         {
             name: "bb3ModuleFieldMaxSampleRate",
@@ -573,25 +565,21 @@ function makeBB3ModuleFieldProperties(): PropertyInfo[] {
             type: PropertyType.Number,
             isOptional: true,
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: (object: BB3ModuleFieldObject) =>
-                isBB3ModuleFieldSampledDisabled(object) ||
-                !object.bb3ModuleFieldSampled
+            disabled: disabled("bb3ModuleFieldMaxSampleRate")
         },
         {
             name: "bb3ModuleFieldLabel",
             displayName: "Label",
             type: PropertyType.String,
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: (object: BB3ModuleFieldObject) =>
-                !isBB3ModuleFieldSampledOn(object)
+            disabled: disabled("bb3ModuleFieldLabel")
         },
         {
             name: "bb3ModuleFieldColor",
             displayName: "Color",
             type: PropertyType.ThemedColor,
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: (object: BB3ModuleFieldObject) =>
-                !isBB3ModuleFieldSampledOn(object)
+            disabled: disabled("bb3ModuleFieldColor")
         },
         {
             name: "bb3ModuleFieldBits",
@@ -599,9 +587,7 @@ function makeBB3ModuleFieldProperties(): PropertyInfo[] {
             type: PropertyType.Number,
             isOptional: true,
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: (object: BB3ModuleFieldObject) =>
-                !isBB3ModuleFieldSampledOn(object) ||
-                !isIntegerType(getBB3ModuleFieldObjectType(object))
+            disabled: disabled("bb3ModuleFieldBits")
         },
         {
             name: "bb3ModuleFieldChannel",
@@ -609,21 +595,7 @@ function makeBB3ModuleFieldProperties(): PropertyInfo[] {
             type: PropertyType.Number,
             isOptional: true,
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: (object: BB3ModuleFieldObject) =>
-                isBB3ModuleFieldPropertyDisabled(object) ||
-                !(
-                    isBB3ModuleFieldSampledOn(object) ||
-                    hasBB3ModuleFieldChannel({
-                        type: getBB3ModuleFieldObjectType(object),
-                        bb3ModuleField: true,
-                        bb3ModuleFieldDirection: object.bb3ModuleFieldDirection,
-                        bb3ModuleFieldSampled: object.bb3ModuleFieldSampled,
-                        bb3ModuleFieldMaxSampleRate:
-                            object.bb3ModuleFieldMaxSampleRate,
-                        bb3ModuleFieldTrackingRole:
-                            object.bb3ModuleFieldTrackingRole
-                    })
-                )
+            disabled: disabled("bb3ModuleFieldChannel")
         },
         {
             name: "bb3ModuleFieldTrackingRole",
@@ -634,9 +606,7 @@ function makeBB3ModuleFieldProperties(): PropertyInfo[] {
                 label: role.label
             })),
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: (object: BB3ModuleFieldObject) =>
-                isBB3ModuleFieldPropertyDisabled(object) ||
-                object.bb3ModuleFieldDirection == "output"
+            disabled: disabled("bb3ModuleFieldTrackingRole")
         },
         {
             name: "bb3ModuleFieldLink",
@@ -647,9 +617,7 @@ function makeBB3ModuleFieldProperties(): PropertyInfo[] {
                 { id: "follower", label: "Written by the follower" }
             ],
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: (object: BB3ModuleFieldObject) =>
-                isBB3ModuleFieldPropertyDisabled(object) ||
-                object.bb3ModuleFieldDirection != "input-output"
+            disabled: disabled("bb3ModuleFieldLink")
         }
     ];
 }
@@ -1318,6 +1286,21 @@ export class Variable extends EezObject {
                 typeClass: BB3ModuleFieldValue,
                 isOptional: true,
                 hideInPropertyGrid: true
+            },
+            {
+                // the tree of the fields of a group and the properties of the
+                // selected one, set per field or from the member
+                name: "bb3ModuleFieldValuesEditor",
+                displayName: "Per-field values",
+                type: PropertyType.Any,
+                computed: true,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+                propertyGridRowComponent: BB3ModuleFieldValuesProperty,
+                skipSearch: true,
+                hideInPropertyGrid: (variable: Variable) =>
+                    isBB3ModuleFieldSwitchDisabled(variable) ||
+                    !isBB3ModuleField(variable) ||
+                    !isBB3ModuleFieldGroup(variable)
             },
             {
                 name: "bb3ScriptLabel",

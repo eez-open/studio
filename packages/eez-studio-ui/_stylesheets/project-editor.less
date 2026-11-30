@@ -3183,6 +3183,101 @@
     }
 }
 
+// the per-field values of a BB3 module field group (BB3ModuleFieldValuesProperty)
+.EezStudio_BB3ModuleFieldValues {
+    display: flex;
+    width: 100%;
+
+    & > div {
+        border: 1px solid @panelBorderColor;
+        overflow: hidden;
+    }
+
+    // the tree: scrolls when it is higher than the property grid (its max
+    // height is set from the height of the property grid)
+    & > div:nth-child(1) {
+        border-top-left-radius: var(--bs-border-radius);
+        border-bottom-left-radius: var(--bs-border-radius);
+        overflow-y: auto;
+        min-width: 140px;
+    }
+
+    & > div:nth-child(2) {
+        border-left: none;
+        border-top-right-radius: var(--bs-border-radius);
+        border-bottom-right-radius: var(--bs-border-radius);
+        flex: 1;
+    }
+
+    .EezStudio_SimpleTree {
+        padding: 0;
+        border: 0;
+        .EezStudio_TreeRow {
+            font-size: 85%;
+            &.element {
+                cursor: default;
+                .EezStudio_TreeRowTriangle {
+                    cursor: pointer;
+                }
+            }
+            &.modified {
+                font-weight: bold;
+            }
+        }
+
+        .EezStudio_TreeRowTriangle {
+            &.EezStudio_Expanded {
+                transform: translate(1px, -1px) rotate(90deg);
+            }
+        }
+    }
+
+    .EezStudio_BB3ModuleFieldValues_Path {
+        padding: 4px 5px;
+        font-size: 85%;
+        font-weight: bold;
+        border-bottom: 1px solid @panelBorderColor;
+        span {
+            margin-left: 8px;
+            font-weight: normal;
+            opacity: 0.5;
+        }
+    }
+
+    // a property: the name, the value and the property menu (set per field or
+    // inherited from the member)
+    .EezStudio_BB3ModuleFieldValues_Property {
+        padding-left: 5px;
+        padding-right: 2px;
+        display: flex;
+        align-items: center;
+
+        .EezStudio_BB3ModuleFieldValues_Name {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            width: 40%;
+            padding: 4px;
+            font-size: 95%;
+        }
+
+        &.modified .EezStudio_BB3ModuleFieldValues_Name {
+            font-weight: bold;
+        }
+
+        .EezStudio_BB3ModuleFieldValues_Value {
+            padding-bottom: 2px;
+            flex: 1;
+            min-width: 0;
+        }
+
+        .EezStudio_PropertyMenu {
+            flex: 0 0 20px;
+            margin-left: 2px;
+        }
+    }
+}
+
 .EezStudio_LVGLWidgetGeometryProperty {
     width: 100%;
 

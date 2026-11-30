@@ -21,9 +21,15 @@ import {
     getArrayElementTypeFromType,
     getStructureFromType,
     isArrayType,
-    isBB3ModuleFieldType
+    isBB3ModuleFieldFloatType,
+    isBB3ModuleFieldType,
+    isIntegerType
 } from "project-editor/features/variable/value-type";
-import { isBB3ModuleField } from "project-editor/features/variable/bb3-module-field-unit";
+import {
+    hasBB3ModuleFieldChannel,
+    isBB3ModuleField,
+    isBB3ModuleFieldSampledType
+} from "project-editor/features/variable/bb3-module-field-unit";
 import { getName, NamingConvention } from "project-editor/project/assets";
 
 // The module field properties, the ones a field in a group can have per field.
@@ -75,10 +81,70 @@ export interface BB3ModuleField {
     // a field of a group: the group variable, undefined for a variable outside
     // a group (the field is the variable)
     group?: Variable;
-    // a field of a group: the object each property comes from, the member of
-    // the structure (the variable for an array of a scalar) or the values of
-    // the field set in the variable
+    // a field of a group: the member of the structure it is made from (the
+    // variable for an array of a scalar), with the properties not set per field
+    member?: Variable | StructureField;
+    // a field of a group: the object each property comes from, the member or
+    // the values of the field set in the variable
     sources?: Record<BB3ModuleFieldElementProperty, EezObject>;
+}
+
+// The values the module field properties of a field depend on (type: the
+// scalar type).
+export interface BB3ModuleFieldRuleValues {
+    type: string;
+    bb3ModuleFieldDirection: string | undefined;
+    bb3ModuleFieldSampled: boolean | undefined;
+    bb3ModuleFieldMaxSampleRate: number | undefined;
+    bb3ModuleFieldTrackingRole: string | undefined;
+}
+
+// A module field property the field doesn't use with these values (e.g. the
+// unit of an integer field, the label of a field that isn't sampled): the
+// property grid and the per-field values of a group don't show it.
+export function isBB3ModuleFieldPropertyUnused(
+    field: BB3ModuleFieldRuleValues,
+    propertyName: string
+) {
+    const sampledUnused =
+        field.bb3ModuleFieldDirection == "input" ||
+        !isBB3ModuleFieldSampledType(field.type);
+    const sampledOn = !sampledUnused && !!field.bb3ModuleFieldSampled;
+
+    switch (propertyName) {
+        case "bb3ModuleFieldUnit":
+        case "bb3ModuleFieldResolution":
+            return !isBB3ModuleFieldFloatType(field.type);
+        case "bb3ModuleFieldMin":
+        case "bb3ModuleFieldMax":
+            return (
+                field.bb3ModuleFieldDirection == "output" ||
+                field.type == "boolean" ||
+                !isBB3ModuleFieldType(field.type)
+            );
+        case "bb3ModuleFieldUpdatePeriod":
+            return field.bb3ModuleFieldDirection == "input";
+        case "bb3ModuleFieldSampled":
+            return sampledUnused;
+        case "bb3ModuleFieldMaxSampleRate":
+            return sampledUnused || !field.bb3ModuleFieldSampled;
+        case "bb3ModuleFieldLabel":
+        case "bb3ModuleFieldColor":
+            return !sampledOn;
+        case "bb3ModuleFieldBits":
+            return !sampledOn || !isIntegerType(field.type);
+        case "bb3ModuleFieldChannel":
+            return !(
+                sampledOn ||
+                hasBB3ModuleFieldChannel({ ...field, bb3ModuleField: true })
+            );
+        case "bb3ModuleFieldTrackingRole":
+            return field.bb3ModuleFieldDirection == "output";
+        case "bb3ModuleFieldLink":
+            return field.bb3ModuleFieldDirection != "input-output";
+        default:
+            return false;
+    }
 }
 
 // a structure with the "BB3 field structure" switch on: the type of a group or
@@ -235,6 +301,7 @@ function addElementFields(
             type,
             bb3ModuleField: true,
             group: variable,
+            member: source,
             sources: {}
         };
         for (const property of BB3_MODULE_FIELD_ELEMENT_PROPERTIES) {
