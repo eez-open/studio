@@ -1,8 +1,9 @@
 // Generates the BB3 module fields of a BB3 module: the global variables of the
 // project with the "Module field" switch on, exchanged with BB3+ as module fields (tag
-// BB3_MODULE_FIELD_TAG_START + index). The module firmware includes the
-// generic runtime bb3-module.c (eez-bb3plus-cm5-firmware/eez-bb3plus-module-
-// interface), which uses these definitions by their fixed names.
+// BB3_MODULE_FIELD_TAG_START + index). The module firmware passes these
+// definitions to the generic runtime bb3-module.c (eez-bb3plus-cm5-firmware/
+// eez-bb3plus-module-interface) in bb3_config_t, see BB3_FIELDS_CONFIG and
+// BB3_FIRMWARE_INFO_INIT in bb3-module.h.
 //   BB3_MODULE_FIELDS_DECL - identity of the module (for the description of the
 //                     firmware), index enum, module_fields_t (one member per
 //                     field) and the declarations of module_fields and
