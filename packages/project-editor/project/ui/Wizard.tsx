@@ -202,6 +202,10 @@ function createBB3ScriptProject() {
                 imports: [],
                 flowSupport: false,
                 displayBorderRadius: 0,
+                // the bitmaps as BB3+ draws them (32 bit RGB, like its own
+                // projects)
+                colorBpp: "32",
+                bitmapColorFormat: "RGB",
                 resourceFiles: [],
                 hiddenWidgetLines: "dimmed",
                 dimmedLinesOpacity: "20"

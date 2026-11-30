@@ -1718,10 +1718,19 @@ export class Assets {
 
         // native variables have no value in the editor, the editor build
         // replaces the expression (see EditorBuild)
+        // A native variable of its own in a BB3+ Script is not a data item of
+        // the main assets (a positive id there is a variable of BB3+): the
+        // widget evaluates the expression, the flow gives the variable.
         if (this.projectStore.projectTypeTraits.isFirmware && !this.editorBuild) {
             let expression = getProperty(widget, propertyName).trim();
             const globalVariableIndex = this.nativeGlobalVariables.findIndex(globalVariable => globalVariable.name == expression);
-            if (globalVariableIndex != -1) {
+            if (
+                globalVariableIndex != -1 &&
+                !(
+                    this.projectStore.projectTypeTraits.isBB3Script &&
+                    getProject(this.nativeGlobalVariables[globalVariableIndex]) == this.projectStore.project
+                )
+            ) {
                 return globalVariableIndex + 1;
             }
         }
