@@ -89,7 +89,8 @@ import {
     getArrayElementTypeFromType,
     isBB3ModuleFieldType,
     isBB3ModuleFieldFloatType,
-    isIntegerType
+    isIntegerType,
+    isStructType
 } from "project-editor/features/variable/value-type";
 import {
     FLOW_ITERATOR_INDEXES_VARIABLE,
@@ -119,6 +120,20 @@ import {
     isBB3ModuleField,
     isBB3ModuleFieldSampledType
 } from "project-editor/features/variable/bb3-module-field-unit";
+import {
+    BB3_MODULE_FIELD_ELEMENT_PROPERTIES,
+    type BB3ModuleField,
+    getBB3ModuleFieldArrayCount,
+    getBB3ModuleFieldsOfVariable,
+    isBB3ModuleFieldGroup,
+    isBB3ModuleFieldGroupOrScalarType,
+    isBB3ModuleFieldStructure,
+    isBB3ModuleFieldStructureRecursive
+} from "project-editor/features/variable/bb3-module-field-groups";
+
+// The longest name of a module field: BB3+ keeps the module field values in
+// the profiles by name and reads at most this many characters of a name.
+const BB3_MODULE_FIELD_NAME_MAX_LENGTH = 99;
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -370,11 +385,16 @@ export const NativeVariableImplementationInfoPropertyUI = observer(
 type BB3ModuleFieldDirection = "input" | "output" | "input-output" | undefined;
 
 // The BB3 module field properties of a global variable in a project with BB3
-// module metadata. No position: after the properties without a group.
+// module metadata, and of a member of a BB3 field structure. No position:
+// after the properties without a group.
 const bb3ModuleFieldPropertyGridGroup: IPropertyGridGroupDefinition = {
     id: "bb3-module-field",
     title: "BB3 Module Field"
 };
+
+// A module field variable or a member of a BB3 field structure: the objects
+// with the module field properties.
+type BB3ModuleFieldObject = Variable | StructureField;
 
 // the "Module field" switch is shown for the global variables of a project
 // with BB3 module metadata
@@ -385,115 +405,400 @@ function isBB3ModuleFieldSwitchDisabled(variable: Variable) {
     );
 }
 
-// the other BB3 module field properties are shown while the switch is on
-function isBB3ModuleFieldPropertyDisabled(variable: Variable) {
+// the structure of a member
+function getStructureOfField(field: StructureField) {
+    return getParent(getParent(field)) as Structure;
+}
+
+// a member of a BB3 field structure in a project with BB3 module metadata
+function isMemberOfBB3ModuleFieldStructure(field: StructureField) {
     return (
-        isBB3ModuleFieldSwitchDisabled(variable) || !isBB3ModuleField(variable)
+        !!ProjectEditor.getProject(field).bb3ModuleMetadata &&
+        isBB3ModuleFieldStructure(getStructureOfField(field))
+    );
+}
+
+// a structure or an array of a structure: the module field properties are in
+// the members of the structure
+function isBB3ModuleFieldStructType(type: string) {
+    const elementType = isArrayType(type)
+        ? getArrayElementTypeFromType(type)
+        : type;
+    return !!elementType && !!isStructType(elementType);
+}
+
+// the type of the fields of the object: the element type of an array
+function getBB3ModuleFieldObjectType(object: BB3ModuleFieldObject) {
+    return isArrayType(object.type)
+        ? getArrayElementTypeFromType(object.type) ?? object.type
+        : object.type;
+}
+
+// The other module field properties are shown while the switch is on, and in
+// a member of a BB3 field structure. Not in a structure or an array of a
+// structure (a group of the structure): its members have them.
+function isBB3ModuleFieldPropertyDisabled(object: BB3ModuleFieldObject) {
+    if (object instanceof StructureField) {
+        return (
+            !isMemberOfBB3ModuleFieldStructure(object) ||
+            isBB3ModuleFieldStructType(object.type)
+        );
+    }
+    return (
+        isBB3ModuleFieldSwitchDisabled(object) ||
+        !isBB3ModuleField(object) ||
+        isBB3ModuleFieldStructType(object.type)
+    );
+}
+
+// a module field variable that is an array (a group): its size is the
+// number of elements
+function isBB3ModuleFieldArray(variable: Variable) {
+    return (
+        !isBB3ModuleFieldSwitchDisabled(variable) &&
+        isBB3ModuleField(variable) &&
+        isArrayType(variable.type)
+    );
+}
+
+// a module field variable of a structure or an array of a structure: the
+// default values, Persistent and the other module field properties are in the
+// members of the structure
+function isBB3ModuleFieldStructGroup(variable: Variable) {
+    return (
+        !isBB3ModuleFieldSwitchDisabled(variable) &&
+        isBB3ModuleField(variable) &&
+        isBB3ModuleFieldStructType(variable.type)
     );
 }
 
 // Sampled: a field that the module changes, with a type that can be sampled
-function isBB3ModuleFieldSampledDisabled(variable: Variable) {
+function isBB3ModuleFieldSampledDisabled(object: BB3ModuleFieldObject) {
     return (
-        isBB3ModuleFieldPropertyDisabled(variable) ||
-        variable.bb3ModuleFieldDirection == "input" ||
-        !isBB3ModuleFieldSampledType(variable.type)
+        isBB3ModuleFieldPropertyDisabled(object) ||
+        object.bb3ModuleFieldDirection == "input" ||
+        !isBB3ModuleFieldSampledType(getBB3ModuleFieldObjectType(object))
     );
 }
 
 // the Sampled switch is shown and on: the properties of a sampled field
-// (Label, Color, Bits, Channel) are shown and checked
-function isBB3ModuleFieldSampledOn(variable: Variable) {
+// (Label, Color, Bits, Channel) are shown
+function isBB3ModuleFieldSampledOn(object: BB3ModuleFieldObject) {
     return (
-        !isBB3ModuleFieldSampledDisabled(variable) &&
-        !!variable.bb3ModuleFieldSampled
+        !isBB3ModuleFieldSampledDisabled(object) &&
+        !!object.bb3ModuleFieldSampled
     );
 }
 
+// The module field properties, of a variable and of a member of a BB3 field
+// structure (the defaults of the fields of a group).
+function makeBB3ModuleFieldProperties(): PropertyInfo[] {
+    return [
+        {
+            name: "bb3ModuleFieldDirection",
+            displayName: "Direction",
+            type: PropertyType.Enum,
+            enumItems: BB3_MODULE_FIELD_DIRECTIONS,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: isBB3ModuleFieldPropertyDisabled
+        },
+        {
+            name: "bb3ModuleFieldUnit",
+            displayName: "Unit",
+            type: PropertyType.Enum,
+            enumItems: BB3_MODULE_FIELD_UNITS.map(unit => ({
+                id: unit.id,
+                label: unit.label
+            })),
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: (object: BB3ModuleFieldObject) =>
+                isBB3ModuleFieldPropertyDisabled(object) ||
+                !isBB3ModuleFieldFloatType(getBB3ModuleFieldObjectType(object))
+        },
+        {
+            name: "bb3ModuleFieldResolution",
+            displayName: "Resolution",
+            type: PropertyType.Number,
+            isOptional: true,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: (object: BB3ModuleFieldObject) =>
+                isBB3ModuleFieldPropertyDisabled(object) ||
+                !isBB3ModuleFieldFloatType(getBB3ModuleFieldObjectType(object))
+        },
+        {
+            name: "bb3ModuleFieldMin",
+            displayName: "Min",
+            type: PropertyType.Number,
+            isOptional: true,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: (object: BB3ModuleFieldObject) =>
+                isBB3ModuleFieldPropertyDisabled(object) ||
+                object.bb3ModuleFieldDirection == "output" ||
+                getBB3ModuleFieldObjectType(object) == "boolean" ||
+                !isBB3ModuleFieldType(getBB3ModuleFieldObjectType(object))
+        },
+        {
+            name: "bb3ModuleFieldMax",
+            displayName: "Max",
+            type: PropertyType.Number,
+            isOptional: true,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: (object: BB3ModuleFieldObject) =>
+                isBB3ModuleFieldPropertyDisabled(object) ||
+                object.bb3ModuleFieldDirection == "output" ||
+                getBB3ModuleFieldObjectType(object) == "boolean" ||
+                !isBB3ModuleFieldType(getBB3ModuleFieldObjectType(object))
+        },
+        {
+            name: "bb3ModuleFieldUpdatePeriod",
+            displayName: "Update period (ms)",
+            type: PropertyType.Number,
+            isOptional: true,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: (object: BB3ModuleFieldObject) =>
+                isBB3ModuleFieldPropertyDisabled(object) ||
+                object.bb3ModuleFieldDirection == "input"
+        },
+        {
+            name: "bb3ModuleFieldSampled",
+            displayName: "Sampled",
+            type: PropertyType.Boolean,
+            checkboxStyleSwitch: true,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: isBB3ModuleFieldSampledDisabled
+        },
+        {
+            name: "bb3ModuleFieldMaxSampleRate",
+            displayName: "Max sample rate (S/s)",
+            type: PropertyType.Number,
+            isOptional: true,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: (object: BB3ModuleFieldObject) =>
+                isBB3ModuleFieldSampledDisabled(object) ||
+                !object.bb3ModuleFieldSampled
+        },
+        {
+            name: "bb3ModuleFieldLabel",
+            displayName: "Label",
+            type: PropertyType.String,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: (object: BB3ModuleFieldObject) =>
+                !isBB3ModuleFieldSampledOn(object)
+        },
+        {
+            name: "bb3ModuleFieldColor",
+            displayName: "Color",
+            type: PropertyType.ThemedColor,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: (object: BB3ModuleFieldObject) =>
+                !isBB3ModuleFieldSampledOn(object)
+        },
+        {
+            name: "bb3ModuleFieldBits",
+            displayName: `Bits (1 - ${BB3_MODULE_FIELD_MAX_BITS})`,
+            type: PropertyType.Number,
+            isOptional: true,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: (object: BB3ModuleFieldObject) =>
+                !isBB3ModuleFieldSampledOn(object) ||
+                !isIntegerType(getBB3ModuleFieldObjectType(object))
+        },
+        {
+            name: "bb3ModuleFieldChannel",
+            displayName: "Channel (module channel index)",
+            type: PropertyType.Number,
+            isOptional: true,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: (object: BB3ModuleFieldObject) =>
+                isBB3ModuleFieldPropertyDisabled(object) ||
+                !(
+                    isBB3ModuleFieldSampledOn(object) ||
+                    hasBB3ModuleFieldChannel({
+                        type: getBB3ModuleFieldObjectType(object),
+                        bb3ModuleField: true,
+                        bb3ModuleFieldDirection: object.bb3ModuleFieldDirection,
+                        bb3ModuleFieldSampled: object.bb3ModuleFieldSampled,
+                        bb3ModuleFieldMaxSampleRate:
+                            object.bb3ModuleFieldMaxSampleRate,
+                        bb3ModuleFieldTrackingRole:
+                            object.bb3ModuleFieldTrackingRole
+                    })
+                )
+        },
+        {
+            name: "bb3ModuleFieldTrackingRole",
+            displayName: "Tracking role",
+            type: PropertyType.Enum,
+            enumItems: BB3_MODULE_FIELD_TRACKING_ROLES.map(role => ({
+                id: role.id,
+                label: role.label
+            })),
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: (object: BB3ModuleFieldObject) =>
+                isBB3ModuleFieldPropertyDisabled(object) ||
+                object.bb3ModuleFieldDirection == "output"
+        },
+        {
+            name: "bb3ModuleFieldLink",
+            displayName: "Link (copied to the coupled module)",
+            type: PropertyType.Enum,
+            enumItems: [
+                { id: "leader", label: "Written by the leader" },
+                { id: "follower", label: "Written by the follower" }
+            ],
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: (object: BB3ModuleFieldObject) =>
+                isBB3ModuleFieldPropertyDisabled(object) ||
+                object.bb3ModuleFieldDirection != "input-output"
+        }
+    ];
+}
+
+// The checks of a module field fails with the text of the problem and the
+// property it is in (notSet: the property is not set).
+type BB3ModuleFieldReport = (
+    text: string,
+    propertyName: string,
+    notSet?: boolean
+) => void;
+
+// the Sampled switch is on in the field and the field can be sampled
+function isBB3ModuleFieldSampledOnInField(field: BB3ModuleField) {
+    return (
+        !!field.bb3ModuleFieldSampled &&
+        field.bb3ModuleFieldDirection != "input" &&
+        isBB3ModuleFieldSampledType(field.type)
+    );
+}
+
+// The checks of the module field properties of a field: a variable outside a
+// group or a field of a group.
+function checkBB3ModuleFieldProperties(
+    project: Project,
+    field: BB3ModuleField,
+    report: BB3ModuleFieldReport,
+    checkColor: (messages: IMessage[]) => void
+) {
+    if (field.name.length > BB3_MODULE_FIELD_NAME_MAX_LENGTH) {
+        report(
+            `A module field name can have at most ${BB3_MODULE_FIELD_NAME_MAX_LENGTH} characters`,
+            "name"
+        );
+    }
+
+    if (!field.bb3ModuleFieldDirection) {
+        report("Direction not set", "bb3ModuleFieldDirection", true);
+    }
+
+    if (
+        isBB3ModuleFieldSampledOnInField(field) &&
+        !(
+            field.bb3ModuleFieldMaxSampleRate != undefined &&
+            field.bb3ModuleFieldMaxSampleRate > 0
+        )
+    ) {
+        report(
+            `A sampled BB3 module field needs a max sample rate greater than 0`,
+            "bb3ModuleFieldMaxSampleRate"
+        );
+    }
+
+    if (isBB3ModuleFieldSampledOnInField(field)) {
+        checkBB3ModuleFieldSampled(project, field, report, checkColor);
+    }
+
+    if (
+        field.bb3ModuleFieldMin != undefined &&
+        field.bb3ModuleFieldMax != undefined &&
+        field.bb3ModuleFieldMin > field.bb3ModuleFieldMax
+    ) {
+        report(`BB3 module field min is greater than max`, "bb3ModuleFieldMin");
+    }
+}
+
 // the checks of the Label, Color, Bits and Channel of a sampled field
-function checkBB3ModuleFieldSampled(variable: Variable, messages: IMessage[]) {
-    const label = variable.bb3ModuleFieldLabel;
+function checkBB3ModuleFieldSampled(
+    project: Project,
+    field: BB3ModuleField,
+    report: BB3ModuleFieldReport,
+    checkColor: (messages: IMessage[]) => void
+) {
+    const label = field.bb3ModuleFieldLabel;
     if (!label) {
-        messages.push(propertyNotSetMessage(variable, "bb3ModuleFieldLabel"));
+        report("Label not set", "bb3ModuleFieldLabel", true);
     } else {
-        const isBitField = isIntegerType(variable.type);
-        const bits = variable.bb3ModuleFieldBits ?? BB3_MODULE_FIELD_MAX_BITS;
+        const isBitField = isIntegerType(field.type);
+        const bits = field.bb3ModuleFieldBits ?? BB3_MODULE_FIELD_MAX_BITS;
         const length = label.length + (isBitField ? String(bits).length : 0);
         if (!/^[A-Za-z0-9_]+$/.test(label)) {
-            messages.push(
-                new Message(
-                    MessageType.ERROR,
-                    `A label can have only letters, digits and "_"`,
-                    getChildOfObject(variable, "bb3ModuleFieldLabel")
-                )
+            report(
+                `A label can have only letters, digits and "_"`,
+                "bb3ModuleFieldLabel"
             );
         } else if (length > BB3_MODULE_FIELD_LABEL_MAX_LENGTH) {
-            messages.push(
-                new Message(
-                    MessageType.ERROR,
-                    `A label can have at most ${BB3_MODULE_FIELD_LABEL_MAX_LENGTH} characters` +
-                        (isBitField ? `, with the bit number` : ""),
-                    getChildOfObject(variable, "bb3ModuleFieldLabel")
-                )
+            report(
+                `A label can have at most ${BB3_MODULE_FIELD_LABEL_MAX_LENGTH} characters` +
+                    (isBitField ? `, with the bit number` : ""),
+                "bb3ModuleFieldLabel"
             );
         } else {
-            const others = getBB3ModuleFieldLabelsOfChannel(variable);
-            const same = getBB3ModuleFieldItemLabels(variable).find(itemLabel =>
+            const others = getBB3ModuleFieldLabelsOfChannel(project, field);
+            const same = getBB3ModuleFieldItemLabels(field).find(itemLabel =>
                 others.has(itemLabel.toUpperCase())
             );
             if (same) {
-                messages.push(
-                    new Message(
-                        MessageType.ERROR,
-                        `Another sampled field of channel ${
-                            variable.bb3ModuleFieldChannel ?? "(not set)"
-                        } has the label "${same}"`,
-                        getChildOfObject(variable, "bb3ModuleFieldLabel")
-                    )
+                report(
+                    `Another sampled field of channel ${
+                        field.bb3ModuleFieldChannel ?? "(not set)"
+                    } has the label "${same}"`,
+                    "bb3ModuleFieldLabel"
                 );
             }
         }
     }
 
-    if (!variable.bb3ModuleFieldColor) {
-        messages.push(propertyNotSetMessage(variable, "bb3ModuleFieldColor"));
+    if (!field.bb3ModuleFieldColor) {
+        report("Color not set", "bb3ModuleFieldColor", true);
     } else {
-        checkModuleColorProperty(variable, "bb3ModuleFieldColor", messages);
+        const messages: IMessage[] = [];
+        checkColor(messages);
+        for (const message of messages) {
+            report(message.text, "bb3ModuleFieldColor");
+        }
     }
 
     if (
-        isIntegerType(variable.type) &&
-        variable.bb3ModuleFieldBits != undefined &&
+        isIntegerType(field.type) &&
+        field.bb3ModuleFieldBits != undefined &&
         !(
-            Number.isInteger(variable.bb3ModuleFieldBits) &&
-            variable.bb3ModuleFieldBits >= 1 &&
-            variable.bb3ModuleFieldBits <= BB3_MODULE_FIELD_MAX_BITS
+            Number.isInteger(field.bb3ModuleFieldBits) &&
+            field.bb3ModuleFieldBits >= 1 &&
+            field.bb3ModuleFieldBits <= BB3_MODULE_FIELD_MAX_BITS
         )
     ) {
-        messages.push(
-            new Message(
-                MessageType.ERROR,
-                `Bits must be an integer from 1 to ${BB3_MODULE_FIELD_MAX_BITS}`,
-                getChildOfObject(variable, "bb3ModuleFieldBits")
-            )
+        report(
+            `Bits must be an integer from 1 to ${BB3_MODULE_FIELD_MAX_BITS}`,
+            "bb3ModuleFieldBits"
         );
     }
 
-    if (variable.bb3ModuleFieldChannel == undefined) {
-        messages.push(propertyNotSetMessage(variable, "bb3ModuleFieldChannel"));
+    if (field.bb3ModuleFieldChannel == undefined) {
+        report("Channel not set", "bb3ModuleFieldChannel", true);
     }
 }
 
 // the sampled fields of the project whose labels must differ from the labels
-// of the variable: the other sampled fields of the same module channel
-function getBB3ModuleFieldLabelsOfChannel(variable: Variable) {
-    const project = ProjectEditor.getProject(variable);
+// of the field: the other sampled fields of the same module channel
+function getBB3ModuleFieldLabelsOfChannel(
+    project: Project,
+    field: BB3ModuleField
+) {
     const labels = new Set<string>();
-    for (const other of project.variables.globalVariables) {
+    for (const other of project.bb3ModuleMetadata?.bb3ModuleFields ?? []) {
         if (
-            other != variable &&
-            isBB3ModuleFieldSampledOn(other) &&
-            other.bb3ModuleFieldChannel == variable.bb3ModuleFieldChannel
+            other.name != field.name &&
+            isBB3ModuleFieldSampledOnInField(other) &&
+            other.bb3ModuleFieldChannel == field.bb3ModuleFieldChannel
         ) {
             for (const label of getBB3ModuleFieldItemLabels(other)) {
                 labels.add(label.toUpperCase());
@@ -501,6 +806,107 @@ function getBB3ModuleFieldLabelsOfChannel(variable: Variable) {
         }
     }
     return labels;
+}
+
+// The checks of a module field variable that is a group: its type and size,
+// the module field properties of each of its fields (reported on the
+// variable, with the path of the field) and its per-field values.
+function checkBB3ModuleFieldGroup(variable: Variable, messages: IMessage[]) {
+    const project = ProjectEditor.getProject(variable);
+    const projectStore = getProjectStore(variable);
+
+    if (
+        isArrayType(variable.type) &&
+        getBB3ModuleFieldArrayCount(variable.size) == 0
+    ) {
+        messages.push(
+            new Message(
+                MessageType.ERROR,
+                `Array size must be an integer greater than zero`,
+                getChildOfObject(variable, "size")
+            )
+        );
+    }
+
+    const fields = getBB3ModuleFieldsOfVariable(project, variable);
+    if (fields.length == 0) {
+        messages.push(
+            new Message(
+                MessageType.ERROR,
+                `The group has no module fields`,
+                variable
+            )
+        );
+    }
+
+    for (const field of fields) {
+        const report: BB3ModuleFieldReport = text => {
+            messages.push(
+                new Message(
+                    MessageType.ERROR,
+                    `${field.name}: ${text}`,
+                    variable
+                )
+            );
+        };
+
+        checkBB3ModuleFieldProperties(project, field, report, messages => {
+            const source = field.sources?.bb3ModuleFieldColor;
+            if (source) {
+                checkModuleColorProperty(source, "bb3ModuleFieldColor", messages);
+            }
+        });
+
+        // the default value of a field of a structure or set per field (the
+        // default value of an array of a scalar is checked as the one of a
+        // variable)
+        if (
+            field.defaultValue &&
+            projectStore.projectTypeTraits.hasFlowSupport &&
+            isBB3ModuleFieldStructType(variable.type)
+        ) {
+            try {
+                const { value, valueType } = evalConstantExpression(
+                    project,
+                    field.defaultValue
+                );
+                const error = isValueTypeOf(
+                    project,
+                    value,
+                    valueType,
+                    field.type
+                );
+                if (error) {
+                    report(`Default value: ${error}`, "defaultValue");
+                }
+            } catch (err: any) {
+                report(`Default value: ${err.toString()}`, "defaultValue");
+            }
+        }
+    }
+
+    const paths = new Set(fields.map(field => field.name));
+    const set = new Set<string>();
+    for (const value of variable.bb3ModuleFieldValues ?? []) {
+        if (!paths.has(value.path)) {
+            messages.push(
+                new Message(
+                    MessageType.ERROR,
+                    `Per-field values of "${value.path}": the group has no such field`,
+                    value
+                )
+            );
+        } else if (set.has(value.path)) {
+            messages.push(
+                new Message(
+                    MessageType.ERROR,
+                    `Per-field values of "${value.path}" set twice`,
+                    value
+                )
+            );
+        }
+        set.add(value.path);
+    }
 }
 
 // The native flag of a global variable in a project with flow. A project
@@ -558,6 +964,84 @@ export function isBB3ScriptVariableNumber(variable: Variable) {
 
 ////////////////////////////////////////////////////////////////////////////////
 
+// The module field properties of one field of a group (path, e.g.
+// "ain[1].value") that differ from the member of the structure: only the set
+// ones are saved.
+export class BB3ModuleFieldValue extends EezObject {
+    path: string;
+    bb3ModuleFieldDirection: BB3ModuleFieldDirection;
+    bb3ModuleFieldUnit: string | undefined;
+    bb3ModuleFieldResolution: number | undefined;
+    bb3ModuleFieldMin: number | undefined;
+    bb3ModuleFieldMax: number | undefined;
+    bb3ModuleFieldUpdatePeriod: number | undefined;
+    persistent: boolean | undefined;
+    defaultValue: string | undefined;
+    bb3ModuleFieldSampled: boolean | undefined;
+    bb3ModuleFieldMaxSampleRate: number | undefined;
+    bb3ModuleFieldLabel: string | undefined;
+    bb3ModuleFieldColor: string | undefined;
+    bb3ModuleFieldBits: number | undefined;
+    bb3ModuleFieldChannel: number | undefined;
+    bb3ModuleFieldTrackingRole: string | undefined;
+    bb3ModuleFieldLink: string | undefined;
+
+    static classInfo: ClassInfo = {
+        properties: [
+            {
+                name: "path",
+                type: PropertyType.String
+            },
+            ...BB3_MODULE_FIELD_ELEMENT_PROPERTIES.map(name => ({
+                name,
+                type:
+                    name == "persistent" || name == "bb3ModuleFieldSampled"
+                        ? PropertyType.Boolean
+                        : name == "defaultValue" || name == "bb3ModuleFieldLabel"
+                        ? PropertyType.String
+                        : name == "bb3ModuleFieldColor"
+                        ? PropertyType.ThemedColor
+                        : name == "bb3ModuleFieldDirection" ||
+                          name == "bb3ModuleFieldUnit" ||
+                          name == "bb3ModuleFieldTrackingRole" ||
+                          name == "bb3ModuleFieldLink"
+                        ? PropertyType.Enum
+                        : PropertyType.Number,
+                isOptional: true
+            }))
+        ],
+        listLabel: (value: BB3ModuleFieldValue) => value.path
+    };
+
+    override makeEditable() {
+        super.makeEditable();
+
+        makeObservable(this, {
+            path: observable,
+            bb3ModuleFieldDirection: observable,
+            bb3ModuleFieldUnit: observable,
+            bb3ModuleFieldResolution: observable,
+            bb3ModuleFieldMin: observable,
+            bb3ModuleFieldMax: observable,
+            bb3ModuleFieldUpdatePeriod: observable,
+            persistent: observable,
+            defaultValue: observable,
+            bb3ModuleFieldSampled: observable,
+            bb3ModuleFieldMaxSampleRate: observable,
+            bb3ModuleFieldLabel: observable,
+            bb3ModuleFieldColor: observable,
+            bb3ModuleFieldBits: observable,
+            bb3ModuleFieldChannel: observable,
+            bb3ModuleFieldTrackingRole: observable,
+            bb3ModuleFieldLink: observable
+        });
+    }
+}
+
+registerClass("BB3ModuleFieldValue", BB3ModuleFieldValue);
+
+////////////////////////////////////////////////////////////////////////////////
+
 export class Variable extends EezObject {
     id: number | undefined;
     name: string;
@@ -610,6 +1094,10 @@ export class Variable extends EezObject {
     // module with this role ("leader" or "follower") to the field with the
     // same name in the other one (BB3_FIELD_FLAG_LINK_FROM_...)
     bb3ModuleFieldLink: string | undefined;
+    // a group: the module field properties set per field (the others come
+    // from the members of the structure, for an array of a scalar from the
+    // variable)
+    bb3ModuleFieldValues: BB3ModuleFieldValue[] | undefined;
     // the name of a script variable shown by BB3+ (e.g. the title of its
     // keypad), its name if not set
     bb3ScriptLabel: string | undefined;
@@ -660,6 +1148,7 @@ export class Variable extends EezObject {
             bb3ModuleFieldMax: observable,
             bb3ModuleFieldUpdatePeriod: observable,
             bb3ModuleFieldLink: observable,
+            bb3ModuleFieldValues: observable,
             bb3ScriptLabel: observable,
             bb3ScriptUnit: observable,
             bb3ScriptResolution: observable,
@@ -697,6 +1186,9 @@ export class Variable extends EezObject {
                 name: "size",
                 displayName: (variable: Variable) => {
                     const project = ProjectEditor.getProject(variable);
+                    if (isBB3ModuleFieldArray(variable)) {
+                        return "Array size";
+                    }
                     if (project.projectTypeTraits.isEezFlowLite) {
                         if (variable.type == "string") {
                             return "String length";
@@ -710,6 +1202,9 @@ export class Variable extends EezObject {
                 type: PropertyType.Number,
                 disabled: (variable: Variable) => {
                     const project = ProjectEditor.getProject(variable);
+                    if (isBB3ModuleFieldArray(variable)) {
+                        return false;
+                    }
                     if (!project.projectTypeTraits.isEezFlowLite) {
                         return true;
                     }
@@ -729,11 +1224,12 @@ export class Variable extends EezObject {
                 expressionIsConstant: true,
                 flowProperty: "input",
                 monospaceFont: true,
-                disabled: object => {
+                disabled: (object: Variable) => {
                     const project = ProjectEditor.getProject(object);
                     return (
-                        project.projectTypeTraits.isLVGL &&
-                        !project.projectTypeTraits.hasFlowSupport
+                        (project.projectTypeTraits.isLVGL &&
+                            !project.projectTypeTraits.hasFlowSupport) ||
+                        isBB3ModuleFieldStructGroup(object)
                     );
                 }
             },
@@ -779,6 +1275,7 @@ export class Variable extends EezObject {
                 name: "persistent",
                 type: PropertyType.Boolean,
                 disabled: (variable: Variable) =>
+                    isBB3ModuleFieldStructGroup(variable) ||
                     isLVGLProject(variable) ||
                     isEezGuiLiteProject(variable) ||
                     !isGlobalVariable(variable) ||
@@ -811,153 +1308,16 @@ export class Variable extends EezObject {
                 propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: isBB3ModuleFieldSwitchDisabled
             },
+            ...makeBB3ModuleFieldProperties(),
             {
-                name: "bb3ModuleFieldDirection",
-                displayName: "Direction",
-                type: PropertyType.Enum,
-                enumItems: BB3_MODULE_FIELD_DIRECTIONS,
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: isBB3ModuleFieldPropertyDisabled
-            },
-            {
-                name: "bb3ModuleFieldUnit",
-                displayName: "Unit",
-                type: PropertyType.Enum,
-                enumItems: BB3_MODULE_FIELD_UNITS.map(unit => ({
-                    id: unit.id,
-                    label: unit.label
-                })),
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: (variable: Variable) =>
-                    isBB3ModuleFieldPropertyDisabled(variable) ||
-                    !isBB3ModuleFieldFloatType(variable.type)
-            },
-            {
-                name: "bb3ModuleFieldResolution",
-                displayName: "Resolution",
-                type: PropertyType.Number,
+                // the module field properties of the fields of a group set
+                // per field, by path (shown by the group, not by the property
+                // grid)
+                name: "bb3ModuleFieldValues",
+                type: PropertyType.Array,
+                typeClass: BB3ModuleFieldValue,
                 isOptional: true,
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: (variable: Variable) =>
-                    isBB3ModuleFieldPropertyDisabled(variable) ||
-                    !isBB3ModuleFieldFloatType(variable.type)
-            },
-            {
-                name: "bb3ModuleFieldMin",
-                displayName: "Min",
-                type: PropertyType.Number,
-                isOptional: true,
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: (variable: Variable) =>
-                    isBB3ModuleFieldPropertyDisabled(variable) ||
-                    variable.bb3ModuleFieldDirection == "output" ||
-                    variable.type == "boolean" ||
-                    !isBB3ModuleFieldType(variable.type)
-            },
-            {
-                name: "bb3ModuleFieldMax",
-                displayName: "Max",
-                type: PropertyType.Number,
-                isOptional: true,
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: (variable: Variable) =>
-                    isBB3ModuleFieldPropertyDisabled(variable) ||
-                    variable.bb3ModuleFieldDirection == "output" ||
-                    variable.type == "boolean" ||
-                    !isBB3ModuleFieldType(variable.type)
-            },
-            {
-                name: "bb3ModuleFieldUpdatePeriod",
-                displayName: "Update period (ms)",
-                type: PropertyType.Number,
-                isOptional: true,
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: (variable: Variable) =>
-                    isBB3ModuleFieldPropertyDisabled(variable) ||
-                    variable.bb3ModuleFieldDirection == "input"
-            },
-            {
-                name: "bb3ModuleFieldSampled",
-                displayName: "Sampled",
-                type: PropertyType.Boolean,
-                checkboxStyleSwitch: true,
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: isBB3ModuleFieldSampledDisabled
-            },
-            {
-                name: "bb3ModuleFieldMaxSampleRate",
-                displayName: "Max sample rate (S/s)",
-                type: PropertyType.Number,
-                isOptional: true,
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: (variable: Variable) =>
-                    isBB3ModuleFieldSampledDisabled(variable) ||
-                    !variable.bb3ModuleFieldSampled
-            },
-            {
-                name: "bb3ModuleFieldLabel",
-                displayName: "Label",
-                type: PropertyType.String,
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: (variable: Variable) =>
-                    !isBB3ModuleFieldSampledOn(variable)
-            },
-            {
-                name: "bb3ModuleFieldColor",
-                displayName: "Color",
-                type: PropertyType.ThemedColor,
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: (variable: Variable) =>
-                    !isBB3ModuleFieldSampledOn(variable)
-            },
-            {
-                name: "bb3ModuleFieldBits",
-                displayName: `Bits (1 - ${BB3_MODULE_FIELD_MAX_BITS})`,
-                type: PropertyType.Number,
-                isOptional: true,
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: (variable: Variable) =>
-                    !isBB3ModuleFieldSampledOn(variable) ||
-                    !isIntegerType(variable.type)
-            },
-            {
-                name: "bb3ModuleFieldChannel",
-                displayName: "Channel (module channel index)",
-                type: PropertyType.Number,
-                isOptional: true,
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: (variable: Variable) =>
-                    isBB3ModuleFieldPropertyDisabled(variable) ||
-                    !(
-                        isBB3ModuleFieldSampledOn(variable) ||
-                        hasBB3ModuleFieldChannel(variable)
-                    )
-            },
-            {
-                name: "bb3ModuleFieldTrackingRole",
-                displayName: "Tracking role",
-                type: PropertyType.Enum,
-                enumItems: BB3_MODULE_FIELD_TRACKING_ROLES.map(role => ({
-                    id: role.id,
-                    label: role.label
-                })),
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: (variable: Variable) =>
-                    isBB3ModuleFieldPropertyDisabled(variable) ||
-                    variable.bb3ModuleFieldDirection == "output"
-            },
-            {
-                name: "bb3ModuleFieldLink",
-                displayName: "Link (copied to the coupled module)",
-                type: PropertyType.Enum,
-                enumItems: [
-                    { id: "leader", label: "Written by the leader" },
-                    { id: "follower", label: "Written by the follower" }
-                ],
-                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-                disabled: (variable: Variable) =>
-                    isBB3ModuleFieldPropertyDisabled(variable) ||
-                    variable.bb3ModuleFieldDirection != "input-output"
+                hideInPropertyGrid: true
             },
             {
                 name: "bb3ScriptLabel",
@@ -1023,14 +1383,16 @@ export class Variable extends EezObject {
                                 NATIVE
                             </span>
                         )}
-                    {!isBB3ModuleFieldPropertyDisabled(variable) && (
-                        <span className="EezStudio_ListLabel_Badge">
-                            {(
-                                variable.bb3ModuleFieldDirection ??
-                                "module field"
-                            ).toUpperCase()}
-                        </span>
-                    )}
+                    {!isBB3ModuleFieldSwitchDisabled(variable) &&
+                        isBB3ModuleField(variable) && (
+                            <span className="EezStudio_ListLabel_Badge">
+                                {(isBB3ModuleFieldStructGroup(variable)
+                                    ? "field group"
+                                    : variable.bb3ModuleFieldDirection ??
+                                      "module field"
+                                ).toUpperCase()}
+                            </span>
+                        )}
                     {!isPropertyDisabled(
                         variable,
                         findPropertyByNameInObject(variable, "persistent")!
@@ -1275,54 +1637,51 @@ export class Variable extends EezObject {
                 );
             }
 
-            if (!isBB3ModuleFieldPropertyDisabled(variable)) {
-                if (!variable.bb3ModuleFieldDirection) {
-                    messages.push(
-                        propertyNotSetMessage(variable, "bb3ModuleFieldDirection")
-                    );
-                }
+            if (
+                !isBB3ModuleFieldSwitchDisabled(variable) &&
+                isBB3ModuleField(variable)
+            ) {
                 if (
-                    !isBB3ModuleFieldSampledDisabled(variable) &&
-                    variable.bb3ModuleFieldSampled &&
-                    !(
-                        variable.bb3ModuleFieldMaxSampleRate != undefined &&
-                        variable.bb3ModuleFieldMaxSampleRate > 0
+                    !isBB3ModuleFieldGroupOrScalarType(
+                        projectStore.project,
+                        variable.type
                     )
                 ) {
                     messages.push(
                         new Message(
                             MessageType.ERROR,
-                            `A sampled BB3 module field needs a max sample rate greater than 0`,
-                            getChildOfObject(
-                                variable,
-                                "bb3ModuleFieldMaxSampleRate"
-                            )
-                        )
-                    );
-                }
-                if (isBB3ModuleFieldSampledOn(variable)) {
-                    checkBB3ModuleFieldSampled(variable, messages);
-                }
-                if (!isBB3ModuleFieldType(variable.type)) {
-                    messages.push(
-                        new Message(
-                            MessageType.ERROR,
-                            `A BB3 module field must be a boolean, integer or floating point type`,
+                            `A BB3 module field must be a boolean, integer or floating point type, a BB3 field structure or an array of one of these`,
                             getChildOfObject(variable, "type")
                         )
                     );
-                }
-                if (
-                    variable.bb3ModuleFieldMin != undefined &&
-                    variable.bb3ModuleFieldMax != undefined &&
-                    variable.bb3ModuleFieldMin > variable.bb3ModuleFieldMax
-                ) {
-                    messages.push(
-                        new Message(
-                            MessageType.ERROR,
-                            `BB3 module field min is greater than max`,
-                            getChildOfObject(variable, "bb3ModuleFieldMin")
-                        )
+                } else if (isBB3ModuleFieldGroup(variable)) {
+                    checkBB3ModuleFieldGroup(variable, messages);
+                } else {
+                    checkBB3ModuleFieldProperties(
+                        projectStore.project,
+                        variable,
+                        (text, propertyName, notSet) =>
+                            messages.push(
+                                notSet
+                                    ? propertyNotSetMessage(
+                                          variable,
+                                          propertyName
+                                      )
+                                    : new Message(
+                                          MessageType.ERROR,
+                                          text,
+                                          getChildOfObject(
+                                              variable,
+                                              propertyName
+                                          )
+                                      )
+                            ),
+                        messages =>
+                            checkModuleColorProperty(
+                                variable,
+                                "bb3ModuleFieldColor",
+                                messages
+                            )
                     );
                 }
             }
@@ -1370,7 +1729,9 @@ export class Variable extends EezObject {
                 }
             }
 
-            if (!variable.defaultValue) {
+            if (isBB3ModuleFieldStructGroup(variable)) {
+                // the default values are in the members of the structure
+            } else if (!variable.defaultValue) {
                 messages.push(propertyNotSetMessage(variable, "defaultValue"));
             } else {
                 if (projectStore.projectTypeTraits.hasFlowSupport) {
@@ -1380,11 +1741,16 @@ export class Variable extends EezObject {
                             variable.defaultValue
                         );
 
+                        // an array of a scalar that is a module field group:
+                        // the default value of each element
                         const error = isValueTypeOf(
                             projectStore.project,
                             value,
                             valueType,
-                            variable.type
+                            isBB3ModuleFieldArray(variable)
+                                ? getArrayElementTypeFromType(variable.type) ??
+                                      variable.type
+                                : variable.type
                         );
                         if (error) {
                             messages.push(
@@ -1838,7 +2204,28 @@ export interface IStructureField {
 
 export class StructureField extends EezObject implements IStructureField {
     name: string;
+    description?: string;
     type: ValueType;
+    // a member of a BB3 field structure: the number of elements of an array,
+    // the default value and the module field properties of its fields (the
+    // defaults, a group can set them per field)
+    size: number | undefined;
+    defaultValue: string;
+    persistent: boolean;
+    bb3ModuleFieldDirection: BB3ModuleFieldDirection;
+    bb3ModuleFieldUnit: string | undefined;
+    bb3ModuleFieldResolution: number | undefined;
+    bb3ModuleFieldSampled: boolean | undefined;
+    bb3ModuleFieldMaxSampleRate: number | undefined;
+    bb3ModuleFieldLabel: string | undefined;
+    bb3ModuleFieldColor: string | undefined;
+    bb3ModuleFieldBits: number | undefined;
+    bb3ModuleFieldTrackingRole: string | undefined;
+    bb3ModuleFieldChannel: number | undefined;
+    bb3ModuleFieldMin: number | undefined;
+    bb3ModuleFieldMax: number | undefined;
+    bb3ModuleFieldUpdatePeriod: number | undefined;
+    bb3ModuleFieldLink: string | undefined;
 
     static classInfo: ClassInfo = {
         properties: [
@@ -1847,7 +2234,35 @@ export class StructureField extends EezObject implements IStructureField {
                 type: PropertyType.String,
                 uniqueIdentifier: true
             },
-            variableTypeProperty
+            {
+                name: "description",
+                type: PropertyType.MultilineText
+            },
+            variableTypeProperty,
+            {
+                name: "size",
+                displayName: "Array size",
+                type: PropertyType.Number,
+                disabled: (field: StructureField) =>
+                    !isMemberOfBB3ModuleFieldStructure(field) ||
+                    !isArrayType(field.type)
+            },
+            {
+                name: "defaultValue",
+                displayName: "Default value",
+                type: PropertyType.String,
+                monospaceFont: true,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+                disabled: isBB3ModuleFieldPropertyDisabled
+            },
+            {
+                name: "persistent",
+                type: PropertyType.Boolean,
+                checkboxStyleSwitch: true,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+                disabled: isBB3ModuleFieldPropertyDisabled
+            },
+            ...makeBB3ModuleFieldProperties()
         ],
         listLabel: (field: StructureField, collapsed: boolean) =>
             collapsed ? (
@@ -1889,6 +2304,36 @@ export class StructureField extends EezObject implements IStructureField {
                         structureField
                     )
                 );
+            }
+
+            // the properties of the fields are checked by the groups that
+            // have the structure (with the values set per field)
+            if (isMemberOfBB3ModuleFieldStructure(structureField)) {
+                if (
+                    !isBB3ModuleFieldGroupOrScalarType(
+                        projectStore.project,
+                        structureField.type
+                    )
+                ) {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            `A member of a BB3 field structure must be a boolean, integer or floating point type, a BB3 field structure or an array of one of these`,
+                            getChildOfObject(structureField, "type")
+                        )
+                    );
+                } else if (
+                    isArrayType(structureField.type) &&
+                    getBB3ModuleFieldArrayCount(structureField.size) == 0
+                ) {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            `Array size must be an integer greater than zero`,
+                            getChildOfObject(structureField, "size")
+                        )
+                    );
+                }
             }
         },
         beforeLoadHook: (object: Variable, objectJS: any) => {
@@ -1944,7 +2389,25 @@ export class StructureField extends EezObject implements IStructureField {
 
         makeObservable(this, {
             name: observable,
-            type: observable
+            description: observable,
+            type: observable,
+            size: observable,
+            defaultValue: observable,
+            persistent: observable,
+            bb3ModuleFieldDirection: observable,
+            bb3ModuleFieldUnit: observable,
+            bb3ModuleFieldResolution: observable,
+            bb3ModuleFieldSampled: observable,
+            bb3ModuleFieldMaxSampleRate: observable,
+            bb3ModuleFieldLabel: observable,
+            bb3ModuleFieldColor: observable,
+            bb3ModuleFieldBits: observable,
+            bb3ModuleFieldTrackingRole: observable,
+            bb3ModuleFieldChannel: observable,
+            bb3ModuleFieldMin: observable,
+            bb3ModuleFieldMax: observable,
+            bb3ModuleFieldUpdatePeriod: observable,
+            bb3ModuleFieldLink: observable
         });
     }
 }
@@ -1962,6 +2425,9 @@ export interface IStructure {
 export class Structure extends EezObject implements IStructure {
     name: string;
     tags?: string;
+    // the structure of BB3 module field groups (in a project with BB3 module
+    // metadata): its members have the module field properties
+    bb3ModuleFieldStructure: boolean | undefined;
     fields: StructureField[];
 
     static classInfo: ClassInfo = {
@@ -1973,6 +2439,14 @@ export class Structure extends EezObject implements IStructure {
             },
             makeTagsProperty(),
             {
+                name: "bb3ModuleFieldStructure",
+                displayName: "BB3 field structure",
+                type: PropertyType.Boolean,
+                checkboxStyleSwitch: true,
+                disabled: (structure: Structure) =>
+                    !ProjectEditor.getProject(structure).bb3ModuleMetadata
+            },
+            {
                 name: "fields",
                 type: PropertyType.Array,
                 typeClass: StructureField
@@ -1980,6 +2454,22 @@ export class Structure extends EezObject implements IStructure {
         ],
         propertiesPanelLabel: (structure: Structure) => {
             return `Structure: ${structure.name}`;
+        },
+        check: (structure: Structure, messages: IMessage[]) => {
+            const project = ProjectEditor.getProject(structure);
+            if (
+                project.bb3ModuleMetadata &&
+                isBB3ModuleFieldStructure(structure) &&
+                isBB3ModuleFieldStructureRecursive(project, structure)
+            ) {
+                messages.push(
+                    new Message(
+                        MessageType.ERROR,
+                        `A BB3 field structure can't have itself`,
+                        structure
+                    )
+                );
+            }
         },
         newItem: async (parent: IEezObject) => {
             const result = await showGenericDialog({
@@ -2037,6 +2527,7 @@ export class Structure extends EezObject implements IStructure {
         makeObservable(this, {
             name: observable,
             tags: observable,
+            bb3ModuleFieldStructure: observable,
             fields: observable
         });
     }

@@ -1,14 +1,17 @@
 import { makeObservable, observable } from "mobx";
+import { keepAliveComputed } from "project-editor/core/keep-alive";
 import React from "react";
 
 import {
     ClassInfo,
     EezObject,
     IMessage,
+    MessageType,
     PropertyType,
     registerClass
 } from "project-editor/core/object";
 import {
+    Message,
     propertyInvalidValueMessage,
     propertyNotSetMessage
 } from "project-editor/store";
@@ -18,10 +21,15 @@ import { ProjectEditor } from "project-editor/project-editor-interface";
 import {
     BB3_MODULE_FIELD_TYPES,
     isBB3ModuleFieldFloatType,
-    isIntegerType
+    isIntegerType,
+    type ValueType
 } from "project-editor/features/variable/value-type";
 import { getValueType } from "project-editor/build/values";
-import type { Variable } from "project-editor/features/variable/variable";
+import {
+    type BB3ModuleField,
+    getBB3ModuleFieldCNames,
+    getBB3ModuleFieldsOfVariable
+} from "project-editor/features/variable/bb3-module-field-groups";
 import {
     BB3_MODULE_FIELD_MAX_BITS,
     hasBB3ModuleFieldChannel,
@@ -203,8 +211,36 @@ export class BB3ModuleMetadata extends EezObject {
                     );
                 }
             }
+
+            // the names the generated C declares for the fields, groups and
+            // structures
+            const names = new Set<string>();
+            for (const { name, object: owner } of getBB3ModuleFieldCNames(
+                ProjectEditor.getProject(object),
+                object.bb3ModuleFieldVariables
+            )) {
+                if (names.has(name)) {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            `The generated C name ${name} is declared twice`,
+                            owner
+                        )
+                    );
+                }
+                names.add(name);
+            }
         }
     };
+
+    constructor() {
+        super();
+
+        makeObservable(this, {
+            bb3ModuleFields: keepAliveComputed(),
+            bb3ModuleFieldIndexes: keepAliveComputed()
+        });
+    }
 
     override makeEditable() {
         super.makeEditable();
@@ -242,17 +278,37 @@ export class BB3ModuleMetadata extends EezObject {
             : 0;
     }
 
-    get bb3ModuleFields() {
+    // the global variables with the "Module field" switch on
+    get bb3ModuleFieldVariables() {
         const project = ProjectEditor.getProject(this);
         return project.variables.globalVariables.filter(globalVariable =>
             isBB3ModuleField(globalVariable)
         );
     }
 
-    getBB3ModuleFieldIndex(name: string) {
-        return this.bb3ModuleFields.findIndex(
-            globalVariable => globalVariable.name == name
+    // the module fields, index is the field index (its tag on the wire): the
+    // module field variables, a group flattened into its fields
+    get bb3ModuleFields(): BB3ModuleField[] {
+        const project = ProjectEditor.getProject(this);
+        return this.bb3ModuleFieldVariables.flatMap(variable =>
+            getBB3ModuleFieldsOfVariable(project, variable)
         );
+    }
+
+    get bb3ModuleFieldIndexes() {
+        const indexes = new Map<string, number>();
+        this.bb3ModuleFields.forEach((field, index) => {
+            if (!indexes.has(field.name)) {
+                indexes.set(field.name, index);
+            }
+        });
+        return indexes;
+    }
+
+    // the index of the field with the name (a field of a group: its path), -1
+    // if there is none
+    getBB3ModuleFieldIndex(name: string) {
+        return this.bb3ModuleFieldIndexes.get(name) ?? -1;
     }
 }
 
@@ -270,7 +326,7 @@ const BB3_MODULE_FIELD_NO_COLOR = 0xffff;
 
 // size of the field value on the wire and in the BB3+ copy, 0 for a type
 // that is not supported (the project check reports it)
-function getBB3ModuleFieldSize(variable: Variable) {
+function getBB3ModuleFieldSize(variable: BB3ModuleField) {
     const bb3ModuleFieldType = BB3_MODULE_FIELD_TYPES[variable.type];
     return bb3ModuleFieldType ? bb3ModuleFieldType.size : 0;
 }
@@ -313,7 +369,7 @@ export function writeBB3ModuleMetadata(
             const sampled = isBB3ModuleFieldSampled(variable);
 
             // valueType
-            dataBuffer.writeUint16(getValueType(variable.type));
+            dataBuffer.writeUint16(getValueType(variable.type as ValueType));
 
             // direction
             const BB3_MODULE_FIELD_DIRECTION_INPUT = 0;
@@ -425,7 +481,7 @@ export function writeBB3ModuleMetadata(
 }
 
 // samples per second, 0 if the field is not sampled
-function getBB3ModuleFieldMaxSampleRate(variable: Variable) {
+function getBB3ModuleFieldMaxSampleRate(variable: BB3ModuleField) {
     return isBB3ModuleFieldSampled(variable)
         ? variable.bb3ModuleFieldMaxSampleRate!
         : 0;

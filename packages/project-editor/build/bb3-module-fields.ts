@@ -1,33 +1,53 @@
 // Generates the BB3 module fields of a BB3 module: the global variables of the
 // project with the "Module field" switch on, exchanged with BB3+ as module fields (tag
-// BB3_MODULE_FIELD_TAG_START + index). The module firmware passes these
-// definitions to the generic runtime bb3-module.c (eez-bb3plus-cm5-firmware/
-// eez-bb3plus-module-interface) in bb3_config_t, see BB3_FIELDS_CONFIG and
-// BB3_FIRMWARE_INFO_INIT in bb3-module.h.
+// BB3_MODULE_FIELD_TAG_START + index). A variable whose type is a BB3 field
+// structure or an array (a group) is many fields, one per scalar in it, with
+// consecutive indices (features/variable/bb3-module-field-groups.ts). The
+// module firmware passes these definitions to the generic runtime bb3-module.c
+// (eez-bb3plus-cm5-firmware/eez-bb3plus-module-interface) in bb3_config_t, see
+// BB3_FIELDS_CONFIG and BB3_FIRMWARE_INFO_INIT in bb3-module.h.
 //   BB3_MODULE_FIELDS_DECL - identity of the module (for the description of the
-//                     firmware), index enum, module_fields_t (one member per
-//                     field) and the declarations of module_fields and
+//                     firmware), index enum, the structures and the index
+//                     macros of the groups, module_fields_t (one member per
+//                     variable) and the declarations of module_fields and
 //                     module_field_defs
-//   BB3_MODULE_FIELDS_DEF  - module_fields with the default values of the variables
+//   BB3_MODULE_FIELDS_DEF  - module_fields with the default values of the fields
 //                     and module_field_defs (type, direction, flags, offset,
 //                     update period, min, max of each field)
 
 import type { Project } from "project-editor/project/project";
-import type { Variable } from "project-editor/features/variable/variable";
-import { TAB, NamingConvention, getName } from "project-editor/build/helper";
-import { BB3_MODULE_FIELD_TYPES } from "project-editor/features/variable/value-type";
+import type {
+    Structure,
+    StructureField,
+    Variable
+} from "project-editor/features/variable/variable";
+import { TAB } from "project-editor/build/helper";
+import {
+    BB3_MODULE_FIELD_TYPES,
+    getArrayElementTypeFromType,
+    isArrayType
+} from "project-editor/features/variable/value-type";
 import { evalConstantExpression } from "project-editor/flow/expression";
 import { BB3_MODULE_METADATA_VERSION } from "project-editor/features/bb3-module-metadata";
 import { isBB3ModuleFieldSampled } from "project-editor/features/variable/bb3-module-field-unit";
+import {
+    type BB3ModuleField,
+    getBB3ModuleFieldArrayCount,
+    getBB3ModuleFieldCountOfStructure,
+    getBB3ModuleFieldGroupName,
+    getBB3ModuleFieldIndexName,
+    getBB3ModuleFieldMemberName,
+    getBB3ModuleFieldStructure,
+    getBB3ModuleFieldStructureTypeName,
+    getBB3ModuleFieldStructures,
+    getBB3ModuleFieldsOfVariable,
+    isBB3ModuleFieldGroup
+} from "project-editor/features/variable/bb3-module-field-groups";
 
-function getFieldIndexName(variable: Variable) {
-    return getName("MODULE_FIELD_", variable, NamingConvention.UnderscoreUpperCase);
-}
-
-function getDirectionName(variable: Variable) {
-    return variable.bb3ModuleFieldDirection == "input"
+function getDirectionName(field: BB3ModuleField) {
+    return field.bb3ModuleFieldDirection == "input"
         ? "INPUT"
-        : variable.bb3ModuleFieldDirection == "output"
+        : field.bb3ModuleFieldDirection == "output"
         ? "OUTPUT"
         : "INPUT_OUTPUT";
 }
@@ -67,41 +87,38 @@ function getCLiteral(type: string, value: any) {
     return `${integer}`;
 }
 
-function getDefaultValue(project: Project, variable: Variable) {
+function getDefaultValue(project: Project, field: BB3ModuleField) {
     try {
-        const { value } = evalConstantExpression(
-            project,
-            variable.defaultValue
-        );
+        const { value } = evalConstantExpression(project, field.defaultValue);
         return value;
     } catch (err) {
         return 0;
     }
 }
 
-function getFieldComment(variable: Variable) {
+function getFieldComment(field: BB3ModuleField) {
     const parts: string[] = [];
-    parts.push(variable.bb3ModuleFieldDirection ?? "input-output");
-    if (variable.persistent) {
+    parts.push(field.bb3ModuleFieldDirection ?? "input-output");
+    if (field.persistent) {
         parts.push("persistent");
     }
-    let type = variable.type;
-    if (variable.bb3ModuleFieldUnit) {
-        type += ` [${variable.bb3ModuleFieldUnit}]`;
+    let type = field.type;
+    if (field.bb3ModuleFieldUnit) {
+        type += ` [${field.bb3ModuleFieldUnit}]`;
     }
     parts.push(type);
-    if (variable.bb3ModuleFieldMin != undefined || variable.bb3ModuleFieldMax != undefined) {
+    if (field.bb3ModuleFieldMin != undefined || field.bb3ModuleFieldMax != undefined) {
         parts.push(
-            `${variable.bb3ModuleFieldMin != undefined ? variable.bb3ModuleFieldMin : ""} .. ${
-                variable.bb3ModuleFieldMax != undefined ? variable.bb3ModuleFieldMax : ""
+            `${field.bb3ModuleFieldMin != undefined ? field.bb3ModuleFieldMin : ""} .. ${
+                field.bb3ModuleFieldMax != undefined ? field.bb3ModuleFieldMax : ""
             }`
         );
     }
-    if (variable.bb3ModuleFieldUpdatePeriod) {
-        parts.push(`every ${variable.bb3ModuleFieldUpdatePeriod} ms`);
+    if (field.bb3ModuleFieldUpdatePeriod) {
+        parts.push(`every ${field.bb3ModuleFieldUpdatePeriod} ms`);
     }
-    if (isBB3ModuleFieldSampled(variable)) {
-        parts.push(`sampled up to ${variable.bb3ModuleFieldMaxSampleRate} S/s`);
+    if (isBB3ModuleFieldSampled(field)) {
+        parts.push(`sampled up to ${field.bb3ModuleFieldMaxSampleRate} S/s`);
     }
     return parts.join(", ");
 }
@@ -131,20 +148,166 @@ function buildIdentity(project: Project) {
 #define MODULE_INFO_BRAND ${getCString(metadata.moduleBrand, FIRMWARE_INFO_NAME_MAX_LENGTH)}`;
 }
 
-function buildDecl(project: Project, fields: Variable[]) {
-    const indexes = fields.map(
-        (variable, i) =>
-            `${TAB}${getFieldIndexName(variable)} = ${i}, // ${getFieldComment(
-                variable
-            )}`
+////////////////////////////////////////////////////////////////////////////////
+
+// the C type of a value of the type: a scalar or a BB3 field structure (an
+// array: of its element)
+function getCType(project: Project, type: string) {
+    const elementType = isArrayType(type) ? getArrayElementTypeFromType(type)! : type;
+    const structure = getBB3ModuleFieldStructure(project, elementType);
+    if (structure) {
+        return getBB3ModuleFieldStructureTypeName(structure);
+    }
+    return BB3_MODULE_FIELD_TYPES[elementType]?.cType ?? "int32_t";
+}
+
+// A BB3 field structure: the number of elements of its array members, the
+// typedef, the position of each member in one element (the first field of a
+// member that is an array or a structure, with a macro for the fields in it)
+// and the number of fields in one element.
+function buildStructure(project: Project, structure: Structure) {
+    const lines: string[] = [];
+
+    const countName = (member: StructureField) =>
+        getBB3ModuleFieldMemberName(structure, member) + "_COUNT";
+
+    lines.push(`// structure ${structure.name}`);
+
+    for (const member of structure.fields) {
+        if (isArrayType(member.type)) {
+            lines.push(
+                `#define ${countName(member)} ${getBB3ModuleFieldArrayCount(member.size)}`
+            );
+        }
+    }
+
+    lines.push("typedef struct {");
+    for (const member of structure.fields) {
+        const cType = getCType(project, member.type);
+        lines.push(
+            isArrayType(member.type)
+                ? `${TAB}${cType} ${member.name}[${countName(member)}];`
+                : `${TAB}${cType} ${member.name};`
+        );
+    }
+    lines.push(`} ${getBB3ModuleFieldStructureTypeName(structure)};`);
+
+    let position = 0;
+    for (const member of structure.fields) {
+        const name = getBB3ModuleFieldMemberName(structure, member);
+        const elementType = isArrayType(member.type)
+            ? getArrayElementTypeFromType(member.type)!
+            : member.type;
+        const memberStructure = getBB3ModuleFieldStructure(project, elementType);
+        const elementCount = memberStructure
+            ? getBB3ModuleFieldCountOfStructure(project, memberStructure)
+            : 1;
+        const elementCountName = memberStructure
+            ? getBB3ModuleFieldMemberName(memberStructure, "NUM_FIELDS")
+            : "";
+
+        if (isArrayType(member.type)) {
+            lines.push(
+                memberStructure
+                    ? `#define ${name}(j, field) (${position} + (j) * ${elementCountName} + (field))`
+                    : `#define ${name}(j) (${position} + (j))`
+            );
+            position += getBB3ModuleFieldArrayCount(member.size) * elementCount;
+        } else {
+            lines.push(
+                memberStructure
+                    ? `#define ${name}(field) (${position} + (field))`
+                    : `#define ${name} ${position}`
+            );
+            position += elementCount;
+        }
+    }
+    lines.push(
+        `#define ${getBB3ModuleFieldMemberName(structure, "NUM_FIELDS")} ${position}`
     );
 
-    const members = fields.map(
-        variable =>
-            `${TAB}${BB3_MODULE_FIELD_TYPES[variable.type]?.cType ?? "int32_t"} ${
-                variable.name
-            };`
+    return lines.join("\n");
+}
+
+// A group: the index of its first field, the number of elements of an array,
+// the index macro of its fields and the index of its last field.
+function buildGroup(project: Project, variable: Variable, first: number, count: number) {
+    const name = getBB3ModuleFieldGroupName(variable);
+    const lines: string[] = [];
+
+    lines.push(`// ${variable.name}: ${variable.type}`);
+    lines.push(`#define ${name}_FIRST ${first}`);
+
+    if (isArrayType(variable.type)) {
+        lines.push(
+            `#define ${name}_COUNT ${getBB3ModuleFieldArrayCount(variable.size)}`
+        );
+        const structure = getBB3ModuleFieldStructure(
+            project,
+            getArrayElementTypeFromType(variable.type)!
+        );
+        lines.push(
+            structure
+                ? `#define ${name}(i, field) (${name}_FIRST + (i) * ${getBB3ModuleFieldMemberName(
+                      structure,
+                      "NUM_FIELDS"
+                  )} + (field))`
+                : `#define ${name}(i) (${name}_FIRST + (i))`
+        );
+    } else {
+        lines.push(`#define ${name}(field) (${name}_FIRST + (field))`);
+    }
+
+    lines.push(`#define ${name}_LAST ${first + count - 1}`);
+
+    return lines.join("\n");
+}
+
+function buildDecl(project: Project, variables: Variable[]) {
+    const indexes: string[] = [];
+    const members: string[] = [];
+    const groups: string[] = [];
+
+    let index = 0;
+    for (const variable of variables) {
+        const fields = getBB3ModuleFieldsOfVariable(project, variable);
+
+        if (isBB3ModuleFieldGroup(variable)) {
+            for (const field of fields) {
+                indexes.push(`${TAB}// ${index++} ${field.name}: ${getFieldComment(field)}`);
+            }
+
+            groups.push(buildGroup(project, variable, index - fields.length, fields.length));
+
+            const cType = getCType(project, variable.type);
+            members.push(
+                isArrayType(variable.type)
+                    ? `${TAB}${cType} ${variable.name}[${getBB3ModuleFieldGroupName(
+                          variable
+                      )}_COUNT];`
+                    : `${TAB}${cType} ${variable.name};`
+            );
+        } else {
+            indexes.push(
+                `${TAB}${getBB3ModuleFieldIndexName(variable.name)} = ${index++}, // ${getFieldComment(
+                    variable
+                )}`
+            );
+
+            members.push(
+                `${TAB}${BB3_MODULE_FIELD_TYPES[variable.type]?.cType ?? "int32_t"} ${
+                    variable.name
+                };`
+            );
+        }
+    }
+
+    const groupVariables = variables.filter(variable => isBB3ModuleFieldGroup(variable));
+    const structures = getBB3ModuleFieldStructures(project, groupVariables).map(structure =>
+        buildStructure(project, structure)
     );
+
+    const hasIndexEnum = groupVariables.length < variables.length;
 
     return `////////////////////////////////////////////////////////////////////////////////
 // Module fields: the global variables of the project with "BB3 module field" set, in
@@ -155,13 +318,40 @@ function buildDecl(project: Project, fields: Variable[]) {
 
 ${buildIdentity(project)}
 
-// index of each field, its tag on the wire is BB3_MODULE_FIELD_TAG(index)
-enum ModuleFieldIndex {
+// index of each field, its tag on the wire is BB3_MODULE_FIELD_TAG(index)${
+        groups.length > 0 ? `; the fields of a group are\n// in the comments, see the index macro of the group` : ""
+    }
+${
+    hasIndexEnum
+        ? `enum ModuleFieldIndex {
 ${indexes.join("\n")}
-};
+};`
+        : indexes.map(line => line.substring(TAB.length)).join("\n")
+}
 
-#define MODULE_NUM_FIELDS ${fields.length}
+#define MODULE_NUM_FIELDS ${index}
+${
+    structures.length > 0
+        ? `
+// The BB3 field structures of the groups. MODULE_<STRUCTURE>_<MEMBER> is the
+// position of the member in one element (the field index of a field in a
+// group is the index of the element plus the position), a member that is an
+// array or a structure has a macro with the positions of the fields in it.
 
+${structures.join("\n\n")}
+`
+        : ""
+}${
+        groups.length > 0
+            ? `
+// The groups: the index of the first and the last field, the number of
+// elements of an array and the index macro of the fields, e.g.
+// MODULE_FIELD_<GROUP>(i, MODULE_<STRUCTURE>_<MEMBER>).
+
+${groups.join("\n\n")}
+`
+            : ""
+    }
 typedef struct {
 ${members.join("\n")}
 } module_fields_t;
@@ -177,27 +367,27 @@ extern module_fields_t module_fields;
 extern const bb3_field_def_t module_field_defs[MODULE_NUM_FIELDS];`;
 }
 
-function buildDef(project: Project, fields: Variable[]) {
+function buildDef(project: Project, fields: BB3ModuleField[]) {
     const values = fields.map(
-        variable =>
-            `${TAB}.${variable.name} = ${getCLiteral(
-                variable.type,
-                getDefaultValue(project, variable)
+        field =>
+            `${TAB}.${field.name} = ${getCLiteral(
+                field.type,
+                getDefaultValue(project, field)
             )},`
     );
 
-    const defs = fields.map(variable => {
-        const bb3ModuleFieldType = BB3_MODULE_FIELD_TYPES[variable.type] ?? BB3_MODULE_FIELD_TYPES.integer;
+    const defs = fields.map(field => {
+        const bb3ModuleFieldType = BB3_MODULE_FIELD_TYPES[field.type] ?? BB3_MODULE_FIELD_TYPES.integer;
 
         const flags: string[] = [];
-        if (variable.persistent) {
+        if (field.persistent) {
             flags.push("BB3_FIELD_FLAG_PERSISTENT");
         }
-        if (isBB3ModuleFieldSampled(variable)) {
+        if (isBB3ModuleFieldSampled(field)) {
             flags.push("BB3_FIELD_FLAG_SAMPLED");
         }
-        const hasMin = variable.bb3ModuleFieldMin != undefined && variable.type != "boolean";
-        const hasMax = variable.bb3ModuleFieldMax != undefined && variable.type != "boolean";
+        const hasMin = field.bb3ModuleFieldMin != undefined && field.type != "boolean";
+        const hasMax = field.bb3ModuleFieldMax != undefined && field.type != "boolean";
         if (hasMin) {
             flags.push("BB3_FIELD_FLAG_HAS_MIN");
         }
@@ -207,29 +397,33 @@ function buildDef(project: Project, fields: Variable[]) {
 
         const min = hasMin
             ? `{ .${bb3ModuleFieldType.valueMember} = ${getCLiteral(
-                  variable.type,
-                  variable.bb3ModuleFieldMin
+                  field.type,
+                  field.bb3ModuleFieldMin
               )} }`
             : "{ 0 }";
         const max = hasMax
             ? `{ .${bb3ModuleFieldType.valueMember} = ${getCLiteral(
-                  variable.type,
-                  variable.bb3ModuleFieldMax
+                  field.type,
+                  field.bb3ModuleFieldMax
               )} }`
             : "{ 0 }";
 
         const period =
-            variable.bb3ModuleFieldUpdatePeriod && variable.bb3ModuleFieldUpdatePeriod > 0
-                ? Math.round(variable.bb3ModuleFieldUpdatePeriod)
+            field.bb3ModuleFieldUpdatePeriod && field.bb3ModuleFieldUpdatePeriod > 0
+                ? Math.round(field.bb3ModuleFieldUpdatePeriod)
                 : 0;
 
-        return `${TAB}/* ${variable.name} */ { BB3_FIELD_TYPE_${
+        // MSVC warns that the size_t of offsetof with an array index
+        // (funcgen[0].frequency) may not fit in the uint16_t offset
+        const offset = `offsetof(module_fields_t, ${field.name})`;
+
+        return `${TAB}/* ${field.name} */ { BB3_FIELD_TYPE_${
             bb3ModuleFieldType.bb3Type
-        }, BB3_FIELD_DIRECTION_${getDirectionName(variable)}, ${
+        }, BB3_FIELD_DIRECTION_${getDirectionName(field)}, ${
             flags.length > 0 ? flags.join(" | ") : "0"
-        }, sizeof(${bb3ModuleFieldType.cType}), offsetof(module_fields_t, ${
-            variable.name
-        }), ${period}, ${min}, ${max} },`;
+        }, sizeof(${bb3ModuleFieldType.cType}), ${
+            field.name.includes("[") ? `(uint16_t)${offset}` : offset
+        }, ${period}, ${min}, ${max} },`;
     });
 
     return `////////////////////////////////////////////////////////////////////////////////
@@ -261,14 +455,17 @@ export function buildBB3ModuleFields(
         return result;
     }
 
-    const fields = project.bb3ModuleMetadata.bb3ModuleFields;
+    const metadata = project.bb3ModuleMetadata;
 
     if (wantDecl) {
-        result.BB3_MODULE_FIELDS_DECL = buildDecl(project, fields);
+        result.BB3_MODULE_FIELDS_DECL = buildDecl(
+            project,
+            metadata.bb3ModuleFieldVariables
+        );
     }
 
     if (wantDef) {
-        result.BB3_MODULE_FIELDS_DEF = buildDef(project, fields);
+        result.BB3_MODULE_FIELDS_DEF = buildDef(project, metadata.bb3ModuleFields);
     }
 
     return result;
