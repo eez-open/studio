@@ -1030,6 +1030,24 @@ export class SampleBuffer {
         return { first: window.first, values };
     }
 
+    // The newest samples kept with a time from tFrom to tTo, at most
+    // maxCount (NaN for a gap): their values and the count of all the
+    // samples of the window; undefined if none.
+    getNewestSamples(tFrom: number, tTo: number, maxCount: number) {
+        const window = this.getWindow(tFrom, tTo);
+        if (!window) {
+            return undefined;
+        }
+        const first = Math.max(window.first, window.last - maxCount + 1);
+        const values = new Float32Array(window.last - first + 1);
+        let offset = 0;
+        for (const [begin, end] of this.getDataParts(first, window.last)) {
+            values.set(this.data.subarray(begin, end), offset);
+            offset += end - begin;
+        }
+        return { values, windowCount: window.last - window.first + 1 };
+    }
+
     // the values of the samples shown at the times start + i * step, i from
     // 0 to count - 1 (see getNumberAt), NaN outside the samples
     getValuesAt(start: number, step: number, count: number, steps: boolean) {

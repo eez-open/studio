@@ -50,6 +50,7 @@ import {
     ScopeMarkerBar,
     ScopeMeasureBar
 } from "instrument/bb3plus/components/scope-panels";
+import { ScopeSpectrum } from "instrument/bb3plus/components/spectrum-view";
 
 const AXIS_WIDTH = 58;
 // the time labels and their unit under them
@@ -2875,7 +2876,7 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, width: number) {
 
 // The scope: the toolbar (run, acquisition, trigger, markers, zoom), a card
 // per trace, the plot with the scales panel next to it, the markers strip,
-// the measure bar.
+// the measure bar, the spectrum.
 export class ScopeView extends BB3PlusView {
     private scopeCanvas: ScopeCanvas;
     private toolbar: ScopeToolbar;
@@ -2883,6 +2884,7 @@ export class ScopeView extends BB3PlusView {
     private sidePanel: ScopeSidePanel;
     private markerBar: ScopeMarkerBar;
     private measureBar: ScopeMeasureBar;
+    private spectrum: ScopeSpectrum;
     private plotCard: HTMLDivElement;
     // the measurements of the analog traces (by updateStats), for the
     // window of measureKey
@@ -2929,17 +2931,27 @@ export class ScopeView extends BB3PlusView {
             this.scopeCanvas.container
         );
 
+        const scopeMain = h(
+            "div",
+            { className: "EezStudio_BB3Plus_ScopeMain" },
+            this.plotCard,
+            this.sidePanel.element
+        );
+        // under the measure bar, it shares the height with scopeMain
+        this.spectrum = new ScopeSpectrum(
+            bb3PlusInstrument,
+            this.scopeCanvas,
+            scopeMain
+        );
+        this.addDisposer(() => this.spectrum.destroy());
+
         this.element.append(
             this.toolbar.element,
             this.channels.element,
-            h(
-                "div",
-                { className: "EezStudio_BB3Plus_ScopeMain" },
-                this.plotCard,
-                this.sidePanel.element
-            ),
+            scopeMain,
             this.markerBar.element,
-            this.measureBar.element
+            this.measureBar.element,
+            this.spectrum.element
         );
 
         // the steps of the grid: the time per division, the values per
@@ -3003,10 +3015,11 @@ export class ScopeView extends BB3PlusView {
         }, TRIGGER_STATUS_INTERVAL);
         this.addDisposer(() => clearInterval(statusTimer));
 
-        // the measurements of the window shown
+        // the measurements and the spectrum of the window shown
         const measureTimer = setInterval(() => {
             if (this.element.clientWidth > 0) {
                 this.updateStats();
+                this.spectrum.updateAnalysis();
             }
         }, MEASURE_INTERVAL);
         this.addDisposer(() => clearInterval(measureTimer));
@@ -3270,6 +3283,7 @@ export class ScopeView extends BB3PlusView {
         this.sidePanel.update();
         this.markerBar.update();
         this.measureBar.update();
+        this.spectrum.update();
         // the cards and the measurements made again have the values (a new
         // trace gets them with the next measurements)
         this.channels.updateStats(this.stats);

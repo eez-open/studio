@@ -120,7 +120,7 @@ const SHORTCUTS: [string, string][] = [
 // small parts
 
 // a row of buttons, one of them active
-function createSegmented<T extends string | number>(
+export function createSegmented<T extends string | number>(
     options: { value: T; label: string; title?: string }[],
     onChange: (value: T) => void,
     className: string = ""
@@ -269,7 +269,8 @@ function showShortcuts() {
 // The sections: Run / Stop and the status of the trigger; the rate, the span
 // and the time of a division; the trigger: its mode, then (not Off) the
 // source trace, the edge, the level of an analog source or the pin of a bit
-// field, the pre-trigger; the X and the Y markers on or off; the zoom; save
+// field, the pre-trigger; the X and the Y markers on or off; the spectrum on
+// or off; the zoom; save
 // the waveform data or a screenshot to the history, copy a screenshot; the
 // scales panel. In one row if they fit, else wrapped by
 // whole sections (a section alone wider than the row wraps inside).
@@ -312,6 +313,7 @@ export class ScopeToolbar {
     private statusSection: HTMLDivElement;
     private markersXButton: HTMLButtonElement;
     private markersYButton: HTMLButtonElement;
+    private spectrumButton: HTMLButtonElement;
     private resetZoomButton: HTMLButtonElement;
     private panelButton: HTMLButtonElement;
 
@@ -500,6 +502,16 @@ export class ScopeToolbar {
             "The Y markers: two levels of a channel (chosen in the markers strip)"
         );
 
+        this.spectrumButton = chipButton(
+            ICONS.spectrum,
+            "Spectrum",
+            "The spectrum and the harmonics of a channel under the plot",
+            () =>
+                bb3PlusInstrument.setScopeSpectrum({
+                    shown: !bb3PlusInstrument.settings.scopeSpectrum.shown
+                })
+        );
+
         this.resetZoomButton = ghostButton(
             ICONS.zoomReset,
             "Reset the zoom: the whole span, the default scales (double click on the plot)",
@@ -584,6 +596,7 @@ export class ScopeToolbar {
                     this.markersYButton
                 )
             ),
+            section(this.spectrumButton),
             section(
                 ghostButton(
                     ICONS.zoomIn,
@@ -631,6 +644,7 @@ export class ScopeToolbar {
         setClass(this.panelButton, "active", settings.scopeShowOptions);
         setClass(this.markersXButton, "active", settings.scopeMarkersX);
         setClass(this.markersYButton, "active", settings.scopeMarkersY);
+        setClass(this.spectrumButton, "active", settings.scopeSpectrum.shown);
 
         this.updateTrigger();
         this.updateTriggerStatus();
@@ -802,8 +816,8 @@ interface ChannelCard {
 
 // A card per trace: its color, name, unit and where it comes from, the mean,
 // the peak to peak and the scale of the window shown, show/hide and a menu
-// (trigger source, scale, measurements, color, axis side, remove); then Add
-// channel.
+// (trigger source, scale, measurements, spectrum, color, axis side,
+// remove); then Add channel.
 export class ScopeChannels {
     element = h("div", { className: "EezStudio_BB3Plus_Channels" });
     private cards: ChannelCard[] = [];
@@ -925,7 +939,7 @@ export class ScopeChannels {
 
         const moreButton: HTMLButtonElement = ghostButton(
             ICONS.more,
-            "Trigger source, scale, measurements, color, axis side, remove",
+            "Trigger source, scale, measurements, spectrum, color, axis side, remove",
             () =>
                 PopupMenu.show(
                     moreButton,
@@ -1027,6 +1041,21 @@ export class ScopeChannels {
                     icon: ICONS.list,
                     title: "The measurements of this trace in the measure bar",
                     submenu: () => getMeasurementItems(bb3PlusInstrument, trace)
+                },
+                {
+                    label: "Spectrum",
+                    icon: ICONS.spectrum,
+                    checked:
+                        bb3PlusInstrument.settings.scopeSpectrum.shown &&
+                        bb3PlusInstrument.scopeSpectrumSource == trace,
+                    title: "The spectrum and the harmonics of this trace under the plot",
+                    onClick: () =>
+                        bb3PlusInstrument.setScopeSpectrum(
+                            bb3PlusInstrument.settings.scopeSpectrum.shown &&
+                                bb3PlusInstrument.scopeSpectrumSource == trace
+                                ? { shown: false }
+                                : { shown: true, source: trace.key }
+                        )
                 }
             );
         }

@@ -1,0 +1,788 @@
+// The spectrum and the harmonics of a scope trace: of the samples of the time
+// window shown (the newest MAX_SPECTRUM_SAMPLES of them, after the last gap).
+//
+// The spectrum is the FFT of the samples minus their mean, times a window
+// (SPECTRUM_WINDOWS), zero padded to a power of 2. A bin shows the RMS of a
+// sine at its frequency (a sine between two bins shows lower with the
+// windows other than the flat top).
+//
+// The fundamental is the strongest peak (or the strongest near the frequency
+// given), its frequency made exact from the phases of the two halves of the
+// samples. The harmonics are measured at the whole multiples of it, by one of
+// two methods (HarmonicsMethod):
+//     fft   the power of the bins of the main lobe of the window around each
+//           harmonic (with the window chosen)
+//     sync  the Fourier integral over the newest whole periods of the
+//           fundamental (no window: exact when the fundamental is)
+//
+// No imports: tests/bb3plus/spectrum.test.mjs runs this file in Node.
+
+export type SpectrumWindow =
+    | "rectangular"
+    | "hann"
+    | "blackman-harris"
+    | "flat-top";
+
+export type HarmonicsMethod = "fft" | "sync";
+
+interface WindowInfo {
+    value: SpectrumWindow;
+    label: string;
+    title: string;
+    // w[n] = a0 - a1 cos(2 pi n / M) + a2 cos(4 pi n / M) - ... (periodic)
+    coefficients: number[];
+    // the half width of the main lobe (bins of the samples used): the power
+    // of a harmonic is summed over it, the harmonics need at least twice
+    // this many periods not to overlap
+    halfWidth: number;
+}
+
+export const SPECTRUM_WINDOWS: WindowInfo[] = [
+    {
+        value: "rectangular",
+        label: "Rectangular",
+        title: "No window: the narrowest peaks, but a frequency that doesn't fit whole periods into the samples leaks far into the other bins",
+        coefficients: [1],
+        halfWidth: 1
+    },
+    {
+        value: "hann",
+        label: "Hann",
+        title: "Narrow peaks, the leakage falls off fast; a peak between two bins shows up to 1.4 dB lower",
+        coefficients: [0.5, 0.5],
+        halfWidth: 2
+    },
+    {
+        value: "blackman-harris",
+        label: "Blackman-Harris",
+        title: "Leakage below -92 dB: small harmonics next to a large fundamental; a peak between two bins shows up to 0.8 dB lower",
+        coefficients: [0.35875, 0.48829, 0.14128, 0.01168],
+        halfWidth: 4
+    },
+    {
+        value: "flat-top",
+        label: "Flat top",
+        title: "The peak height is exact (within 0.01 dB) wherever the frequency is, the widest peaks",
+        coefficients: [
+            0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368
+        ],
+        halfWidth: 5
+    }
+];
+
+export const HARMONICS_METHODS: {
+    value: HarmonicsMethod;
+    label: string;
+    title: string;
+}[] = [
+    {
+        value: "fft",
+        label: "FFT",
+        title: "Each harmonic from the power of the FFT bins around it (the window chosen)"
+    },
+    {
+        value: "sync",
+        label: "Synchronous",
+        title: "Each harmonic from the Fourier integral over the newest whole periods of the fundamental, no window (as a power analyzer)"
+    }
+];
+
+export function getSpectrumWindow(value: SpectrumWindow) {
+    return (
+        SPECTRUM_WINDOWS.find(window => window.value == value) ??
+        SPECTRUM_WINDOWS[0]
+    );
+}
+
+// the most samples analysed (the newest ones): an FFT of them takes ~10 ms
+export const MAX_SPECTRUM_SAMPLES = 1 << 18;
+const MIN_SAMPLES = 16;
+
+// the fundamental: the peak at least this many times the average power of
+// the other bins (13 dB), else it is noise; the frequency given is looked
+// for within this part of it
+const FUNDAMENTAL_MIN_RATIO = 20;
+const FUNDAMENTAL_SEARCH = 0.1;
+// the phase of a harmonic this much below the fundamental (-80 dB) is noise
+const PHASE_MIN_RATIO = 1e-4;
+// Synchronous: at least this part of the whole periods that fit (see
+// measureSynchronous)
+const SYNC_MIN_PERIODS = 0.75;
+// a start this near a sample (samples) is as good as at it
+const SYNC_OFFSET_SAME = 0.01;
+
+export interface SpectrumOptions {
+    window: SpectrumWindow;
+    method: HarmonicsMethod;
+    // the harmonics measured (the fundamental is the first)
+    harmonics: number;
+    // the fundamental is looked for near this frequency (Hz), 0: the
+    // strongest peak
+    fundamental: number;
+}
+
+export interface Harmonic {
+    // 1 is the fundamental
+    number: number;
+    // Hz
+    frequency: number;
+    // in the unit of the trace, NaN at or above the Nyquist frequency
+    rms: number;
+    // of the fundamental
+    percent: number;
+    // degrees from -180 to 180, of the cosine, relative to the fundamental
+    // (phase - number * phase of the fundamental, so it doesn't depend on
+    // the time); NaN if too small to have one
+    phase: number;
+}
+
+export interface SpectrumResult {
+    sampleRate: number;
+    // the samples of the window, the ones analysed (the newest ones: at most
+    // MAX_SPECTRUM_SAMPLES, after the last gap)
+    samplesInWindow: number;
+    samplesUsed: number;
+    gap: boolean;
+    fftSize: number;
+    // Hz of a bin of the FFT, of a bin of the samples used (the resolution,
+    // without the zero padding)
+    binWidth: number;
+    resolution: number;
+    // the RMS of a sine at the frequency of each bin (bin 0: the absolute
+    // mean), fftSize / 2 + 1 bins
+    rms: Float32Array;
+    // of the samples used (sync: of the whole periods)
+    dc: number;
+    acRms: number;
+    totalRms: number;
+    // Hz, NaN if no fundamental was found
+    fundamental: number;
+    harmonics: Harmonic[];
+    // % of the fundamental: the harmonics measured below the Nyquist
+    // frequency; all but the DC and the fundamental (harmonics and noise)
+    thd: number;
+    thdN: number;
+    method: HarmonicsMethod;
+    // the periods of the fundamental in the samples (sync: the whole
+    // periods measured)
+    periods: number;
+    // why the harmonics are not there or not exact
+    warning: string | undefined;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// FFT
+
+interface FftTables {
+    size: number;
+    reverse: Uint32Array;
+    cos: Float64Array;
+    sin: Float64Array;
+}
+
+let fftTables: FftTables | undefined;
+
+function getFftTables(size: number) {
+    if (fftTables?.size != size) {
+        const bits = Math.round(Math.log2(size));
+        const reverse = new Uint32Array(size);
+        for (let i = 0; i < size; i++) {
+            let r = 0;
+            for (let b = 0; b < bits; b++) {
+                r |= ((i >> b) & 1) << (bits - 1 - b);
+            }
+            reverse[i] = r;
+        }
+        const cos = new Float64Array(size / 2);
+        const sin = new Float64Array(size / 2);
+        for (let i = 0; i < size / 2; i++) {
+            cos[i] = Math.cos((2 * Math.PI * i) / size);
+            sin[i] = -Math.sin((2 * Math.PI * i) / size);
+        }
+        fftTables = { size, reverse, cos, sin };
+    }
+    return fftTables;
+}
+
+// in place, size a power of 2 (radix 2)
+function fft(re: Float64Array, im: Float64Array) {
+    const size = re.length;
+    const { reverse, cos, sin } = getFftTables(size);
+    for (let i = 0; i < size; i++) {
+        const j = reverse[i];
+        if (j > i) {
+            let t = re[i];
+            re[i] = re[j];
+            re[j] = t;
+            t = im[i];
+            im[i] = im[j];
+            im[j] = t;
+        }
+    }
+    for (let length = 2; length <= size; length <<= 1) {
+        const half = length >> 1;
+        const step = size / length;
+        for (let start = 0; start < size; start += length) {
+            for (let k = 0, t = 0; k < half; k++, t += step) {
+                const a = start + k;
+                const b = a + half;
+                const wr = cos[t];
+                const wi = sin[t];
+                const xr = re[b] * wr - im[b] * wi;
+                const xi = re[b] * wi + im[b] * wr;
+                re[b] = re[a] - xr;
+                im[b] = im[a] - xi;
+                re[a] += xr;
+                im[a] += xi;
+            }
+        }
+    }
+}
+
+// The DFT of the real values (size a power of 2) from bin 0 to size / 2, by
+// an FFT of size / 2 complex values (the even and the odd values).
+function realFft(values: Float64Array) {
+    const size = values.length;
+    const half = size / 2;
+    const re = new Float64Array(half);
+    const im = new Float64Array(half);
+    for (let i = 0; i < half; i++) {
+        re[i] = values[2 * i];
+        im[i] = values[2 * i + 1];
+    }
+    fft(re, im);
+    const outRe = new Float64Array(half + 1);
+    const outIm = new Float64Array(half + 1);
+    for (let k = 0; k <= half; k++) {
+        const k1 = k % half;
+        const k2 = (half - k) % half;
+        // the transforms of the even and of the odd values
+        const er = (re[k1] + re[k2]) / 2;
+        const ei = (im[k1] - im[k2]) / 2;
+        const or = (im[k1] + im[k2]) / 2;
+        const oi = -(re[k1] - re[k2]) / 2;
+        const angle = (2 * Math.PI * k) / size;
+        const wr = Math.cos(angle);
+        const wi = -Math.sin(angle);
+        outRe[k] = er + or * wr - oi * wi;
+        outIm[k] = ei + or * wi + oi * wr;
+    }
+    return { re: outRe, im: outIm };
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// windows
+
+interface WindowValues {
+    key: string;
+    values: Float64Array;
+    // the sum of the values and of their squares
+    sum: number;
+    sumSquares: number;
+}
+
+// the last ones (of the spectrum and of the refinement of the fundamental;
+// the samples of a window moving with the time change by one)
+const windowCache: WindowValues[] = [];
+const WINDOW_CACHE_SIZE = 4;
+
+function getWindowValues(window: SpectrumWindow, length: number) {
+    const key = `${window}:${length}`;
+    let cached = windowCache.find(item => item.key == key);
+    if (!cached) {
+        const coefficients = getSpectrumWindow(window).coefficients;
+        const cos = new Float64Array(length);
+        for (let i = 0; i < length; i++) {
+            cos[i] = Math.cos((2 * Math.PI * i) / length);
+        }
+        const values = new Float64Array(length);
+        let sum = 0;
+        let sumSquares = 0;
+        for (let n = 0; n < length; n++) {
+            let value = coefficients[0];
+            for (let i = 1; i < coefficients.length; i++) {
+                const term = coefficients[i] * cos[(i * n) % length];
+                value += i % 2 == 1 ? -term : term;
+            }
+            values[n] = value;
+            sum += value;
+            sumSquares += value * value;
+        }
+        cached = { key, values, sum, sumSquares };
+        windowCache.unshift(cached);
+        windowCache.length = Math.min(windowCache.length, WINDOW_CACHE_SIZE);
+    }
+    return cached;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// single frequencies
+
+// the angle 2 pi * cycles, cycles reduced to [0, 1) first (exact for many
+// cycles)
+function turn(cycles: number) {
+    return 2 * Math.PI * (cycles - Math.floor(cycles));
+}
+
+// The sum of values[start + n] * weights[n] * e^(-j 2 pi frequency n), n from
+// 0 to weights.length - 1, frequency in cycles per sample.
+function windowedDft(
+    values: Float64Array,
+    start: number,
+    weights: Float64Array,
+    frequency: number
+) {
+    const stepRe = Math.cos(2 * Math.PI * frequency);
+    const stepIm = -Math.sin(2 * Math.PI * frequency);
+    let re = 0;
+    let im = 0;
+    let zr = 1;
+    let zi = 0;
+    for (let n = 0; n < weights.length; n++) {
+        if ((n & 1023) == 0) {
+            // without the rounding errors of the rotations
+            const angle = turn(frequency * n);
+            zr = Math.cos(angle);
+            zi = -Math.sin(angle);
+        }
+        const value = values[start + n] * weights[n];
+        re += value * zr;
+        im += value * zi;
+        const t = zr * stepRe - zi * stepIm;
+        zi = zr * stepIm + zi * stepRe;
+        zr = t;
+    }
+    return { re, im };
+}
+
+// The sum of values[start + n] * e^(-j 2 pi frequency n), n from 0 to
+// count - 1 (Goertzel), frequency in cycles per sample.
+function goertzel(
+    values: Float64Array,
+    start: number,
+    count: number,
+    frequency: number
+) {
+    const omega = 2 * Math.PI * frequency;
+    const coefficient = 2 * Math.cos(omega);
+    let s1 = 0;
+    let s2 = 0;
+    const end = start + count;
+    for (let i = start; i < end; i++) {
+        const s = values[i] + coefficient * s1 - s2;
+        s2 = s1;
+        s1 = s;
+    }
+    // y = s1 - e^(-j omega) s2 is the sum times e^(j omega (count - 1))
+    const yRe = s1 - Math.cos(omega) * s2;
+    const yIm = Math.sin(omega) * s2;
+    const angle = -turn(frequency * (count - 1));
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    return { re: yRe * c - yIm * s, im: yRe * s + yIm * c };
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// analysis
+
+// the newest values without a NaN (a gap), at most maxCount
+function getNewestRun(values: Float32Array, maxCount: number) {
+    let start = values.length;
+    while (start > 0 && values.length - start < maxCount) {
+        if (isNaN(values[start - 1])) {
+            break;
+        }
+        start--;
+    }
+    return start;
+}
+
+function wrapPhase(radians: number) {
+    let phase = radians % (2 * Math.PI);
+    if (phase <= -Math.PI) {
+        phase += 2 * Math.PI;
+    } else if (phase > Math.PI) {
+        phase -= 2 * Math.PI;
+    }
+    return phase;
+}
+
+// The spectrum and the harmonics of the values (period seconds apart, NaN
+// for a gap), undefined if there are too few of them.
+export function analyzeSpectrum(
+    windowValues: Float32Array,
+    period: number,
+    options: SpectrumOptions
+): SpectrumResult | undefined {
+    const runStart = getNewestRun(windowValues, MAX_SPECTRUM_SAMPLES);
+    const count = windowValues.length - runStart;
+    if (count < MIN_SAMPLES || !(period > 0)) {
+        return undefined;
+    }
+    const sampleRate = 1 / period;
+    const gap = runStart > 0 && isNaN(windowValues[runStart - 1]);
+
+    const values = new Float64Array(count);
+    let sum = 0;
+    for (let i = 0; i < count; i++) {
+        values[i] = windowValues[runStart + i];
+        sum += values[i];
+    }
+    const mean = sum / count;
+    let sumSquares = 0;
+    for (let i = 0; i < count; i++) {
+        const value = values[i] - mean;
+        sumSquares += value * value;
+    }
+    const acRms = Math.sqrt(sumSquares / count);
+
+    // the spectrum
+    const fftSize = Math.max(MIN_SAMPLES, 1 << Math.ceil(Math.log2(count)));
+    const half = fftSize / 2;
+    const windowInfo = getSpectrumWindow(options.window);
+    const window = getWindowValues(options.window, count);
+    const input = new Float64Array(fftSize);
+    for (let i = 0; i < count; i++) {
+        input[i] = (values[i] - mean) * window.values[i];
+    }
+    const spectrum = realFft(input);
+    const power = new Float64Array(half + 1);
+    const rms = new Float32Array(half + 1);
+    for (let k = 0; k <= half; k++) {
+        power[k] = spectrum.re[k] ** 2 + spectrum.im[k] ** 2;
+        rms[k] = (Math.SQRT2 * Math.sqrt(power[k])) / window.sum;
+    }
+    rms[0] = Math.abs(mean);
+
+    const result: SpectrumResult = {
+        sampleRate,
+        samplesInWindow: windowValues.length,
+        samplesUsed: count,
+        gap,
+        fftSize,
+        binWidth: sampleRate / fftSize,
+        resolution: sampleRate / count,
+        rms,
+        dc: mean,
+        acRms,
+        totalRms: Math.sqrt(mean * mean + acRms * acRms),
+        fundamental: NaN,
+        harmonics: [],
+        thd: NaN,
+        thdN: NaN,
+        method: options.method,
+        periods: NaN,
+        warning: undefined
+    };
+
+    // the bins of the FFT per bin of the samples (the zero padding)
+    const padding = fftSize / count;
+    const lobe = windowInfo.halfWidth * padding;
+
+    // the fundamental: the strongest peak above the bins of the DC (of the
+    // frequency given)
+    let from = Math.max(1, Math.ceil((windowInfo.halfWidth + 1) * padding));
+    let to = half - 1;
+    if (options.fundamental > 0) {
+        const bin = (options.fundamental / sampleRate) * fftSize;
+        from = Math.max(from, Math.floor(bin * (1 - FUNDAMENTAL_SEARCH)));
+        to = Math.min(to, Math.ceil(bin * (1 + FUNDAMENTAL_SEARCH)));
+    }
+    if (from > to) {
+        result.warning =
+            options.fundamental > 0 && options.fundamental < sampleRate / 2
+                ? "The fundamental given is too low for the samples analysed"
+                : options.fundamental > 0
+                  ? "The fundamental given is above half the sample rate"
+                  : "Too few samples";
+        return result;
+    }
+    let peak = from;
+    for (let k = from + 1; k <= to; k++) {
+        if (power[k] > power[peak]) {
+            peak = k;
+        }
+    }
+    const lobeFrom = Math.max(1, Math.ceil(peak - lobe));
+    const lobeTo = Math.min(half, Math.floor(peak + lobe));
+    let lobePower = 0;
+    let lobeMoment = 0;
+    for (let k = lobeFrom; k <= lobeTo; k++) {
+        lobePower += power[k];
+        lobeMoment += k * power[k];
+    }
+    // the average power of the bins searched outside the lobe
+    let otherPower = 0;
+    let otherBins = 0;
+    for (let k = from; k <= to; k++) {
+        if (k < lobeFrom || k > lobeTo) {
+            otherPower += power[k];
+            otherBins++;
+        }
+    }
+    if (
+        !(power[peak] > 0) ||
+        (otherBins > 0 &&
+            power[peak] < (FUNDAMENTAL_MIN_RATIO * otherPower) / otherBins)
+    ) {
+        result.warning =
+            options.fundamental > 0
+                ? "No peak near the fundamental given"
+                : "No fundamental: no peak above the noise";
+        return result;
+    }
+
+    // cycles per sample: the centroid of the lobe, then from the phases
+    const centroid = lobeMoment / lobePower / fftSize;
+    const frequency = refineFrequency(values, mean, centroid);
+    result.fundamental = frequency * sampleRate;
+    result.periods = count * frequency;
+
+    const harmonicCount = Math.max(1, Math.round(options.harmonics));
+    if (options.method == "sync") {
+        measureSynchronous(result, values, frequency, harmonicCount);
+    } else {
+        measureFromBins(
+            result,
+            spectrum,
+            power,
+            window,
+            // the center of the window (samples): it is symmetric around it
+            options.window == "rectangular" ? (count - 1) / 2 : count / 2,
+            frequency,
+            harmonicCount,
+            lobe
+        );
+        const needed = 2 * windowInfo.halfWidth;
+        if (result.periods < needed) {
+            result.warning = `${windowInfo.label} needs at least ${needed} periods of the fundamental to separate the harmonics`;
+        }
+    }
+
+    // THD of the harmonics measured, THD+N of all but the DC and the
+    // fundamental: sync over the whole periods, fft from the bins outside
+    // their lobes (the RMS of the samples is exact only over whole periods)
+    const h1 = result.harmonics[0]?.rms ?? NaN;
+    let harmonicsPower = 0;
+    for (const harmonic of result.harmonics.slice(1)) {
+        if (isFinite(harmonic.rms)) {
+            harmonicsPower += harmonic.rms * harmonic.rms;
+        }
+    }
+    let distortionAndNoise: number;
+    if (options.method == "sync") {
+        distortionAndNoise = Math.sqrt(
+            Math.max(0, result.acRms * result.acRms - h1 * h1)
+        );
+    } else {
+        const bin = frequency * fftSize;
+        let sum = 0;
+        for (let k = Math.floor(lobe) + 1; k <= half; k++) {
+            if (k < bin - lobe || k > bin + lobe) {
+                sum += power[k];
+            }
+        }
+        distortionAndNoise = Math.sqrt(
+            (2 * sum) / (fftSize * window.sumSquares)
+        );
+    }
+    if (h1 > 0) {
+        result.thd = (Math.sqrt(harmonicsPower) / h1) * 100;
+        result.thdN = (distortionAndNoise / h1) * 100;
+        const phase1 = result.harmonics[0].phase;
+        for (const harmonic of result.harmonics) {
+            harmonic.percent = (harmonic.rms / h1) * 100;
+            harmonic.phase =
+                harmonic.rms >= h1 * PHASE_MIN_RATIO
+                    ? (wrapPhase(harmonic.phase - harmonic.number * phase1) *
+                          180) /
+                      Math.PI
+                    : NaN;
+        }
+    }
+    return result;
+}
+
+// The frequency of the fundamental (cycles per sample) from its estimate:
+// the change of its phase from the first to the second half of the values
+// (the same window on both, so its effect cancels). Without enough periods
+// in a half for the window, or if it moves more than a bin, the estimate.
+function refineFrequency(values: Float64Array, mean: number, estimate: number) {
+    const half = Math.floor(values.length / 2);
+    const periods = half * estimate;
+    const window: SpectrumWindow | undefined =
+        periods >= 8 ? "blackman-harris" : periods >= 3 ? "hann" : undefined;
+    if (!window) {
+        return estimate;
+    }
+    const centered = new Float64Array(half * 2);
+    for (let i = 0; i < centered.length; i++) {
+        centered[i] = values[i] - mean;
+    }
+    const weights = getWindowValues(window, half).values;
+    let frequency = estimate;
+    for (let iteration = 0; iteration < 2; iteration++) {
+        const a = windowedDft(centered, 0, weights, frequency);
+        const b = windowedDft(centered, half, weights, frequency);
+        // the phase of b relative to a, minus what the frequency explains
+        const change = Math.atan2(
+            b.im * a.re - b.re * a.im,
+            b.re * a.re + b.im * a.im
+        );
+        const error = wrapPhase(change - turn(frequency * half));
+        frequency += error / (2 * Math.PI * half);
+    }
+    return Math.abs(frequency - estimate) <= 1 / values.length
+        ? frequency
+        : estimate;
+}
+
+function newHarmonic(number: number, frequency: number): Harmonic {
+    return { number, frequency, rms: NaN, percent: NaN, phase: NaN };
+}
+
+// The harmonics from the bins of the main lobe around each one: the RMS
+// from their power (2 sum |X|^2 / (fftSize sum w^2), Parseval), the phase
+// from the strongest bin, moved to the exact frequency (the window is
+// symmetric around its center).
+function measureFromBins(
+    result: SpectrumResult,
+    spectrum: { re: Float64Array; im: Float64Array },
+    power: Float64Array,
+    window: WindowValues,
+    center: number,
+    frequency: number,
+    harmonicCount: number,
+    lobe: number
+) {
+    const fftSize = result.fftSize;
+    const half = fftSize / 2;
+    for (let number = 1; number <= harmonicCount; number++) {
+        const harmonicFrequency = number * frequency;
+        const harmonic = newHarmonic(
+            number,
+            harmonicFrequency * result.sampleRate
+        );
+        result.harmonics.push(harmonic);
+        if (harmonicFrequency >= 0.5) {
+            continue;
+        }
+        const bin = harmonicFrequency * fftSize;
+        const from = Math.max(1, Math.ceil(bin - lobe));
+        const to = Math.min(half, Math.floor(bin + lobe));
+        let sum = 0;
+        let strongest = Math.min(Math.max(Math.round(bin), from), to);
+        for (let k = from; k <= to; k++) {
+            sum += power[k];
+            if (power[k] > power[strongest]) {
+                strongest = k;
+            }
+        }
+        harmonic.rms = Math.sqrt((2 * sum) / (fftSize * window.sumSquares));
+        harmonic.phase =
+            Math.atan2(spectrum.im[strongest], spectrum.re[strongest]) +
+            turn((strongest / fftSize - harmonicFrequency) * center);
+    }
+}
+
+// The harmonics over the newest whole periods of the fundamental: the
+// Fourier integral of the values (linear between the samples, the
+// trapezoidal rule, the start between two samples), no window. The phases at
+// the first value.
+//
+// Linear between two samples is wrong across an edge (a square wave): of the
+// whole periods that fit, from SYNC_MIN_PERIODS of the most, the number whose
+// samples are closest to a whole number (e.g. 45 periods of 204.8 samples
+// are 9216 samples), so the start is (nearly) at a sample.
+function measureSynchronous(
+    result: SpectrumResult,
+    values: Float64Array,
+    frequency: number,
+    harmonicCount: number
+) {
+    const count = values.length;
+    const last = count - 1;
+    const mostPeriods = Math.floor(last * frequency);
+    if (mostPeriods < 1) {
+        result.warning =
+            "Less than one period of the fundamental: no synchronous harmonics";
+        return;
+    }
+    let periods = mostPeriods;
+    let bestOffset = Infinity;
+    for (
+        let p = mostPeriods;
+        p >= Math.max(1, Math.ceil(mostPeriods * SYNC_MIN_PERIODS));
+        p--
+    ) {
+        const samples = p / frequency;
+        const offset = Math.abs(samples - Math.round(samples));
+        // the most periods of those within SYNC_OFFSET_SAME of the best
+        if (offset < bestOffset - SYNC_OFFSET_SAME) {
+            bestOffset = offset;
+            periods = p;
+        }
+    }
+    result.periods = periods;
+    // the samples of the whole periods: from start (between two samples) to
+    // the last one
+    const length = periods / frequency;
+    const start = last - length;
+    const first = Math.ceil(start);
+    const fraction = first - start;
+    const startValue =
+        fraction > 0
+            ? values[first] + (values[first - 1] - values[first]) * fraction
+            : values[first];
+
+    // the DC and the RMS over the periods
+    let sum = 0;
+    let sumSquares = 0;
+    for (let i = first; i <= last; i++) {
+        sum += values[i];
+        sumSquares += values[i] * values[i];
+    }
+    const ends = (f: (value: number) => number) =>
+        -(f(values[first]) + f(values[last])) / 2 +
+        (fraction * (f(startValue) + f(values[first]))) / 2;
+    const dc = (sum + ends(v => v)) / length;
+    const meanSquare = (sumSquares + ends(v => v * v)) / length;
+    result.dc = dc;
+    result.acRms = Math.sqrt(Math.max(0, meanSquare - dc * dc));
+    result.totalRms = Math.sqrt(Math.max(0, meanSquare));
+
+    const n = last - first + 1;
+    for (let number = 1; number <= harmonicCount; number++) {
+        const harmonicFrequency = number * frequency;
+        const harmonic = newHarmonic(
+            number,
+            harmonicFrequency * result.sampleRate
+        );
+        result.harmonics.push(harmonic);
+        if (harmonicFrequency >= 0.5) {
+            continue;
+        }
+        // the value times e^(-j 2 pi f t) at the time t (samples)
+        const at = (time: number, value: number) => {
+            const angle = -turn(harmonicFrequency * time);
+            return {
+                re: value * Math.cos(angle),
+                im: value * Math.sin(angle)
+            };
+        };
+        const sumFirst = goertzel(values, first, n, harmonicFrequency);
+        // the sum from the first sample, at the times from 0
+        const shift = -turn(harmonicFrequency * first);
+        let re = sumFirst.re * Math.cos(shift) - sumFirst.im * Math.sin(shift);
+        let im = sumFirst.re * Math.sin(shift) + sumFirst.im * Math.cos(shift);
+        const a = at(first, values[first]);
+        const b = at(last, values[last]);
+        const s = at(start, startValue);
+        re += -(a.re + b.re) / 2 + (fraction * (s.re + a.re)) / 2;
+        im += -(a.im + b.im) / 2 + (fraction * (s.im + a.im)) / 2;
+        // the coefficient of e^(j 2 pi f t) is the integral / length, the
+        // cosine has twice its size
+        harmonic.rms = (Math.SQRT2 * Math.hypot(re, im)) / length;
+        harmonic.phase = Math.atan2(im, re);
+    }
+}

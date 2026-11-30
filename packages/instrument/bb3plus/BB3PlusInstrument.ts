@@ -52,6 +52,12 @@ import {
     MeasurementKind,
     isMeasurementKind
 } from "instrument/bb3plus/scope-measurements";
+import {
+    SpectrumWindow,
+    HarmonicsMethod,
+    SPECTRUM_WINDOWS,
+    HARMONICS_METHODS
+} from "instrument/bb3plus/spectrum";
 
 // samples per second asked for: BB3+ sends the averages of the module
 // readings at this rate, every reading if the module doesn't read faster (the
@@ -230,6 +236,55 @@ const DEFAULT_MARKER_POSITIONS: ScopeMarkerPositions = {
     y2: NaN
 };
 
+// The spectrum of a trace under the plot (see spectrum.ts):
+//     view    the spectrum, or the harmonics as bars
+//     scale   dB (of 1 unit RMS; the harmonics of the fundamental), or the
+//             values (the harmonics in % of the fundamental)
+//     axis    the frequencies on a log or on a linear axis
+//     range   the frequencies up to half the sample rate, or up to the
+//             last harmonic measured
+//     height  the part of the height of the plot and of the spectrum the
+//             spectrum has
+export type SpectrumView = "spectrum" | "harmonics";
+export type SpectrumScale = "db" | "linear";
+export type SpectrumAxis = "log" | "linear";
+export type SpectrumRange = "all" | "harmonics";
+
+export interface ScopeSpectrumSettings {
+    shown: boolean;
+    // the key of the trace (the first analog trace if it isn't one)
+    source: string;
+    view: SpectrumView;
+    window: SpectrumWindow;
+    method: HarmonicsMethod;
+    harmonics: number;
+    // look for the fundamental near this frequency (Hz), 0: the strongest
+    // peak
+    fundamental: number;
+    scale: SpectrumScale;
+    axis: SpectrumAxis;
+    range: SpectrumRange;
+    height: number;
+}
+
+export const SPECTRUM_HARMONIC_COUNTS = [10, 20, 40, 50, 100];
+export const SPECTRUM_MIN_HEIGHT = 0.15;
+export const SPECTRUM_MAX_HEIGHT = 0.85;
+
+export const DEFAULT_SPECTRUM_SETTINGS: ScopeSpectrumSettings = {
+    shown: false,
+    source: "",
+    view: "spectrum",
+    window: "blackman-harris",
+    method: "sync",
+    harmonics: 40,
+    fundamental: 0,
+    scale: "db",
+    axis: "linear",
+    range: "harmonics",
+    height: 0.45
+};
+
 interface Settings {
     logLevel: number;
     logFilter: LogFilter;
@@ -267,6 +322,7 @@ interface Settings {
     scopeMarkersY: boolean;
     scopeMarkerPositions: ScopeMarkerPositions;
     scopeMarkerTrace: string;
+    scopeSpectrum: ScopeSpectrumSettings;
 }
 
 export class ScopeTrace {
@@ -566,7 +622,8 @@ export class BB3PlusInstrument {
             scopeMarkerTrace:
                 typeof saved.scopeMarkerTrace == "string"
                     ? saved.scopeMarkerTrace
-                    : ""
+                    : "",
+            scopeSpectrum: loadSpectrum(saved.scopeSpectrum)
         };
     }
 
@@ -1053,6 +1110,43 @@ export class BB3PlusInstrument {
         this.settings.scopeMarkerTrace = key;
         this.settingsChanged();
         this.emit("scope");
+    }
+
+    ////////////////////////////////////////////////////////////////////////////
+    // spectrum
+
+    // the trace of the spectrum: of the settings, else the first analog
+    // trace
+    get scopeSpectrumSource(): ScopeTrace | undefined {
+        const traces = this.traces.filter(
+            trace => !trace.bits && trace.fieldIndex >= 0
+        );
+        return (
+            traces.find(
+                trace => trace.key == this.settings.scopeSpectrum.source
+            ) ?? traces[0]
+        );
+    }
+
+    setScopeSpectrum(changes: Partial<ScopeSpectrumSettings>) {
+        this.settings.scopeSpectrum = {
+            ...this.settings.scopeSpectrum,
+            ...changes
+        };
+        this.settingsChanged();
+        this.emit("scope");
+    }
+
+    // while it is dragged: the view sets the heights itself
+    setScopeSpectrumHeight(height: number) {
+        this.settings.scopeSpectrum = {
+            ...this.settings.scopeSpectrum,
+            height: Math.min(
+                Math.max(height, SPECTRUM_MIN_HEIGHT),
+                SPECTRUM_MAX_HEIGHT
+            )
+        };
+        this.settingsChanged();
     }
 
     // the samples kept: a bit more than the span, they arrive late; with the
@@ -1586,6 +1680,50 @@ function loadTrace(saved: any): TraceSettings {
         measurements: Array.isArray(saved.measurements)
             ? saved.measurements.filter(isMeasurementKind)
             : undefined
+    };
+}
+
+function loadSpectrum(saved: any): ScopeSpectrumSettings {
+    const defaults = DEFAULT_SPECTRUM_SETTINGS;
+    if (!saved || typeof saved != "object") {
+        return { ...defaults };
+    }
+    const oneOf = <T>(value: any, values: T[], defaultValue: T): T =>
+        values.includes(value) ? value : defaultValue;
+    return {
+        shown: saved.shown === true,
+        source: typeof saved.source == "string" ? saved.source : "",
+        view: oneOf(saved.view, ["spectrum", "harmonics"], defaults.view),
+        window: oneOf(
+            saved.window,
+            SPECTRUM_WINDOWS.map(window => window.value),
+            defaults.window
+        ),
+        method: oneOf(
+            saved.method,
+            HARMONICS_METHODS.map(method => method.value),
+            defaults.method
+        ),
+        harmonics: oneOf(
+            saved.harmonics,
+            SPECTRUM_HARMONIC_COUNTS,
+            defaults.harmonics
+        ),
+        fundamental:
+            typeof saved.fundamental == "number" &&
+            isFinite(saved.fundamental) &&
+            saved.fundamental > 0
+                ? saved.fundamental
+                : 0,
+        scale: oneOf(saved.scale, ["db", "linear"], defaults.scale),
+        axis: oneOf(saved.axis, ["log", "linear"], defaults.axis),
+        range: oneOf(saved.range, ["all", "harmonics"], defaults.range),
+        height:
+            typeof saved.height == "number" &&
+            saved.height >= SPECTRUM_MIN_HEIGHT &&
+            saved.height <= SPECTRUM_MAX_HEIGHT
+                ? saved.height
+                : defaults.height
     };
 }
 

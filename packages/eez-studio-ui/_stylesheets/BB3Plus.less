@@ -733,6 +733,171 @@
     }
 }
 
+// spectrum card under the measure bar: the toolbar, the plot and the
+// harmonics panel; its height shared with the plot (inline flex)
+
+.EezStudio_BB3Plus_SpectrumCard {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 220px;
+    padding: 8px 10px 6px;
+}
+
+// dragged: the height of the spectrum (in the gap above the card)
+.EezStudio_BB3Plus_SpectrumHandle {
+    position: absolute;
+    left: 24px;
+    right: 24px;
+    top: -9px;
+    height: 8px;
+    border-radius: 4px;
+    cursor: row-resize;
+    touch-action: none;
+
+    &:hover,
+    &.dragging {
+        background-color: rgba(var(--bs-primary-rgb), 0.3);
+    }
+}
+
+.EezStudio_BB3Plus_SpectrumBody {
+    flex: 1 1 0;
+    display: flex;
+    gap: 10px;
+    min-height: 0;
+    margin-top: 8px;
+}
+
+.EezStudio_BB3Plus_SpectrumCanvas {
+    position: relative;
+    flex-grow: 1;
+    min-width: 0;
+    min-height: 120px;
+    overflow: hidden;
+    user-select: none;
+
+    & > canvas {
+        position: absolute;
+        left: 0;
+        top: 0;
+    }
+}
+
+.EezStudio_BB3Plus_HarmonicsPanel {
+    flex: 0 0 360px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding-left: 10px;
+    border-left: 1px solid var(--bb3plus-border);
+
+    .summary {
+        display: grid;
+        grid-template-columns: repeat(3, auto);
+        justify-content: start;
+        gap: 4px 18px;
+
+        .item {
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+        }
+
+        .label {
+            font-size: 11px;
+            color: var(--bb3plus-muted);
+            white-space: nowrap;
+        }
+
+        .value {
+            font-size: 13.5px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+    }
+
+    .method {
+        margin: 4px 0 6px;
+        font-size: 11.5px;
+        color: var(--bb3plus-muted);
+    }
+
+    .tableScroll {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow-y: auto;
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    th {
+        position: sticky;
+        top: 0;
+        padding: 3px 6px;
+        border-bottom: 1px solid var(--bb3plus-border);
+        background-color: var(--bb3plus-card);
+        color: var(--bb3plus-muted);
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    td {
+        padding: 1px 6px;
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    th:first-child,
+    td:first-child {
+        text-align: left;
+    }
+
+    // the % or dB of the fundamental on a bar in the color of the trace
+    td.bar {
+        background-image: linear-gradient(
+            to right,
+            color-mix(in srgb, var(--bar-color) 28%, transparent)
+                var(--bar-fill, 0%),
+            transparent var(--bar-fill, 0%)
+        );
+    }
+
+    tr.hover td {
+        background-color: var(--bb3plus-hover);
+    }
+
+    tr.above td {
+        color: var(--bb3plus-muted);
+    }
+
+    .info {
+        padding-top: 4px;
+        font-size: 11.5px;
+        color: var(--bb3plus-muted);
+    }
+
+    .note {
+        padding-top: 4px;
+        font-size: 12px;
+        color: var(--bb3plus-warning);
+
+        &:empty {
+            display: none;
+        }
+    }
+}
+
 // popup menu (in the document body)
 
 .EezStudio_BB3Plus_Menu {
