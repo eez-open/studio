@@ -371,7 +371,7 @@ type BB3ModuleFieldDirection = "input" | "output" | "input-output" | undefined;
 
 // The BB3 module field properties of a global variable in a project with BB3
 // module metadata. No position: after the properties without a group.
-const bb3ModuleFieldGroup: IPropertyGridGroupDefinition = {
+const bb3ModuleFieldPropertyGridGroup: IPropertyGridGroupDefinition = {
     id: "bb3-module-field",
     title: "BB3 Module Field"
 };
@@ -808,7 +808,7 @@ export class Variable extends EezObject {
                 displayName: "Module field",
                 type: PropertyType.Boolean,
                 checkboxStyleSwitch: true,
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: isBB3ModuleFieldSwitchDisabled
             },
             {
@@ -816,7 +816,7 @@ export class Variable extends EezObject {
                 displayName: "Direction",
                 type: PropertyType.Enum,
                 enumItems: BB3_MODULE_FIELD_DIRECTIONS,
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: isBB3ModuleFieldPropertyDisabled
             },
             {
@@ -827,7 +827,7 @@ export class Variable extends EezObject {
                     id: unit.id,
                     label: unit.label
                 })),
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: (variable: Variable) =>
                     isBB3ModuleFieldPropertyDisabled(variable) ||
                     !isBB3ModuleFieldFloatType(variable.type)
@@ -837,7 +837,7 @@ export class Variable extends EezObject {
                 displayName: "Resolution",
                 type: PropertyType.Number,
                 isOptional: true,
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: (variable: Variable) =>
                     isBB3ModuleFieldPropertyDisabled(variable) ||
                     !isBB3ModuleFieldFloatType(variable.type)
@@ -847,7 +847,7 @@ export class Variable extends EezObject {
                 displayName: "Min",
                 type: PropertyType.Number,
                 isOptional: true,
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: (variable: Variable) =>
                     isBB3ModuleFieldPropertyDisabled(variable) ||
                     variable.bb3ModuleFieldDirection == "output" ||
@@ -859,7 +859,7 @@ export class Variable extends EezObject {
                 displayName: "Max",
                 type: PropertyType.Number,
                 isOptional: true,
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: (variable: Variable) =>
                     isBB3ModuleFieldPropertyDisabled(variable) ||
                     variable.bb3ModuleFieldDirection == "output" ||
@@ -871,7 +871,7 @@ export class Variable extends EezObject {
                 displayName: "Update period (ms)",
                 type: PropertyType.Number,
                 isOptional: true,
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: (variable: Variable) =>
                     isBB3ModuleFieldPropertyDisabled(variable) ||
                     variable.bb3ModuleFieldDirection == "input"
@@ -881,7 +881,7 @@ export class Variable extends EezObject {
                 displayName: "Sampled",
                 type: PropertyType.Boolean,
                 checkboxStyleSwitch: true,
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: isBB3ModuleFieldSampledDisabled
             },
             {
@@ -889,7 +889,7 @@ export class Variable extends EezObject {
                 displayName: "Max sample rate (S/s)",
                 type: PropertyType.Number,
                 isOptional: true,
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: (variable: Variable) =>
                     isBB3ModuleFieldSampledDisabled(variable) ||
                     !variable.bb3ModuleFieldSampled
@@ -898,7 +898,7 @@ export class Variable extends EezObject {
                 name: "bb3ModuleFieldLabel",
                 displayName: "Label",
                 type: PropertyType.String,
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: (variable: Variable) =>
                     !isBB3ModuleFieldSampledOn(variable)
             },
@@ -906,7 +906,7 @@ export class Variable extends EezObject {
                 name: "bb3ModuleFieldColor",
                 displayName: "Color",
                 type: PropertyType.ThemedColor,
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: (variable: Variable) =>
                     !isBB3ModuleFieldSampledOn(variable)
             },
@@ -915,7 +915,7 @@ export class Variable extends EezObject {
                 displayName: `Bits (1 - ${BB3_MODULE_FIELD_MAX_BITS})`,
                 type: PropertyType.Number,
                 isOptional: true,
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: (variable: Variable) =>
                     !isBB3ModuleFieldSampledOn(variable) ||
                     !isIntegerType(variable.type)
@@ -925,7 +925,7 @@ export class Variable extends EezObject {
                 displayName: "Channel (module channel index)",
                 type: PropertyType.Number,
                 isOptional: true,
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: (variable: Variable) =>
                     isBB3ModuleFieldPropertyDisabled(variable) ||
                     !(
@@ -941,7 +941,7 @@ export class Variable extends EezObject {
                     id: role.id,
                     label: role.label
                 })),
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: (variable: Variable) =>
                     isBB3ModuleFieldPropertyDisabled(variable) ||
                     variable.bb3ModuleFieldDirection == "output"
@@ -954,7 +954,7 @@ export class Variable extends EezObject {
                     { id: "leader", label: "Written by the leader" },
                     { id: "follower", label: "Written by the follower" }
                 ],
-                propertyGridGroup: bb3ModuleFieldGroup,
+                propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
                 disabled: (variable: Variable) =>
                     isBB3ModuleFieldPropertyDisabled(variable) ||
                     variable.bb3ModuleFieldDirection != "input-output"
