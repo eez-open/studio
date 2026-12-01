@@ -14,8 +14,15 @@
 // What is pressed is released when the view is hidden or the window loses
 // the focus (BB3+ also releases it when the connection closes). With View
 // only (toolbar) nothing goes to BB3+, the wheel scrolls the page.
+//
+// Record GIF (toolbar) records the frames drawn as an animated GIF
+// (display-recorder.ts). At the stop (also when the view is hidden) a dialog
+// shows it and saves it to a file or to the instrument history, or discards
+// it.
 
 import { clipboard, nativeImage } from "electron";
+import { dialog, getCurrentWindow } from "@electron/remote";
+import fs from "fs";
 
 import * as notification from "eez-studio-ui/notification";
 import { activityLogStore, log } from "instrument/window/history/activity-log";
@@ -27,6 +34,8 @@ import {
     DisplayZoom
 } from "instrument/bb3plus/BB3PlusInstrument";
 import { DISPLAY_FLAG_ON } from "instrument/bb3plus/push-protocol";
+import { DisplayRecorder } from "instrument/bb3plus/display-recorder";
+import type { DisplayRect } from "instrument/bb3plus/display-model";
 import {
     h,
     setText,
@@ -36,7 +45,8 @@ import {
     ICONS,
     BB3PlusView,
     PushStatus,
-    ErrorText
+    ErrorText,
+    showModal
 } from "instrument/bb3plus/components/dom";
 import {
     toolbarCard,
@@ -66,6 +76,53 @@ const USER_SWITCHES = [
     "User switch 3: the debug info",
     "User switch 4: the user switch action (a long press chooses it; with the encoder switch pressed it stops the script)"
 ];
+
+// the GIF recording stops by itself after this long or this big
+const MAX_RECORDING_SECONDS = 600;
+const MAX_RECORDING_BYTES = 100 * 1000 * 1000;
+
+// "1.2 MB"
+function formatBytes(bytes: number) {
+    if (bytes < 1000000) {
+        return `${Math.max(1, Math.round(bytes / 1000))} kB`;
+    }
+    return `${(bytes / 1000000).toFixed(1)} MB`;
+}
+
+// "1:05"
+function formatDuration(seconds: number) {
+    const whole = Math.floor(seconds);
+    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+// a finished recording (fileName: the default name, without .gif)
+interface Recording {
+    seconds: number;
+    frames: number;
+    data: Buffer;
+    fileName: string;
+}
+
+// "5.1 s, 42 frames" (and the size)
+function describeRecording(recording: Recording, withSize: boolean = true) {
+    const parts = [
+        `${recording.seconds.toFixed(1)} s`,
+        `${recording.frames} frame${recording.frames == 1 ? "" : "s"}`
+    ];
+    if (withSize) {
+        parts.push(formatBytes(recording.data.length));
+    }
+    return parts.join(withSize ? " · " : ", ");
+}
+
+// "2026-12-01 17.05.12", for a file name
+function formatFileTime(date: Date) {
+    const two = (value: number) => String(value).padStart(2, "0");
+    return (
+        `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ` +
+        `${two(date.getHours())}.${two(date.getMinutes())}.${two(date.getSeconds())}`
+    );
+}
 
 // "85 kB/s"
 function formatRate(bytesPerSecond: number) {
@@ -139,6 +196,13 @@ export class DisplayView extends BB3PlusView {
     private holdButtons: { element: HTMLButtonElement; release: () => void }[] =
         [];
     private viewOnlyButton: HTMLElement;
+    private recordButton: HTMLButtonElement;
+    private recordIcon = h("span", { className: "icon" });
+    private recordLabel = h("span");
+
+    // the GIF recording (Record GIF), the timer of its time in the button
+    private recorder: DisplayRecorder | undefined;
+    private recordTimer: any;
 
     // the pixels of the display the canvas has (display.pixels)
     private imageData: ImageData | undefined;
@@ -254,6 +318,19 @@ export class DisplayView extends BB3PlusView {
             "View only"
         );
 
+        this.recordButton = h(
+            "button",
+            {
+                type: "button",
+                className:
+                    "EezStudio_BB3Plus_Chip EezStudio_BB3Plus_RecordButton",
+                onclick: () => this.toggleRecording()
+            },
+            this.recordIcon,
+            this.recordLabel
+        );
+        this.updateRecordButton();
+
         // the user switches
 
         const userSwitches = h("div", {
@@ -335,7 +412,8 @@ export class DisplayView extends BB3PlusView {
                         ICONS.copy,
                         "Copy a screenshot of the display to the clipboard",
                         () => this.copyScreenshot()
-                    )
+                    ),
+                    this.recordButton
                 ),
                 toolbarSection(this.statsText),
                 toolbarStatusSection(
@@ -407,6 +485,8 @@ export class DisplayView extends BB3PlusView {
     protected onVisibleChanged(visible: boolean) {
         if (!visible) {
             this.releaseAll();
+            // no frames while hidden: the recording ends
+            this.stopRecording();
         }
         this.updateViewing();
     }
@@ -430,6 +510,7 @@ export class DisplayView extends BB3PlusView {
 
     destroy() {
         this.releaseAll();
+        this.stopRecording(false);
         if (this.viewing) {
             this.viewing = false;
             this.bb3PlusInstrument.setDisplayViewer(false);
@@ -478,6 +559,7 @@ export class DisplayView extends BB3PlusView {
                 display.height
             );
             this.context.putImageData(this.imageData, 0, 0);
+            this.recordFrame(undefined);
             return;
         }
         for (const rect of rects) {
@@ -490,6 +572,9 @@ export class DisplayView extends BB3PlusView {
                 rect.w,
                 rect.h
             );
+        }
+        if (rects.length > 0) {
+            this.recordFrame(rects);
         }
     }
 
@@ -574,6 +659,13 @@ export class DisplayView extends BB3PlusView {
         }
         setClass(this.knob, "disabled", !canControl);
         setClass(this.screen, "controlled", canControl);
+
+        // the connection lost while recording: the recording ends (the dialog
+        // keeps what was recorded)
+        if (this.recorder && !this.isLive) {
+            this.stopRecording();
+        }
+        this.updateRecordButton();
     }
 
     // the input goes to BB3+: live and not View only
@@ -874,6 +966,217 @@ export class DisplayView extends BB3PlusView {
                 }
             });
         }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////
+    // GIF recording
+
+    private toggleRecording() {
+        if (this.recorder) {
+            this.stopRecording();
+        } else {
+            this.startRecording();
+        }
+    }
+
+    private startRecording() {
+        if (this.bb3PlusInstrument.display.frame == 0) {
+            notification.error("No display frame yet");
+            return;
+        }
+        this.recorder = new DisplayRecorder(
+            this.bb3PlusInstrument.display,
+            performance.now()
+        );
+        this.recordTimer = setInterval(() => {
+            const recorder = this.recorder;
+            if (
+                recorder &&
+                (recorder.duration(performance.now()) >=
+                    MAX_RECORDING_SECONDS ||
+                    recorder.byteLength >= MAX_RECORDING_BYTES)
+            ) {
+                notification.info("The recording reached its limit");
+                this.stopRecording();
+            } else {
+                this.updateRecordButton();
+            }
+        }, 250);
+        this.updateRecordButton();
+    }
+
+    // the frame drawn into the recording: the rectangles that changed, all of
+    // the display if undefined
+    private recordFrame(rects: DisplayRect[] | undefined) {
+        if (
+            this.recorder &&
+            !this.recorder.onFrame(
+                this.bb3PlusInstrument.display,
+                rects,
+                performance.now()
+            )
+        ) {
+            // the display has another size
+            this.stopRecording();
+        }
+    }
+
+    // The recording ends. The dialog asks what to do with the GIF: save it
+    // to a file, to the history of the instrument or discard it; without
+    // asking (the view is destroyed) it goes to the history.
+    private stopRecording(ask: boolean = true) {
+        const recorder = this.recorder;
+        if (!recorder) {
+            return;
+        }
+        this.recorder = undefined;
+        clearInterval(this.recordTimer);
+        this.recordTimer = undefined;
+        this.updateRecordButton();
+
+        const now = performance.now();
+        const recording: Recording = {
+            seconds: recorder.duration(now),
+            frames: recorder.frames,
+            data: Buffer.from(recorder.stop(now)),
+            fileName: `BB3+ display ${formatFileTime(new Date())}`
+        };
+        if (ask) {
+            this.showRecordingDialog(recording);
+        } else {
+            this.saveRecordingToHistory(recording);
+        }
+    }
+
+    private showRecordingDialog(recording: Recording) {
+        let close = () => {};
+        // the action returns false if the dialog stays (Save as file canceled)
+        const button = (
+            label: string,
+            className: string,
+            action: () => boolean | Promise<boolean>
+        ) =>
+            h(
+                "button",
+                {
+                    type: "button",
+                    className: `btn ${className}`,
+                    onclick: async () => {
+                        if (await action()) {
+                            close();
+                        }
+                    }
+                },
+                label
+            );
+        const body = h(
+            "div",
+            { className: "modal-body EezStudio_BB3Plus_RecordingDialog" },
+            h("img", {
+                className: "preview",
+                src: `data:image/gif;base64,${recording.data.toString("base64")}`,
+                alt: "The recording"
+            }),
+            h(
+                "div",
+                { className: "EezStudio_BB3Plus_Muted" },
+                describeRecording(recording)
+            )
+        );
+        close = showModal("Display recording", body, "modal-lg", [
+            button("Discard", "btn-outline-secondary me-auto", () => true),
+            button("Save as file...", "btn-secondary", () =>
+                this.saveRecordingAsFile(recording)
+            ),
+            button("Save to history", "btn-primary", () => {
+                this.saveRecordingToHistory(recording);
+                return true;
+            })
+        ]);
+    }
+
+    // the GIF into a file the user chooses; false if canceled
+    private async saveRecordingAsFile(recording: Recording) {
+        const result = await dialog.showSaveDialog(getCurrentWindow(), {
+            defaultPath: recording.fileName + ".gif",
+            filters: [
+                { name: "GIF images", extensions: ["gif"] },
+                { name: "All Files", extensions: ["*"] }
+            ]
+        });
+        let filePath = result.filePath;
+        if (!filePath) {
+            return false;
+        }
+        if (!filePath.toLowerCase().endsWith(".gif")) {
+            filePath += ".gif";
+        }
+        try {
+            await fs.promises.writeFile(filePath, recording.data);
+        } catch (err) {
+            notification.error(`Saving "${filePath}" failed: ${err}`);
+            return false;
+        }
+        notification.success(`Saved as "${filePath}"`);
+        return true;
+    }
+
+    // the GIF into the history of the instrument, its time and frames in the
+    // note
+    private saveRecordingToHistory(recording: Recording) {
+        const data = recording.data;
+        log(
+            activityLogStore,
+            {
+                oid: this.bb3PlusInstrument.instrument.id,
+                type: "instrument/file-attachment",
+                message: JSON.stringify({
+                    state: "success",
+                    fileType: { ext: "gif", mime: "image/gif" },
+                    dataLength: data.length,
+                    note: JSON.stringify([
+                        {
+                            insert: `BB3+ display recording, ${describeRecording(
+                                recording,
+                                false
+                            )}`
+                        }
+                    ])
+                }),
+                data
+            },
+            { undoable: false }
+        );
+        notification.success(
+            `Recording added to the history (${formatBytes(data.length)})`
+        );
+    }
+
+    // Record GIF only while the display is live (connected, a frame); while
+    // recording it stops
+    private updateRecordButton() {
+        const recorder = this.recorder;
+        setClass(this.recordButton, "recording", !!recorder);
+        const disabled = !recorder && !this.isLive;
+        if (this.recordButton.disabled != disabled) {
+            this.recordButton.disabled = disabled;
+        }
+        this.recordButton.title = recorder
+            ? "Stop the recording, then save the GIF to a file or to the history"
+            : disabled
+              ? "Record the display as an animated GIF (when connected to BB3+)"
+              : "Record the display as an animated GIF";
+        const icon = recorder ? ICONS.stop : ICONS.record;
+        if (this.recordIcon.dataset.icon != icon) {
+            this.recordIcon.dataset.icon = icon;
+            this.recordIcon.replaceChildren(svgIcon(icon, 15));
+        }
+        setText(
+            this.recordLabel,
+            recorder
+                ? `Stop ${formatDuration(recorder.duration(performance.now()))}`
+                : "Record GIF"
+        );
     }
 
     ////////////////////////////////////////////////////////////////////////////

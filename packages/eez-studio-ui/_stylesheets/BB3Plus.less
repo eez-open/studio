@@ -1653,6 +1653,53 @@
     background-color: var(--bs-danger-bg-subtle);
 }
 
+// Display: Record GIF, a red dot; while it records a red square that blinks
+// and the time
+
+.EezStudio_BB3Plus_RecordButton {
+    .icon {
+        display: inline-flex;
+        color: var(--bb3plus-error);
+    }
+
+    .icon svg path {
+        fill: currentColor;
+    }
+
+    &.recording {
+        color: var(--bb3plus-error);
+        border-color: var(--bb3plus-error);
+        font-variant-numeric: tabular-nums;
+
+        .icon {
+            animation: EezStudio_BB3Plus_RecordBlink 1s steps(2, jump-none)
+                infinite;
+        }
+    }
+}
+
+// the dialog at the stop of a recording (in document.body, Bootstrap colors):
+// the GIF, its time, frames and size
+.EezStudio_BB3Plus_RecordingDialog {
+    .preview {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        margin: 0 auto 10px;
+        border: 1px solid var(--bs-border-color);
+        border-radius: 4px;
+    }
+}
+
+@keyframes EezStudio_BB3Plus_RecordBlink {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0.25;
+    }
+}
+
 // Display: the front panel, the user switches, the display, the encoder
 
 .EezStudio_BB3Plus_DisplayBody {
@@ -1766,9 +1813,9 @@
 }
 
 .EezStudio_BB3Plus_UserSwitch {
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
+    width: 48px;
+    height: 34px;
+    border-radius: 6px;
 }
 
 .EezStudio_BB3Plus_EncoderSwitch {

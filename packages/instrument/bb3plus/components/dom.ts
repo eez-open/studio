@@ -106,6 +106,7 @@ export const ICONS = {
     scales: "M4 6h16M9 3.5v5M4 12h16M15 9.5v5M4 18h16M7 15.5v5",
     history: "M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 8v4.5l3 2",
     stop: "M7 7h10v10H7z",
+    record: "M12 6.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11",
     play: "M8 5.5v13l10.5-6.5z",
     eye: "M2.5 12s3.5-6.5 9.5-6.5s9.5 6.5 9.5 6.5s-3.5 6.5-9.5 6.5S2.5 12 2.5 12zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6",
     eyeOff: "M3 3l18 18M10.6 5.6c.5-.1.9-.1 1.4-.1c6 0 9.5 6.5 9.5 6.5c-.8 1.4-1.8 2.7-3 3.8M6.5 6.9C3.9 8.6 2.5 12 2.5 12s3.5 6.5 9.5 6.5c1.8 0 3.4-.6 4.8-1.4M9.9 9.9a3 3 0 0 0 4.2 4.2",
@@ -223,10 +224,13 @@ export function setSelectValue(
 
 // A Bootstrap modal with the title and the body (a "modal-body" element),
 // removed when it is closed; it follows the theme of Studio.
+// footerButtons: the buttons of the footer instead of Close; the returned
+// function closes the dialog
 export function showModal(
     title: string,
     body: HTMLElement,
-    dialogClassName: string = "modal-lg modal-dialog-scrollable"
+    dialogClassName: string = "modal-lg modal-dialog-scrollable",
+    footerButtons?: HTMLElement[]
 ) {
     const dialog = h(
         "div",
@@ -252,15 +256,17 @@ export function showModal(
                 h(
                     "div",
                     { className: "modal-footer" },
-                    h(
-                        "button",
-                        {
-                            type: "button",
-                            className: "btn btn-primary",
-                            "data-bs-dismiss": "modal"
-                        },
-                        "Close"
-                    )
+                    ...(footerButtons ?? [
+                        h(
+                            "button",
+                            {
+                                type: "button",
+                                className: "btn btn-primary",
+                                "data-bs-dismiss": "modal"
+                            },
+                            "Close"
+                        )
+                    ])
                 )
             )
         )
@@ -272,6 +278,7 @@ export function showModal(
         dialog.remove();
     });
     modal.show();
+    return () => modal.hide();
 }
 
 // The base of the views: the element shown and the listeners removed by
