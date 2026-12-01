@@ -1550,6 +1550,23 @@ export const builtInFunctions: {
         },
         enabled: projectStore => false
     },
+
+    // an index of an element of a BB3 module field group computed at run time
+    // (ain[sel].range), an error if it isn't from 0 to count - 1; the compiler
+    // adds it (times the fields of an element) to the index of the group
+    "BB3Module.checkIndex": {
+        operationIndex: 97,
+        arity: 2,
+        args: ["index", "count"],
+        eval: (
+            expressionContext: IExpressionContext | undefined,
+            ...args: any[]
+        ) => undefined,
+        getValueType: (...args: ValueType[]) => {
+            return "integer";
+        },
+        enabled: projectStore => false
+    },
 };
 
 type BuiltInConstantsType = {

@@ -43,7 +43,17 @@ import {
 import { ProjectEditor } from "project-editor/project-editor-interface";
 import { IMPORT_AS_PREFIX, findVariable } from "project-editor/project/assets";
 import { isBB3ModuleField } from "project-editor/features/variable/bb3-module-field-unit";
-import { isBB3ModuleFieldGroup } from "project-editor/features/variable/bb3-module-field-groups";
+import {
+    getBB3ModuleFieldArrayCount,
+    getBB3ModuleFieldCountOfType,
+    getBB3ModuleFieldStructure,
+    isBB3ModuleFieldGroup
+} from "project-editor/features/variable/bb3-module-field-groups";
+import {
+    getArrayElementTypeFromType,
+    isArrayType,
+    isBB3ModuleFieldType
+} from "project-editor/features/variable/value-type";
 import {
     expandNamedExpressions,
     withNamedExpressionContext
@@ -250,34 +260,26 @@ function isBB3ModuleFieldGroupName(
     );
 }
 
-// The path of a field of a module field group (funcgen[0].frequency) of a
-// member expression on a group, undefined if it is not on a group. An index
-// must be an integer literal.
-function getBB3ModuleFieldPath(
+// A field of a module field group (funcgen[0].frequency, ain[sel].range,
+// boards[i].ch[j].value): the instructions that push its field index and get
+// the field (BB3Module.field), undefined if the member expression is not on a
+// group. The fixed part of the index is computed here: the first field of the
+// group, the positions of the members and the elements with a number as the
+// index (checked here). An index computed at run time is checked against the
+// number of elements of its array (BB3Module.checkIndex, an error out of
+// range, so it can't reach another field) and added times the number of fields
+// in one element.
+function buildBB3ModuleFieldPath(
     assets: Assets,
     component: Component,
     node: ExpressionNode
-) {
-    const parts: string[] = [];
-    let constantIndexes = true;
+): number[] | undefined {
+    const parts: ExpressionNode[] = [];
     while (node.type == "MemberExpression") {
-        if (node.computed) {
-            const property = node.property;
-            if (
-                property.type == "Literal" &&
-                typeof property.value == "number" &&
-                Number.isInteger(property.value)
-            ) {
-                parts.unshift(`[${property.value}]`);
-            } else {
-                constantIndexes = false;
-                parts.unshift("[]");
-            }
-        } else if (node.property.type == "Identifier") {
-            parts.unshift(`.${node.property.name}`);
-        } else {
+        if (!node.computed && node.property.type != "Identifier") {
             return undefined;
         }
+        parts.unshift(node);
         node = node.object;
     }
 
@@ -288,11 +290,125 @@ function getBB3ModuleFieldPath(
         return undefined;
     }
 
-    if (!constantIndexes) {
-        throw `A field of the module field group '${node.name}' needs indexes that are numbers (an index computed at run time is not supported)`;
+    const project = assets.projectStore.project;
+    const metadata = project.bb3ModuleMetadata;
+    const variable = findVariable(project, node.name)!;
+
+    let fixedIndex = metadata.bb3ModuleFields.findIndex(
+        field => field.group == variable
+    );
+    if (fixedIndex == -1) {
+        throw `The module field group '${node.name}' has no fields`;
     }
 
-    return node.name + parts.join("");
+    // the instructions of each index computed at run time: the index times
+    // the fields in one element
+    const runTimeIndexes: number[][] = [];
+
+    let type: string = variable.type;
+    let size: number | undefined = variable.size;
+    let path = node.name;
+
+    for (const part of parts) {
+        if (part.type != "MemberExpression") {
+            continue;
+        }
+
+        if (part.computed) {
+            if (!isArrayType(type)) {
+                throw `'${path}' is not an array`;
+            }
+            const elementType = getArrayElementTypeFromType(type)!;
+            const count = getBB3ModuleFieldArrayCount(size);
+            const elementFields = getBB3ModuleFieldCountOfType(
+                project,
+                elementType,
+                undefined
+            );
+
+            const property = part.property;
+            if (
+                property.type == "Literal" &&
+                typeof property.value == "number" &&
+                Number.isInteger(property.value)
+            ) {
+                if (property.value < 0 || property.value >= count) {
+                    throw `'${path}[${property.value}]': the index is out of range, '${path}' has ${count} elements`;
+                }
+                fixedIndex += property.value * elementFields;
+                path += `[${property.value}]`;
+            } else {
+                runTimeIndexes.push([
+                    makePushConstantInstruction(assets, count, "integer"),
+                    ...buildExpressionNode(assets, component, property, false),
+                    makeOperationInstruction(
+                        operationIndexes["BB3Module.checkIndex"]
+                    ),
+                    ...(elementFields != 1
+                        ? [
+                              makePushConstantInstruction(
+                                  assets,
+                                  elementFields,
+                                  "integer"
+                              ),
+                              makeOperationInstruction(operationIndexes["mul"])
+                          ]
+                        : [])
+                ]);
+                path += "[]";
+            }
+
+            type = elementType;
+            size = undefined;
+        } else {
+            const name = (part.property as IdentifierExpressionNode).name;
+            const structure = getBB3ModuleFieldStructure(project, type);
+            if (!structure) {
+                throw `'${path}' is not a structure`;
+            }
+
+            let position = 0;
+            const member = structure.fields.find(member => {
+                if (member.name == name) {
+                    return true;
+                }
+                position += getBB3ModuleFieldCountOfType(
+                    project,
+                    member.type,
+                    member.size
+                );
+                return false;
+            });
+            if (!member) {
+                throw `'${path}' has no member '${name}'`;
+            }
+
+            fixedIndex += position;
+            type = member.type;
+            size = member.size;
+            path += `.${name}`;
+        }
+    }
+
+    if (!isBB3ModuleFieldType(type)) {
+        throw `'${path}' is not a module field: a structure or an array`;
+    }
+
+    if (
+        runTimeIndexes.length == 0 &&
+        metadata.getBB3ModuleFieldIndex(path) != fixedIndex
+    ) {
+        throw `'${path}': the field index ${fixedIndex} is not the one of the module metadata`;
+    }
+
+    return [
+        makePushConstantInstruction(assets, fixedIndex, "integer"),
+        ...runTimeIndexes.flatMap(instructions => [
+            ...instructions,
+            makeOperationInstruction(operationIndexes["add"])
+        ]),
+        makeOperationInstruction(operationIndexes["BB3Module.field"])
+    ];
 }
 
 function buildExpressionNodeImpl(
@@ -639,29 +755,15 @@ function buildExpressionNodeImpl(
     }
 
     if (node.type == "MemberExpression") {
-        // a field of a module field group (funcgen[0].frequency): its field
-        // index, as a module field outside a group
-        const bb3ModuleFieldPath = getBB3ModuleFieldPath(
+        // a field of a module field group (funcgen[0].frequency,
+        // ain[sel].range)
+        const bb3ModuleFieldInstructions = buildBB3ModuleFieldPath(
             assets,
             component,
             node
         );
-        if (bb3ModuleFieldPath != undefined) {
-            const bb3ModuleFieldIndex =
-                assets.projectStore.project.bb3ModuleMetadata.getBB3ModuleFieldIndex(
-                    bb3ModuleFieldPath
-                );
-            if (bb3ModuleFieldIndex == -1) {
-                throw `'${bb3ModuleFieldPath}' is not a module field: a structure, an array or an index out of range`;
-            }
-            return [
-                makePushConstantInstruction(
-                    assets,
-                    bb3ModuleFieldIndex,
-                    "integer"
-                ),
-                makeOperationInstruction(operationIndexes["BB3Module.field"])
-            ];
+        if (bb3ModuleFieldInstructions != undefined) {
+            return bb3ModuleFieldInstructions;
         }
 
         if (

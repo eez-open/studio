@@ -86,7 +86,7 @@ export class BB3ModuleMetadata extends EezObject {
     firmwareVersion: string;
     scpiMaxMessageSize: number;
     // name of the float BB3 module field with the seconds per sample of the slot YT
-    // graphs (e.g. ch_yt_view_rate), BB3+ requests the sampled fields at
+    // graphs (e.g. yt_view_rate), BB3+ requests the sampled fields at
     // that period
     ytRateField: string | undefined;
     // the coupling types (INSTrument:COUPle:TRACking) the module supports,
