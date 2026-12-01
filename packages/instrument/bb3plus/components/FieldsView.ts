@@ -17,6 +17,10 @@ import {
     FIELD_FLAG_SAMPLED
 } from "instrument/bb3plus/fields-model";
 import {
+    buildFieldTree,
+    FieldTreeGroup
+} from "instrument/bb3plus/field-tree";
+import {
     getThemeColor,
     DARK_THEME,
     LIGHT_THEME
@@ -131,22 +135,50 @@ function getSampled(field: FieldInfo) {
     )} SPS`;
 }
 
+// the indent of the field names (px): the first column is under the chevron
+// of the slot header, a level of the tree goes this much to the right
+const NAME_INDENT = 36;
+const LEVEL_INDENT = 18;
+
+interface GroupRow {
+    group: FieldTreeGroup;
+    parent: GroupRow | undefined;
+    element: HTMLTableRowElement;
+    open: boolean;
+    // a field in it passes the filter
+    matches: boolean;
+}
+
 interface FieldRow {
     field: FieldInfo;
+    parent: GroupRow | undefined;
     element: HTMLTableRowElement;
     valueCell: HTMLTableCellElement;
     // what is shown
     value: Buffer | undefined;
     changeTime: number;
     editing: boolean;
+    // passes the filter
     visible: boolean;
 }
 
+// the groups the row is in are open
+function isInOpenGroups(parent: GroupRow | undefined) {
+    for (let group = parent; group; group = group.parent) {
+        if (!group.open) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // the card of a slot: a header (its color, the module, the state) and the
-// table of the fields; made again for a new catalog
+// table of the fields, a tree of the field groups (i.funcgen.frequency in the
+// group funcgen of the group i); made again for a new catalog
 class SlotSection {
     element: HTMLElement;
     rows: FieldRow[] = [];
+    groupRows: GroupRow[] = [];
     private bar = h("span", { className: "bar" });
     private countText = h("span", { className: "count" });
     private table: HTMLTableElement | undefined;
@@ -219,14 +251,77 @@ class SlotSection {
         setClass(this.element, "open", view.isSlotOpen(slot));
 
         const tbody = h("tbody");
-        for (const field of slotFields.fields) {
+        const groupRows = new Map<FieldTreeGroup, GroupRow>();
+        for (const treeRow of buildFieldTree(
+            slotFields.fields,
+            field => field.name
+        )) {
+            if (treeRow.kind == "group") {
+                const group = treeRow.group;
+                const groupRow: GroupRow = {
+                    group,
+                    parent: group.parent && groupRows.get(group.parent),
+                    element: h(
+                        "tr",
+                        { className: "group", title: group.path },
+                        h(
+                            "td",
+                            {
+                                className: "name",
+                                colSpan: 6,
+                                style: {
+                                    paddingLeft: `${
+                                        NAME_INDENT +
+                                        (group.depth - 1) * LEVEL_INDENT
+                                    }px`
+                                }
+                            },
+                            h(
+                                "span",
+                                { className: "group-chevron" },
+                                svgIcon(ICONS.chevronRight, 14)
+                            ),
+                            group.label
+                        )
+                    ),
+                    open: view.isGroupOpen(slot, group.path),
+                    matches: true
+                };
+                setClass(groupRow.element, "open", groupRow.open);
+                groupRow.element.addEventListener("click", () =>
+                    this.setGroupOpen(groupRow, !groupRow.open)
+                );
+                groupRows.set(group, groupRow);
+                this.groupRows.push(groupRow);
+                tbody.appendChild(groupRow.element);
+                continue;
+            }
+
+            const field = treeRow.field;
             const valueCell = h("td", { className: "value" });
             const row: FieldRow = {
                 field,
+                parent: treeRow.parent && groupRows.get(treeRow.parent),
                 element: h(
                     "tr",
                     null,
-                    h("td", { className: "name" }, field.name),
+                    h(
+                        "td",
+                        {
+                            className: "name",
+                            title: treeRow.depth > 0 ? field.name : undefined,
+                            style:
+                                treeRow.depth > 0
+                                    ? {
+                                          paddingLeft: `${
+                                              NAME_INDENT +
+                                              treeRow.depth * LEVEL_INDENT
+                                          }px`
+                                      }
+                                    : undefined
+                        },
+                        treeRow.label
+                    ),
                     valueCell,
                     h(
                         "td",
@@ -285,6 +380,54 @@ class SlotSection {
         );
         this.element.appendChild(this.table);
         this.visibleCount = this.rows.length;
+        this.showRows();
+    }
+
+    private setGroupOpen(groupRow: GroupRow, open: boolean) {
+        groupRow.open = open;
+        setClass(groupRow.element, "open", open);
+        this.view.setGroupOpen(this.slot, groupRow.group.path, open);
+        this.showRows();
+    }
+
+    setAllGroupsOpen(open: boolean) {
+        for (const groupRow of this.groupRows) {
+            groupRow.open = open;
+            setClass(groupRow.element, "open", open);
+            this.view.setGroupOpen(this.slot, groupRow.group.path, open);
+        }
+        this.showRows();
+    }
+
+    // a row is shown if it passes the filter (a group: a field in it does)
+    // and its groups are open; while filtering all the groups are open, so
+    // the fields found are seen
+    private showRows() {
+        const filtering = !!this.lastFilter;
+        for (const groupRow of this.groupRows) {
+            groupRow.matches = false;
+        }
+        for (const row of this.rows) {
+            if (row.visible) {
+                for (let group = row.parent; group; group = group.parent) {
+                    group.matches = true;
+                }
+            }
+        }
+        for (const groupRow of this.groupRows) {
+            setVisible(
+                groupRow.element,
+                groupRow.matches &&
+                    (filtering || isInOpenGroups(groupRow.parent))
+            );
+            setClass(groupRow.element, "open", filtering || groupRow.open);
+        }
+        for (const row of this.rows) {
+            setVisible(
+                row.element,
+                row.visible && (filtering || isInOpenGroups(row.parent))
+            );
+        }
     }
 
     update(
@@ -348,11 +491,11 @@ class SlotSection {
                 row.visible =
                     !filter ||
                     row.field.name.toLowerCase().indexOf(filter) != -1;
-                setVisible(row.element, row.visible);
                 if (row.visible) {
                     this.visibleCount++;
                 }
             }
+            this.showRows();
             const total = this.rows.length;
             setText(
                 this.countText,
@@ -437,6 +580,8 @@ export class FieldsView extends BB3PlusView {
     private noMatch: HTMLElement;
     // the slots the user closed
     private closedSlots = new Set<number>();
+    // the field groups the user closed: "<slot> <group path>"
+    private closedGroups = new Set<string>();
 
     constructor(bb3PlusInstrument: BB3PlusInstrument) {
         super(bb3PlusInstrument);
@@ -531,11 +676,27 @@ export class FieldsView extends BB3PlusView {
         }
     }
 
+    isGroupOpen(slot: number, path: string) {
+        return !this.closedGroups.has(`${slot} ${path}`);
+    }
+
+    setGroupOpen(slot: number, path: string, open: boolean) {
+        if (open) {
+            this.closedGroups.delete(`${slot} ${path}`);
+        } else {
+            this.closedGroups.add(`${slot} ${path}`);
+        }
+    }
+
+    // all the fields: the slots and their groups open; or the slots closed
     private setAllOpen(open: boolean) {
         this.sections.forEach((section, i) => {
             if (section) {
                 section.setOpen(open);
                 this.setSlotOpen(i + 1, open);
+                if (open) {
+                    section.setAllGroupsOpen(true);
+                }
             }
         });
     }

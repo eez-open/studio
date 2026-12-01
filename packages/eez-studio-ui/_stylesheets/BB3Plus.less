@@ -1397,6 +1397,27 @@
         font-weight: 500;
     }
 
+    // a field group: its name with a chevron, a click shows or hides its
+    // fields
+    tr.group td {
+        font-weight: 600;
+        cursor: pointer;
+        user-select: none;
+    }
+
+    .group-chevron {
+        display: inline-flex;
+        width: 14px;
+        margin-right: 4px;
+        vertical-align: -2px;
+        color: var(--bb3plus-muted);
+        transition: transform 0.15s;
+    }
+
+    tr.group.open .group-chevron {
+        transform: rotate(90deg);
+    }
+
     td.value {
         min-width: 160px;
         font-weight: 600;
