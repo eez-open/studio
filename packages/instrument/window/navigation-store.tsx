@@ -189,9 +189,12 @@ export class NavigationStore {
         return undefined;
     }
 
-    get bb3PlusNavigationItems(): INavigationItem[] {
+    get bb3PlusNavigationItems(): {
+        aboveTerminal: INavigationItem[];
+        belowTerminal: INavigationItem[];
+    } {
         if (!this.appStore.instrument.isBB3Plus) {
-            return [];
+            return { aboveTerminal: [], belowTerminal: [] };
         }
         const { createNavigationItems } =
             require("instrument/bb3plus") as typeof Bb3PlusModule;
@@ -234,8 +237,9 @@ export class NavigationStore {
 
         navigationItems.push(...this.dashboardNavigationItems);
 
+        navigationItems.push(...this.bb3PlusNavigationItems.aboveTerminal);
         navigationItems.push(this.terminalNavigationItem);
-        navigationItems.push(...this.bb3PlusNavigationItems);
+        navigationItems.push(...this.bb3PlusNavigationItems.belowTerminal);
         navigationItems.push(this.deletedHistoryItemsNavigationItem);
         navigationItems.push(this.scriptsNavigationItem);
         navigationItems.push(this.shortcutsAndGroupsNavigationItem);

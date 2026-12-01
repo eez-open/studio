@@ -119,10 +119,12 @@ function createNavigationItem(
     };
 }
 
-export function createNavigationItems(
-    appStore: InstrumentAppStore
-): INavigationItem[] {
-    return [
+// the navigation items above and below the Terminal item
+export function createNavigationItems(appStore: InstrumentAppStore): {
+    aboveTerminal: INavigationItem[];
+    belowTerminal: INavigationItem[];
+} {
+    const aboveTerminal = [
         createNavigationItem(
             appStore,
             "bb3plus-display",
@@ -136,7 +138,9 @@ export function createNavigationItems(
             ICONS.scope,
             "Scope",
             ScopeView
-        ),
+        )
+    ];
+    const belowTerminal = [
         createNavigationItem(
             appStore,
             "bb3plus-fields",
@@ -152,4 +156,5 @@ export function createNavigationItems(
             DebugLogView
         )
     ];
+    return { aboveTerminal, belowTerminal };
 }
