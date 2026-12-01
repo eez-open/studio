@@ -37,6 +37,7 @@ import { showTriggerHelp } from "instrument/bb3plus/components/trigger-help";
 import { showMeasureHelp } from "instrument/bb3plus/components/measure-help";
 import { showMarkerHelp } from "instrument/bb3plus/components/marker-help";
 import { PopupMenu, MenuItem } from "instrument/bb3plus/components/popup-menu";
+import type { ScreenshotItem } from "instrument/bb3plus/components/scope-screenshot";
 import {
     h,
     setText,
@@ -891,19 +892,38 @@ export class ScopeChannels {
     updateScale() {
         for (const card of this.cards) {
             if (card.scale) {
-                const step = this.scopeCanvas.scale.axes.get(
-                    getAxisKey(card.trace)
-                );
-                setText(
-                    card.scale,
-                    step != undefined && !card.trace.hidden
-                        ? `${formatNumber(step, 3)}${
-                              card.unit ? " " + card.unit : ""
-                          }/div`
-                        : "—"
-                );
+                setText(card.scale, this.getScaleText(card) ?? "—");
             }
         }
+    }
+
+    // the values of a division of the traces drawn, for a screenshot
+    getScaleItems(): ScreenshotItem[] {
+        const items: ScreenshotItem[] = [];
+        for (const card of this.cards) {
+            const value = this.getScaleText(card);
+            if (value != undefined) {
+                items.push({
+                    label: card.trace.name,
+                    value,
+                    color: card.trace.color,
+                    bar: true
+                });
+            }
+        }
+        return items;
+    }
+
+    // "200 mV/div": of the axis of a trace drawn with values (the integer
+    // fields have no scale)
+    private getScaleText(card: ChannelCard) {
+        if (!card.scale || card.trace.hidden) {
+            return undefined;
+        }
+        const step = this.scopeCanvas.scale.axes.get(getAxisKey(card.trace));
+        return step != undefined
+            ? `${formatNumber(step, 3)}${card.unit ? " " + card.unit : ""}/div`
+            : undefined;
     }
 
     private createCard(trace: ScopeTrace): ChannelCard {
@@ -2077,6 +2097,21 @@ export class ScopeMeasureBar {
                 formatMeasurement(stats.get(item.trace), item.kind, item.unit)
             )
         );
+    }
+
+    // the measurements as in the bar, for a screenshot
+    getScreenshotItems(
+        stats: Map<ScopeTrace, SampleStats | undefined>
+    ): ScreenshotItem[] {
+        return this.items.map(item => ({
+            label: `${item.trace.name} ${getMeasurement(item.kind).label}`,
+            value: formatMeasurement(
+                stats.get(item.trace),
+                item.kind,
+                item.unit
+            ),
+            color: item.trace.color
+        }));
     }
 
     // a trace: its measurements; more: a submenu per trace

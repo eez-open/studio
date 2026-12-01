@@ -51,6 +51,10 @@ import {
     ScopeMeasureBar
 } from "instrument/bb3plus/components/scope-panels";
 import { ScopeSpectrum } from "instrument/bb3plus/components/spectrum-view";
+import {
+    composeScreenshot,
+    loadScreenshotLogo
+} from "instrument/bb3plus/components/scope-screenshot";
 
 const AXIS_WIDTH = 58;
 // the time labels and their unit under them
@@ -134,9 +138,6 @@ const MIN_VIEW_SPAN = 1e-5;
 
 // a mouse move shorter than this (px) is not a drag
 const DRAG_THRESHOLD = 4;
-
-// the margin around the plot in a screenshot (px)
-const CAPTURE_MARGIN = 10;
 
 // the ranges shown in the scales panel are updated this often (ms)
 const OPTIONS_UPDATE_INTERVAL = 500;
@@ -2764,10 +2765,10 @@ export class ScopeCanvas {
         ctx.font = FONT;
     }
 
-    // The plot as drawn now (with the markers, without the readout at the
-    // mouse) as a PNG, on the background of its card with a margin, in
-    // device pixels; undefined if nothing is drawn.
-    capturePng() {
+    // The plot drawn again for a screenshot (with the markers, without the
+    // readout at the mouse): the canvas, to be used right away (the next
+    // frame draws it again); undefined if nothing is drawn.
+    drawForCapture() {
         this.mouse = undefined;
         this.readoutWidths = undefined;
         this.draw();
@@ -2776,21 +2777,11 @@ export class ScopeCanvas {
         if (!this.layout || canvas.width == 0 || canvas.height == 0) {
             return undefined;
         }
-        const ratio = window.devicePixelRatio || 1;
-        const margin = Math.round(CAPTURE_MARGIN * ratio);
-        const image = document.createElement("canvas");
-        image.width = canvas.width + 2 * margin;
-        image.height = canvas.height + 2 * margin;
-        const ctx = image.getContext("2d")!;
-        ctx.fillStyle = this.getBackgroundColor();
-        ctx.fillRect(0, 0, image.width, image.height);
-        ctx.drawImage(canvas, margin, margin);
-        const url = image.toDataURL("image/png");
-        return Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+        return canvas;
     }
 
     // the background of the plot (of its card): the rings of the readout
-    // dots, the marker dots and time tags, a screenshot
+    // dots, the marker dots and time tags
     private getBackgroundColor() {
         return getComputedStyle(this.container.parentElement ?? this.container)
             .backgroundColor;
@@ -3027,9 +3018,10 @@ export class ScopeView extends BB3PlusView {
 
     // The measurements of the analog traces in the time window shown, again
     // only if the window or the samples changed (not while stopped), and
-    // after a pause at least MEASURE_MAX_LOAD times longer than they took.
-    private updateStats() {
-        if (performance.now() < this.nextMeasureTime) {
+    // after a pause at least MEASURE_MAX_LOAD times longer than they took
+    // (forced: without the pause, for a screenshot).
+    private updateStats(force: boolean = false) {
+        if (!force && performance.now() < this.nextMeasureTime) {
             return;
         }
         const bb3PlusInstrument = this.bb3PlusInstrument;
@@ -3234,25 +3226,57 @@ export class ScopeView extends BB3PlusView {
         this.copyScreenshot();
     };
 
-    // the plot as drawn now as a PNG image to the clipboard, not saved
-    private copyScreenshot() {
-        const data = this.scopeCanvas.capturePng();
-        if (!data) {
+    // The plot as drawn now as a PNG image (see composeScreenshot), under it
+    // the time and the values per division of the traces drawn and the
+    // measurements of the measure bar, made again for the window drawn;
+    // undefined (with a warning) if nothing is drawn.
+    private async captureScreenshot() {
+        const logo = await loadScreenshotLogo(this.bb3PlusInstrument.darkTheme);
+        const plot = this.scopeCanvas.drawForCapture();
+        if (!plot) {
             notification.warn("Nothing is drawn");
+            return undefined;
+        }
+        this.updateStats(true);
+        const time = this.scopeCanvas.scale.time;
+        const timeItems =
+            time > 0
+                ? [{ label: "Time", value: `${formatTime(time)}/div` }]
+                : [];
+        return composeScreenshot(
+            plot,
+            this.plotCard,
+            [
+                {
+                    title: "Scale",
+                    items: [...timeItems, ...this.channels.getScaleItems()]
+                },
+                {
+                    title: "Measure",
+                    items: this.measureBar.getScreenshotItems(this.stats)
+                }
+            ],
+            logo
+        );
+    }
+
+    // the screenshot to the clipboard, not saved
+    private async copyScreenshot() {
+        const data = await this.captureScreenshot();
+        if (!data) {
             return;
         }
         clipboard.writeImage(nativeImage.createFromBuffer(data));
         notification.success("Screenshot copied to the clipboard");
     }
 
-    // The plot as drawn now as a PNG image in the history of the instrument
-    // (it can be saved or copied to the clipboard there), with the rate and
-    // the time shown in its note.
-    private addScreenshotToHistory() {
+    // The screenshot in the history of the instrument (it can be saved or
+    // copied to the clipboard there), with the rate and the time shown in
+    // its note.
+    private async addScreenshotToHistory() {
         const bb3PlusInstrument = this.bb3PlusInstrument;
-        const data = this.scopeCanvas.capturePng();
+        const data = await this.captureScreenshot();
         if (!data) {
-            notification.warn("Nothing is drawn");
             return;
         }
         const comment = `BB3+ scope screenshot, ${formatRate(
