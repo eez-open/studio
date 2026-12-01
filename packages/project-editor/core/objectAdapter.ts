@@ -850,6 +850,22 @@ function getSortedTreeChildren(items: TreeObjectAdapter[]) {
     return { children, nested };
 }
 
+// Is the group row of the external items of a list expanded, by the collection
+// of the list. Collapsed by default, kept while the project is open.
+const externalItemsExpandedMap = new WeakMap<
+    IEezObject,
+    IObservableValue<boolean>
+>();
+
+function getExternalItemsExpanded(collection: IEezObject) {
+    let expanded = externalItemsExpandedMap.get(collection);
+    if (!expanded) {
+        expanded = observable.box(false);
+        externalItemsExpandedMap.set(collection, expanded);
+    }
+    return expanded;
+}
+
 export enum DropPosition {
     DROP_POSITION_NONE,
     DROP_POSITION_BEFORE,
@@ -859,8 +875,8 @@ export enum DropPosition {
 
 export class TreeAdapter {
     // Items of the master project or of the imported projects listed after
-    // the items of rootItem (read-only: they can be selected, but not edited,
-    // dragged or deleted).
+    // the items of rootItem, under one group row (read-only: they can be
+    // selected, but not edited, dragged or deleted).
     externalItems: TreeObjectAdapter[];
 
     constructor(
@@ -931,7 +947,23 @@ export class TreeAdapter {
         return true;
     }
 
+    // the shown rows: the rows of rootItem, then the external rows when
+    // their group is expanded
     get allRows() {
+        const ownRows = this.ownRows;
+        if (this.externalItems.length == 0 || !this.externalItemsExpanded) {
+            return ownRows;
+        }
+        return [...ownRows, ...this.externalRows];
+    }
+
+    // the rows of rootItem, then the external rows, also the ones in the
+    // collapsed group
+    get numRows() {
+        return this.ownRows.length + this.externalRows.length;
+    }
+
+    get ownRows() {
         const { filter, collapsable, sortDirection, maxLevel, searchText } =
             this;
 
@@ -1043,6 +1075,16 @@ export class TreeAdapter {
 
         enumChildren(getChildren(this.rootItem, this.hideRootItem ?? false), 0);
 
+        return children;
+    }
+
+    // the rows of the external items matching the filter and the search
+    // text, shown under the group row
+    get externalRows() {
+        const { filter, sortDirection, searchText } = this;
+
+        const children: ITreeRow[] = [];
+
         let externalItems = this.externalItems;
 
         if (filter) {
@@ -1073,18 +1115,20 @@ export class TreeAdapter {
                 );
         }
 
-        const externalSortedTree = sorted
-            ? getSortedTreeChildren(externalItems)
-            : undefined;
+        const externalSortedTree =
+            sortDirection === "asc" || sortDirection === "desc"
+                ? getSortedTreeChildren(externalItems)
+                : undefined;
 
         for (const item of externalItems) {
             if (externalSortedTree?.nested.has(item)) {
                 continue;
             }
 
+            // under the group row
             children.push({
                 item,
-                level: 0,
+                level: 1,
                 draggable: false,
                 collapsable: false
             });
@@ -1093,7 +1137,7 @@ export class TreeAdapter {
                 []) {
                 children.push({
                     item: childItem,
-                    level: 1,
+                    level: 2,
                     draggable: false,
                     collapsable: false
                 });
@@ -1101,6 +1145,61 @@ export class TreeAdapter {
         }
 
         return children;
+    }
+
+    get externalItemsExpanded() {
+        return getExternalItemsExpanded(this.rootItem.object).get();
+    }
+
+    toggleExternalItemsExpanded() {
+        const expanded = getExternalItemsExpanded(this.rootItem.object);
+        runInAction(() => {
+            if (expanded.get()) {
+                // otherwise the group would be expanded again to show them,
+                // see revealSelectedExternalItems
+                this.deselectExternalItems();
+            }
+            expanded.set(!expanded.get());
+        });
+    }
+
+    // an external item is selected from outside of the list (for example,
+    // from a search result): the group is expanded to show it
+    revealSelectedExternalItems() {
+        if (
+            this.selectedExternalItems.length > 0 &&
+            !this.externalItemsExpanded
+        ) {
+            runInAction(() =>
+                getExternalItemsExpanded(this.rootItem.object).set(true)
+            );
+        }
+    }
+
+    deselectExternalItems() {
+        const selectedExternalItems = this.selectedExternalItems;
+        if (selectedExternalItems.length == 0) {
+            return;
+        }
+
+        runInAction(() => {
+            // otherwise, it would be selected again when this adapter is
+            // created again
+            if (this.selectedObject) {
+                const selectedObject = this.selectedObject.get();
+                if (
+                    selectedExternalItems.find(
+                        item => item.object == selectedObject
+                    )
+                ) {
+                    this.selectedObject.set(undefined);
+                }
+            }
+
+            for (const item of selectedExternalItems) {
+                item.selected = false;
+            }
+        });
     }
 
     getShowTreeCollapseIcon(item: TreeObjectAdapter) {

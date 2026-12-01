@@ -485,7 +485,7 @@ export interface ClassInfo {
 
     // In a tree sorted by name: the object is listed as a child of the
     // returned object, another item of the same list (e.g. a state style under
-    // its base style), see TreeAdapter.allRows.
+    // its base style), see TreeAdapter.ownRows and externalRows.
     sortedTreeParent?: (object: IEezObject) => IEezObject | undefined;
 
     getAdditionalFlowProperties?: (object: IEezObject) => PropertyInfo[];

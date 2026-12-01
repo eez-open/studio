@@ -374,7 +374,7 @@ export const StylesTreeNavigation = withProjectExplorerFilter(observer(
             if (
                 isHiddenByProjectExplorerSearch(
                     this.props.explorerFilter,
-                    this.treeAdapter.allRows.length
+                    this.treeAdapter.numRows
                 )
             ) {
                 return null;

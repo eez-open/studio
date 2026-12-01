@@ -1163,6 +1163,44 @@ button.EezStudio_Action {
         }
     }
 
+    // the row the items of the master project and of the imported projects
+    // are listed under
+    .tree-group-row {
+        display: flex;
+        white-space: nowrap;
+        border-radius: @borderRadiusSmall;
+        cursor: pointer;
+        user-select: none;
+
+        &:not(:first-child) {
+            margin-top: 2px;
+            border-top: 1px solid @borderColor;
+        }
+
+        &:hover {
+            background-color: @hoverBackgroundColor;
+            color: @hoverColor;
+        }
+
+        & > * {
+            opacity: 0.75;
+        }
+
+        .tree-row-triangle {
+            padding-top: 2px;
+        }
+
+        & > .tree-row-marker {
+            display: flex;
+            align-items: center;
+            flex-shrink: 0;
+            gap: 1px;
+            margin-left: 4px;
+            padding-right: 2px;
+            font-size: 85%;
+        }
+    }
+
     .DropMark {
         position: absolute;
         height: 0;

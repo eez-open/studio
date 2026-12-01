@@ -400,7 +400,7 @@ export const ListNavigation = withProjectExplorerFilter(observer(
             if (
                 isHiddenByProjectExplorerSearch(
                     this.props.explorerFilter,
-                    this.listAdapter.allRows.length
+                    this.listAdapter.numRows
                 )
             ) {
                 return null;

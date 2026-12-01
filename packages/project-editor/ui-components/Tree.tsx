@@ -11,7 +11,8 @@ import { Icon } from "eez-studio-ui/icon";
 import {
     TreeAdapter,
     DropPosition,
-    TreeObjectAdapter
+    TreeObjectAdapter,
+    ITreeRow
 } from "project-editor/core/objectAdapter";
 import { ProjectContext } from "project-editor/project/context";
 import {
@@ -154,17 +155,21 @@ const TreeRow = observer(
                 );
             }
 
+            let paddingLeft;
+            if (treeAdapter.maxLevel === 0) {
+                // a list: its own rows are at level 0, the external rows at
+                // level 1, under the group row
+                paddingLeft = level == 0 ? 4 : level * 18;
+            } else {
+                paddingLeft = (triangle ? 0 : 18) + level * 18;
+            }
+
             return (
                 <div
                     ref={this.ref}
                     data-object-id={treeAdapter.getItemId(item)}
                     className={className}
-                    style={{
-                        paddingLeft:
-                            treeAdapter.maxLevel === 0
-                                ? 4
-                                : (triangle ? 0 : 18) + level * 18
-                    }}
+                    style={{ paddingLeft }}
                     onMouseUp={this.props.onMouseUp}
                     onClick={this.props.onClick}
                     onDoubleClick={this.props.onDoubleClick}
@@ -222,6 +227,66 @@ const TreeRow = observer(
 
 ////////////////////////////////////////////////////////////////////////////////
 
+function getExternalItemsGroupTitle(rows: ITreeRow[]) {
+    const masterProjects = new Set<string>();
+    const importedProjects = new Set<string>();
+    for (const row of rows) {
+        const kind = getExternalProjectKind(row.item.object);
+        const projectName = getProject(row.item.object).projectName;
+        if (kind == "master") {
+            masterProjects.add(projectName);
+        } else if (kind == "imported") {
+            importedProjects.add(projectName);
+        }
+    }
+
+    const sources: string[] = [];
+    if (masterProjects.size > 0) {
+        sources.push(`the master project ${[...masterProjects].join(", ")}`);
+    }
+    if (importedProjects.size > 0) {
+        sources.push(
+            `the imported project${importedProjects.size > 1 ? "s" : ""} ${[
+                ...importedProjects
+            ].join(", ")}`
+        );
+    }
+
+    return `Items from ${sources.join(" and ")} (read-only)`;
+}
+
+// The row the external items (of the master project or of the imported
+// projects) are listed under, collapsed by default.
+const ExternalItemsGroupRow = observer(
+    ({ treeAdapter, rows }: { treeAdapter: TreeAdapter; rows: ITreeRow[] }) => (
+        <div
+            className="tree-group-row"
+            title={getExternalItemsGroupTitle(rows)}
+            onClick={event => {
+                event.stopPropagation();
+                treeAdapter.toggleExternalItemsExpanded();
+            }}
+        >
+            <Icon
+                icon={
+                    treeAdapter.externalItemsExpanded
+                        ? "material:keyboard_arrow_down"
+                        : "material:keyboard_arrow_right"
+                }
+                size={18}
+                className="tree-row-triangle"
+            />
+            <span style={{ flex: 1 }}>Imported</span>
+            <span className="tree-row-marker">
+                <Icon icon="material:call_received" size={14} />
+                {rows.length}
+            </span>
+        </div>
+    )
+);
+
+////////////////////////////////////////////////////////////////////////////////
+
 interface TreeProps {
     treeAdapter: TreeAdapter;
     tabIndex?: number;
@@ -260,15 +325,24 @@ export const Tree = observer(
                 dropMarkTop: observable,
                 dropMarkWidth: observable,
                 dropMarkVerticalConnectionLineHeight: observable,
-                allRows: computed,
+                ownRows: computed,
+                externalRows: computed,
                 onDragOver: action.bound,
                 onDragLeave: action.bound,
                 onDrop: action.bound
             });
         }
 
-        get allRows() {
-            return this.props.treeAdapter.allRows;
+        get ownRows() {
+            return this.props.treeAdapter.ownRows;
+        }
+
+        get externalRows() {
+            return this.props.treeAdapter.externalRows;
+        }
+
+        componentDidMount() {
+            this.props.treeAdapter.revealSelectedExternalItems();
         }
 
         componentDidUpdate(prevProps: any) {
@@ -277,6 +351,8 @@ export const Tree = observer(
                     dropItem: undefined
                 });
             }
+
+            this.props.treeAdapter.revealSelectedExternalItems();
         }
 
         onSelect(objectId: string) {
@@ -914,6 +990,32 @@ export const Tree = observer(
                     treeAdapter.draggableAdapter.isDragging
             });
 
+            const externalRows = this.externalRows;
+
+            const renderRow = (row: ITreeRow) => (
+                <TreeRow
+                    key={treeAdapter.getItemId(row.item)}
+                    treeAdapter={treeAdapter}
+                    item={row.item}
+                    level={row.level}
+                    draggable={treeAdapter.draggable && row.draggable}
+                    onDragStart={this.onRowDragStart}
+                    onDrag={this.onRowDrag}
+                    onDragEnd={this.onRowDragEnd}
+                    onClick={this.onRowClick}
+                    onMouseUp={this.onRowMouseUp}
+                    onDoubleClick={this.onRowDoubleClick}
+                    collapsable={
+                        row.collapsable &&
+                        (row.hasSortedTreeChildren ||
+                            treeAdapter.getShowTreeCollapseIcon(row.item))
+                    }
+                    onToggleCollapse={this.onRowToggleCollapse}
+                    onEditItem={onEditItem}
+                    renderItem={renderItem}
+                />
+            );
+
             return (
                 <div
                     className={className}
@@ -938,34 +1040,18 @@ export const Tree = observer(
                             position: "relative"
                         }}
                     >
-                        {this.allRows.map(row => (
-                            <TreeRow
-                                key={treeAdapter.getItemId(row.item)}
+                        {this.ownRows.map(renderRow)}
+
+                        {externalRows.length > 0 && (
+                            <ExternalItemsGroupRow
                                 treeAdapter={treeAdapter}
-                                item={row.item}
-                                level={row.level}
-                                draggable={
-                                    this.props.treeAdapter.draggable &&
-                                    row.draggable
-                                }
-                                onDragStart={this.onRowDragStart}
-                                onDrag={this.onRowDrag}
-                                onDragEnd={this.onRowDragEnd}
-                                onClick={this.onRowClick}
-                                onMouseUp={this.onRowMouseUp}
-                                onDoubleClick={this.onRowDoubleClick}
-                                collapsable={
-                                    row.collapsable &&
-                                    (row.hasSortedTreeChildren ||
-                                        treeAdapter.getShowTreeCollapseIcon(
-                                            row.item
-                                        ))
-                                }
-                                onToggleCollapse={this.onRowToggleCollapse}
-                                onEditItem={onEditItem}
-                                renderItem={renderItem}
+                                rows={externalRows}
                             />
-                        ))}
+                        )}
+
+                        {externalRows.length > 0 &&
+                            treeAdapter.externalItemsExpanded &&
+                            externalRows.map(renderRow)}
 
                         {this.dropPosition && (
                             <DropMark
