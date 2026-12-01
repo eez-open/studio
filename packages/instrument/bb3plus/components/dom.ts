@@ -135,6 +135,7 @@ export const ICONS = {
     collapseAll: "M7 10.5l5-5l5 5M7 18.5l5-5l5 5",
     edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
     // the navigation items
+    display: "M3 4.5h18v12H3zM8 20.5h8M12 16.5v4",
     scope: "M3 5h18v14H3zM5.5 13l2.5-4 3 7 3-9 2.5 6 2-2.5",
     fields: "M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10",
     debugLog:
@@ -311,6 +312,14 @@ export class BB3PlusView {
                 listener();
             }
         }
+        this.onVisibleChanged(visible);
+    }
+
+    // the view is shown or hidden (another navigation item)
+    protected onVisibleChanged(visible: boolean) {}
+
+    protected get isVisible() {
+        return this.visible;
     }
 
     protected listen(changes: BB3PlusChange[], listener: () => void) {

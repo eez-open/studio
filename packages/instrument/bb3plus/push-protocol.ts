@@ -17,6 +17,7 @@ export const FRAME_FIELD_CATALOG = 5;
 export const FRAME_FIELD_VALUES = 6;
 export const FRAME_SAMPLES = 7;
 export const FRAME_SAMPLES_RANGE = 8;
+export const FRAME_DISPLAY = 9;
 
 // SUBScribe:FIELds interval limits, milliseconds
 export const MIN_FIELDS_INTERVAL = 10;
@@ -32,6 +33,23 @@ export const SAMPLES_HEADER_SIZE = 16;
 
 // FRAME_SAMPLES_RANGE: the payload
 export const SAMPLES_RANGE_SIZE = 11;
+
+// SUBScribe:DISPlay: the most frames per second
+export const MAX_DISPLAY_FPS = 60;
+
+// FRAME_DISPLAY: the header before the rectangles (u16 width, u16 height,
+// u32 frame, u8 flags, u16 count), the header of a rectangle before its data
+// (u16 x, u16 y, u16 w, u16 h, u8 encoding, u32 size)
+export const DISPLAY_HEADER_SIZE = 11;
+export const DISPLAY_RECT_HEADER_SIZE = 13;
+
+// FRAME_DISPLAY: flags
+export const DISPLAY_FLAG_ON = 1 << 0;
+
+// FRAME_DISPLAY: the encodings of a rectangle: raw (3 bytes a pixel, R, G,
+// B), a QOI image of 3 channels
+export const DISPLAY_ENCODING_RAW = 0;
+export const DISPLAY_ENCODING_QOI = 1;
 
 export const NUM_SLOTS = 5;
 

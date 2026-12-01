@@ -17,6 +17,7 @@ import {
     FRAME_FIELD_VALUES,
     FRAME_SAMPLES,
     FRAME_SAMPLES_RANGE,
+    FRAME_DISPLAY,
     parseScpiDone,
     parseDropped,
     parseSamples,
@@ -48,6 +49,7 @@ import {
     parseLogRecord
 } from "instrument/bb3plus/log-model";
 import { SampleBuffer } from "instrument/bb3plus/sample-buffer";
+import { DisplayImage } from "instrument/bb3plus/display-model";
 import {
     MeasurementKind,
     isMeasurementKind
@@ -76,6 +78,19 @@ const DEFAULT_SPAN = 1;
 
 export const FIELDS_INTERVALS = [50, 100, 250, 1000];
 const DEFAULT_FIELDS_INTERVAL = 250;
+
+// the most display frames per second asked for (SUBScribe:DISPlay)
+export const DISPLAY_FPS_CHOICES = [5, 10, 20, 30, 60];
+const DEFAULT_DISPLAY_FPS = 30;
+
+// the size of the display in the view: as big as fits, 1 or 2 view pixels
+// for a pixel of BB3+
+export type DisplayZoom = "fit" | "1" | "2";
+export const DISPLAY_ZOOMS: { value: DisplayZoom; label: string }[] = [
+    { value: "fit", label: "Fit" },
+    { value: "1", label: "1×" },
+    { value: "2", label: "2×" }
+];
 
 // the colors of the traces of the fields without a color
 const TRACE_COLORS = [
@@ -113,7 +128,8 @@ export type PushState = "idle" | "connecting" | "connected" | "error";
 //     fields  the catalogs, the values, the fields settings
 //     log     the records, the log settings
 //     scope   the traces, run/stop, the scope settings
-export type BB3PlusChange = "status" | "fields" | "log" | "scope";
+//     display a display frame, the display settings and errors
+export type BB3PlusChange = "status" | "fields" | "log" | "scope" | "display";
 
 interface PendingCommand {
     command: string;
@@ -356,6 +372,10 @@ interface Settings {
     scopeMarkerPositions: ScopeMarkerPositions;
     scopeMarkerTrace: string;
     scopeSpectrum: ScopeSpectrumSettings;
+    displayFps: number;
+    displayZoom: DisplayZoom;
+    // the Display view doesn't send the input to BB3+
+    displayViewOnly: boolean;
 }
 
 export class ScopeTrace {
@@ -411,6 +431,10 @@ export class BB3PlusInstrument {
     logError: string | undefined;
     samplesError: string | undefined;
     setFieldError: string | undefined;
+    // SUBScribe:DISPlay failed (e.g. an older BB3+ firmware), the last
+    // input command failed
+    displayError: string | undefined;
+    displayInputError: string | undefined;
 
     // dropped by BB3+ since the subscriptions started
     droppedLogRecords = 0;
@@ -431,6 +455,9 @@ export class BB3PlusInstrument {
 
     traces: ScopeTrace[] = [];
     scopeRunning = true;
+
+    // the display of BB3+ while a Display view is shown
+    display = new DisplayImage();
     // the end of the time window shown while the scope is stopped
     scopeStopTime = 0;
     // the zoom of the time: the seconds shown, undefined for the whole span;
@@ -469,6 +496,10 @@ export class BB3PlusInstrument {
     // the subscriptions sent on this connection
     private subscribedLogLevel = 0;
     private subscribedFieldsInterval = 0;
+    private subscribedDisplayFps = 0;
+
+    // the Display views shown, the display is subscribed while there is one
+    private displayViewers = 0;
 
     private disposers: IReactionDisposer[] = [];
     private terminated = false;
@@ -656,7 +687,17 @@ export class BB3PlusInstrument {
                 typeof saved.scopeMarkerTrace == "string"
                     ? saved.scopeMarkerTrace
                     : "",
-            scopeSpectrum: loadSpectrum(saved.scopeSpectrum)
+            scopeSpectrum: loadSpectrum(saved.scopeSpectrum),
+            displayFps:
+                DISPLAY_FPS_CHOICES.indexOf(saved.displayFps) != -1
+                    ? saved.displayFps
+                    : DEFAULT_DISPLAY_FPS,
+            displayZoom: DISPLAY_ZOOMS.find(
+                zoom => zoom.value == saved.displayZoom
+            )
+                ? saved.displayZoom
+                : "fit",
+            displayViewOnly: saved.displayViewOnly === true
         };
     }
 
@@ -804,6 +845,7 @@ export class BB3PlusInstrument {
         this.pending = [];
         this.subscribedLogLevel = 0;
         this.subscribedFieldsInterval = 0;
+        this.subscribedDisplayFps = 0;
         for (const trace of this.traces) {
             trace.subscribedPeriod = 0;
         }
@@ -886,6 +928,9 @@ export class BB3PlusInstrument {
             this.onSamplesRange(payload);
         } else if (type == FRAME_SAMPLES) {
             this.onSamples(payload);
+        } else if (type == FRAME_DISPLAY) {
+            this.display.apply(payload);
+            this.emit("display");
         }
     }
 
@@ -936,6 +981,7 @@ export class BB3PlusInstrument {
         }
 
         this.syncSampleSubscriptions();
+        this.syncDisplaySubscription();
     }
 
     // DEBUg:MODule:FIELd, the value as SCPI parameter
@@ -950,6 +996,90 @@ export class BB3PlusInstrument {
                   )}`
                 : undefined;
         this.emit("status");
+    }
+
+    ////////////////////////////////////////////////////////////////////////////
+    // display
+
+    // a Display view is shown or hidden
+    setDisplayViewer(shown: boolean) {
+        this.displayViewers = Math.max(
+            this.displayViewers + (shown ? 1 : -1),
+            0
+        );
+        this.syncDisplaySubscription();
+    }
+
+    setDisplayFps(fps: number) {
+        this.settings.displayFps = fps;
+        this.settingsChanged();
+        this.syncDisplaySubscription();
+        this.emit("display");
+    }
+
+    setDisplayZoom(zoom: DisplayZoom) {
+        this.settings.displayZoom = zoom;
+        this.settingsChanged();
+        this.emit("display");
+    }
+
+    setDisplayViewOnly(viewOnly: boolean) {
+        this.settings.displayViewOnly = viewOnly;
+        this.settingsChanged();
+        this.emit("display");
+    }
+
+    // SUBScribe:DISPlay with the fps of the settings while a Display view is
+    // shown, 0 otherwise
+    private async syncDisplaySubscription() {
+        if (!this.isPushConnected) {
+            return;
+        }
+        const fps = this.displayViewers > 0 ? this.settings.displayFps : 0;
+        if (this.subscribedDisplayFps == fps) {
+            return;
+        }
+        this.subscribedDisplayFps = fps;
+        const result = await this.sendCommand(`SUBScribe:DISPlay ${fps}`);
+        this.displayError =
+            result.errors.length > 0
+                ? `SUBScribe:DISPlay failed: ${formatScpiErrors(result.errors)}`
+                : undefined;
+        this.emit("display");
+    }
+
+    // The input of the Display view, as the front panel of BB3+: x, y in
+    // display pixels; positive steps turn clockwise; the user switch n is
+    // 1 - 4. Not sent without the push port.
+    displayTouch(x: number, y: number, pressed: boolean) {
+        this.sendDisplayInput(`DISPlay:TOUCh ${x},${y},${pressed ? 1 : 0}`);
+    }
+
+    displayEncoder(steps: number) {
+        this.sendDisplayInput(`DISPlay:ENCoder ${steps}`);
+    }
+
+    displayEncoderSwitch(pressed: boolean) {
+        this.sendDisplayInput(`DISPlay:ENCoder:SWITch ${pressed ? 1 : 0}`);
+    }
+
+    displayUserSwitch(n: number, pressed: boolean) {
+        this.sendDisplayInput(`DISPlay:SWITch ${n},${pressed ? 1 : 0}`);
+    }
+
+    private async sendDisplayInput(command: string) {
+        if (!this.isPushConnected) {
+            return;
+        }
+        const result = await this.sendCommand(command);
+        const error =
+            result.errors.length > 0
+                ? `${command} failed: ${formatScpiErrors(result.errors)}`
+                : undefined;
+        if (error != this.displayInputError) {
+            this.displayInputError = error;
+            this.emit("display");
+        }
     }
 
     ////////////////////////////////////////////////////////////////////////////

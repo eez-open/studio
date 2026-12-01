@@ -1652,3 +1652,175 @@
     color: var(--bs-danger-text-emphasis);
     background-color: var(--bs-danger-bg-subtle);
 }
+
+// Display: the front panel, the user switches, the display, the encoder
+
+.EezStudio_BB3Plus_DisplayBody {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}
+
+.EezStudio_BB3Plus_DisplayPanel {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    margin: auto;
+    padding: 20px;
+
+    // as big as the view, the display as big as fits in its cell
+    &.fit {
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        min-height: 0;
+    }
+}
+
+.EezStudio_BB3Plus_DisplayScreenCell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    .fit > & {
+        flex: 1;
+        align-self: stretch;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+    }
+}
+
+.EezStudio_BB3Plus_DisplayScreen {
+    position: relative;
+    line-height: 0;
+    background-color: #000;
+    border: 1px solid var(--bb3plus-strong-border);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+// faded until it is the display of BB3+ (connected, a frame)
+.EezStudio_BB3Plus_DisplayCanvas {
+    display: block;
+    opacity: 0.45;
+    touch-action: none;
+
+    &:focus {
+        outline: none;
+    }
+
+    .live > & {
+        opacity: 1;
+    }
+}
+
+// why the display isn't shown or not up to date
+.EezStudio_BB3Plus_DisplayOverlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background-color: rgba(0, 0, 0, 0.45);
+    color: #fff;
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: center;
+}
+
+.EezStudio_BB3Plus_DisplaySwitches {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    gap: 14px;
+}
+
+.EezStudio_BB3Plus_UserSwitch,
+.EezStudio_BB3Plus_EncoderSwitch {
+    border: 1px solid var(--bb3plus-strong-border);
+    background-color: var(--bs-secondary-bg);
+    color: var(--bs-body-color);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    touch-action: none;
+
+    &:hover {
+        border-color: var(--bs-primary-border-subtle);
+    }
+
+    &.pressed {
+        background-color: var(--bs-primary-bg-subtle);
+        color: var(--bs-primary-text-emphasis);
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+
+    // View only, not connected
+    &:disabled {
+        opacity: 0.45;
+        border-color: var(--bb3plus-strong-border);
+        box-shadow: none;
+    }
+}
+
+.EezStudio_BB3Plus_UserSwitch {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+}
+
+.EezStudio_BB3Plus_EncoderSwitch {
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 15px;
+    font-size: 12px;
+}
+
+.EezStudio_BB3Plus_DisplayEncoder {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 12px;
+}
+
+.EezStudio_BB3Plus_Knob {
+    width: 64px;
+    height: 64px;
+    cursor: grab;
+    touch-action: none;
+
+    &.turning {
+        cursor: grabbing;
+    }
+
+    &.disabled {
+        opacity: 0.45;
+        cursor: default;
+    }
+
+    svg {
+        display: block;
+    }
+
+    .ring {
+        fill: var(--bs-secondary-bg);
+        stroke: var(--bb3plus-strong-border);
+        stroke-width: 1.5;
+    }
+
+    .cap {
+        fill: var(--bb3plus-card);
+        stroke: var(--bb3plus-border);
+    }
+
+    .indicator {
+        stroke: var(--bs-primary);
+        stroke-width: 3;
+        stroke-linecap: round;
+        transform-box: view-box;
+        transform-origin: 32px 32px;
+    }
+}
