@@ -1008,13 +1008,16 @@ export class InstrumentObject {
         );
     }
 
-    // EEZ BB3+, by the model of its *IDN? ("Envox,EEZ BB3+,..."), with any
-    // instrument extension
+    // the instrument extensions of BB3+ and of the BB3+ simulator
     get isBB3Plus() {
-        const model = this.idn?.split(",")[1]?.trim();
-        return !!model && model.startsWith("EEZ BB3+");
+        return (
+            this.instrumentExtensionId ==
+                "43a7c0b4-c808-4a6b-a31c-62dde0c5c475" ||
+            this.instrumentExtensionId == "07777553-cbce-4f81-e388-916264d9e92f"
+        );
     }
 
+    // the instrument extensions of BB3 and of the BB3 simulator
     get isBB3() {
         return (
             this.instrumentExtensionId ==

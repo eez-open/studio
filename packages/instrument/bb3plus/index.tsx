@@ -119,19 +119,22 @@ function createNavigationItem(
     };
 }
 
-// the navigation items above and below the Terminal item
+// the navigation items above and below the Terminal item, Display selected
+// when the window opens
 export function createNavigationItems(appStore: InstrumentAppStore): {
     aboveTerminal: INavigationItem[];
     belowTerminal: INavigationItem[];
+    defaultItem: INavigationItem;
 } {
+    const displayItem = createNavigationItem(
+        appStore,
+        "bb3plus-display",
+        ICONS.display,
+        "Display",
+        DisplayView
+    );
     const aboveTerminal = [
-        createNavigationItem(
-            appStore,
-            "bb3plus-display",
-            ICONS.display,
-            "Display",
-            DisplayView
-        ),
+        displayItem,
         createNavigationItem(
             appStore,
             "bb3plus-scope",
@@ -156,5 +159,5 @@ export function createNavigationItems(appStore: InstrumentAppStore): {
             DebugLogView
         )
     ];
-    return { aboveTerminal, belowTerminal };
+    return { aboveTerminal, belowTerminal, defaultItem: displayItem };
 }

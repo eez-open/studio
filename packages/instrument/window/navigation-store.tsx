@@ -165,10 +165,7 @@ export class NavigationStore {
     }
 
     get startPageNavigationItem() {
-        if (
-            this.appStore.instrument.isBB3 &&
-            !this.appStore.instrument.isBB3Plus
-        ) {
+        if (this.appStore.instrument.isBB3) {
             return {
                 id: "start-page",
                 icon: "material:dashboard",
@@ -192,9 +189,14 @@ export class NavigationStore {
     get bb3PlusNavigationItems(): {
         aboveTerminal: INavigationItem[];
         belowTerminal: INavigationItem[];
+        defaultItem: INavigationItem | undefined;
     } {
         if (!this.appStore.instrument.isBB3Plus) {
-            return { aboveTerminal: [], belowTerminal: [] };
+            return {
+                aboveTerminal: [],
+                belowTerminal: [],
+                defaultItem: undefined
+            };
         }
         const { createNavigationItems } =
             require("instrument/bb3plus") as typeof Bb3PlusModule;
@@ -264,6 +266,10 @@ export class NavigationStore {
 
         if (this.startPageNavigationItem) {
             return this.startPageNavigationItem;
+        }
+
+        if (this.bb3PlusNavigationItems.defaultItem) {
+            return this.bb3PlusNavigationItems.defaultItem;
         }
 
         return this.terminalNavigationItem;
