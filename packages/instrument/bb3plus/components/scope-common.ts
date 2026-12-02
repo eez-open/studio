@@ -2,6 +2,7 @@
 
 import type {
     ScopeTrace,
+    ScopePin,
     ScopeAxisMode
 } from "instrument/bb3plus/BB3PlusInstrument";
 import { getUnitName, formatNumber } from "instrument/bb3plus/fields-model";
@@ -170,10 +171,25 @@ export function clamp(value: number, min: number, max: number) {
     return Math.max(min, Math.min(max, value));
 }
 
-// the Y axis of a trace: one per unit of the float fields, one for the
-// integer fields (drawn as steps in the lower plot)
+// the Y axis of a trace: one per unit of the float fields, one for the bit
+// fields (their pins in the lanes of the lower plot, no scale)
 export function getAxisKey(trace: ScopeTrace) {
     return trace.bits ? "bits" : "unit" + trace.unit;
+}
+
+// The states of the pins (bit 0 is the pin 1) of a bit field value in the
+// order of the pins, 1 high and 0 low, in groups of four: "1011 0000";
+// "—" if it isn't a number.
+export function formatPinStates(value: number, pins: ScopePin[]) {
+    if (!isFinite(value)) {
+        return "—";
+    }
+    return pins
+        .map(
+            (pin, i) =>
+                (i > 0 && i % 4 == 0 ? " " : "") + ((value >> pin.bit) & 1)
+        )
+        .join("");
 }
 
 export interface Range {
@@ -189,7 +205,7 @@ export interface Axis {
     max: number;
 }
 
-// The axes of the traces, the integer fields last: of the traces drawn (not
+// The axes of the traces, the bit fields last: of the traces drawn (not
 // hidden), or of all of them. A trace whose field the module doesn't have
 // has none.
 export function getAxes(traces: ScopeTrace[], withHidden: boolean = false) {
@@ -269,11 +285,8 @@ const QUANTITIES: { [unit: string]: string } = {
     "°": "Angle"
 };
 
-// the name of the axis in the scales panel: "Voltage axis (V)"
+// the name of an axis of values in the scales panel: "Voltage axis (V)"
 export function getAxisName(axis: Axis) {
-    if (axis.key == "bits") {
-        return "Integer fields";
-    }
     if (!axis.label) {
         return "Values without a unit";
     }

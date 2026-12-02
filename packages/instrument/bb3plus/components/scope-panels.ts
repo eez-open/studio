@@ -74,6 +74,7 @@ import {
     getFullRange,
     formatMarkerTime,
     formatMarkerValue,
+    formatPinStates,
     formatSlope
 } from "instrument/bb3plus/components/scope-common";
 
@@ -1047,6 +1048,14 @@ export class ScopeChannels {
                 }
             });
         }
+        if (trace.bits && trace.pins.length > 0) {
+            items.push({
+                label: "Pins",
+                icon: ICONS.pins,
+                title: "The pins drawn, each in its own lane",
+                submenu: () => getPinItems(bb3PlusInstrument, trace)
+            });
+        }
         if (analog) {
             items.push(
                 {
@@ -1226,6 +1235,35 @@ const MEASURE_HELP_ITEMS: MenuItem[] = [
 
 // the measurements of the trace by their groups (the headers after the
 // prefix), checked if in the measure bar; the help at the end
+// the pins of a bit field drawn or not (at least one stays), all drawn
+function getPinItems(
+    bb3PlusInstrument: BB3PlusInstrument,
+    trace: ScopeTrace
+): MenuItem[] {
+    const shown = trace.shownPins;
+    return [
+        { type: "header", label: "Pins drawn" },
+        ...trace.pins.map(pin => {
+            const checked = shown.includes(pin);
+            return {
+                label: pin.name,
+                checked,
+                disabled: checked && shown.length == 1,
+                keepOpen: true,
+                onClick: () =>
+                    bb3PlusInstrument.setTracePinHidden(trace, pin.bit, checked)
+            };
+        }),
+        { type: "separator" },
+        {
+            label: "Show all pins",
+            disabled: shown.length == trace.pins.length,
+            keepOpen: true,
+            onClick: () => bb3PlusInstrument.showAllTracePins(trace)
+        }
+    ];
+}
+
 function getMeasurementItems(
     bb3PlusInstrument: BB3PlusInstrument,
     trace: ScopeTrace,
@@ -1397,10 +1435,12 @@ export class ScopeSidePanel {
             return;
         }
 
-        // a section per axis, also of the hidden traces
-        const axes = getAxes(bb3PlusInstrument.traces, true);
+        // a section per axis of values, also of the hidden traces (the pins
+        // of the bit fields are in lanes, without a scale)
+        const allAxes = getAxes(bb3PlusInstrument.traces, true);
+        const axes = allAxes.filter(axis => axis.key != "bits");
         const axesKey = JSON.stringify(
-            axes.map(axis => [
+            allAxes.map(axis => [
                 axis.key,
                 axis.traces.map(trace => [trace.key, trace.name, trace.color])
             ])
@@ -1408,20 +1448,19 @@ export class ScopeSidePanel {
         if (axesKey != this.axesKey) {
             this.axesKey = axesKey;
             this.axisRows.clear();
-            // the option of the analog axes after them
-            const sections = axes.map(axis => this.createAxisSection(axis));
-            const analogCount = axes.filter(axis => axis.key != "bits").length;
+            // the option of the axes after them
             this.axesElement.replaceChildren(
-                ...sections.slice(0, analogCount),
-                this.align.element,
-                ...sections.slice(analogCount)
+                ...axes.map(axis => this.createAxisSection(axis)),
+                this.align.element
             );
             if (axes.length == 0) {
                 this.axesElement.append(
                     h(
                         "div",
                         { className: "EezStudio_BB3Plus_Muted mb-2" },
-                        "The scales of the values are here when there are channels."
+                        allAxes.length > 0
+                            ? "The digital inputs have no scale, each pin is in its own lane. The scales of the values are here when there are analog channels."
+                            : "The scales of the values are here when there are channels."
                     )
                 );
             }
@@ -1429,10 +1468,7 @@ export class ScopeSidePanel {
         this.updateAxisRows();
 
         this.align.input.checked = settings.scopeAlignAxes;
-        setVisible(
-            this.align.element,
-            axes.filter(axis => axis.key != "bits").length > 1
-        );
+        setVisible(this.align.element, axes.length > 1);
 
         // time
         const full = bb3PlusInstrument.scopeSpan;
@@ -1741,7 +1777,8 @@ export class ScopeMarkerBar {
                     trace.name,
                     trace.color,
                     trace.unit,
-                    trace.bits
+                    trace.bits,
+                    trace.shownPins.map(pin => pin.name)
                 ])
             )
         ]);
@@ -1796,21 +1833,30 @@ export class ScopeMarkerBar {
             );
             for (const trace of traces) {
                 const unit = getTraceUnit(trace);
+                // a bit field: its pins drawn, in their order
+                const pins = trace.shownPins;
+                if (trace.bits && pins.length == 0) {
+                    continue;
+                }
                 const format = (value: number, sign: boolean) =>
                     trace.bits
-                        ? isFinite(value)
-                            ? formatNumber(value, 6)
-                            : "—"
+                        ? formatPinStates(value, pins)
                         : formatMarkerValue(value, unit, sign);
+                const sampleTitle = (marker: string) =>
+                    trace.bits
+                        ? `The pins of ${trace.name} at ${marker}: ` +
+                          pins.map(pin => pin.name).join(", ") +
+                          " (1 high, 0 low)"
+                        : `The sample of ${trace.name} at ${marker}`;
                 add(
                     `${trace.name} @ X1`,
-                    `The sample of ${trace.name} at X1`,
+                    sampleTitle("X1"),
                     trace.color,
                     values => format(values.valueAt(trace, values.time1), false)
                 );
                 add(
                     `${trace.name} @ X2`,
-                    `The sample of ${trace.name} at X2`,
+                    sampleTitle("X2"),
                     trace.color,
                     values => format(values.valueAt(trace, values.time2), false)
                 );

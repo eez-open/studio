@@ -12,7 +12,9 @@
 //
 // The minimum and the maximum of each block of BLOCK_SIZES samples are kept
 // as the samples come, so the envelope of a long window (many samples per
-// pixel column) is made from the blocks, not from all the samples.
+// pixel column) is made from the blocks, not from all the samples. Of a bit
+// field also the bits that are 1 in all the samples of a block and in any of
+// them: a pin is low, high or changing in a pixel column (getWindowBits).
 
 // the most samples a buffer keeps (32 MB of floats)
 export const MAX_BUFFER_SAMPLES = 8 * 1024 * 1024;
@@ -216,6 +218,9 @@ function getCrossing(
 // another zone than the one before crosses a level (with noise, comparing
 // each sample with the one before is a branch the CPU can't predict).
 class EdgeScanner {
+    private low: number;
+    private middle: number;
+    private high: number;
     // the zone of the previous sample: 0 below low, 1 below middle, 2 up to
     // high, 3 above high; -1 not known (at the start, after a gap)
     private zone = -1;
@@ -242,11 +247,13 @@ class EdgeScanner {
     negativeSum = 0;
     negatives = 0;
 
-    constructor(
-        private low: number,
-        private middle: number,
-        private high: number
-    ) {}
+    // (no parameter properties: Node runs this file as TypeScript in the
+    // tests, without them)
+    constructor(low: number, middle: number, high: number) {
+        this.low = low;
+        this.middle = middle;
+        this.high = high;
+    }
 
     // the samples data[begin, end) are the numbers from firstNumber on;
     // gaps: they can have NaN
@@ -354,31 +361,39 @@ class EdgeScanner {
     }
 }
 
-function createLevels(capacity: number) {
-    return BLOCK_SIZES.map(size => new BlockLevel(size, capacity));
+function createLevels(capacity: number, bitField: boolean) {
+    return BLOCK_SIZES.map(size => new BlockLevel(size, capacity, bitField));
 }
 
 // The minimum and the maximum of the samples of each block (the numbers
 // block * size to block * size + size - 1), in a ring like the samples. A
-// block of only NaN has min > max.
+// block of only NaN has min > max. Of a bit field also the bits that are 1
+// in all its samples (ands) and in any of them (ors), -1 and 0 if it has
+// only NaN.
 class BlockLevel {
+    size: number;
     min: Float32Array;
     max: Float32Array;
+    ands: Int32Array | undefined;
+    ors: Int32Array | undefined;
     // the block in each slot, -1 if none
     blocks: Float64Array;
 
-    constructor(
-        public size: number,
-        capacity: number
-    ) {
+    constructor(size: number, capacity: number, bitField: boolean) {
+        this.size = size;
         const count = Math.ceil(capacity / size) + 2;
         this.min = new Float32Array(count);
         this.max = new Float32Array(count);
+        if (bitField) {
+            this.ands = new Int32Array(count);
+            this.ors = new Int32Array(count);
+        }
         this.blocks = new Float64Array(count).fill(-1);
     }
 
     // the minimum and the maximum of the sample or the smaller block that
-    // ends at number into its block, the slot of the block
+    // ends at number into its block, the slot of the block (of a bit field
+    // addBits next)
     add(number: number, min: number, max: number) {
         const block = Math.floor(number / this.size);
         const slot = block % this.blocks.length;
@@ -386,6 +401,10 @@ class BlockLevel {
             this.blocks[slot] = block;
             this.min[slot] = Infinity;
             this.max[slot] = -Infinity;
+            if (this.ands) {
+                this.ands[slot] = -1;
+                this.ors![slot] = 0;
+            }
         }
         // NaN changes neither
         if (min < this.min[slot]) {
@@ -397,6 +416,12 @@ class BlockLevel {
         return slot;
     }
 
+    // the bits of the sample or the smaller block into the block of the slot
+    addBits(slot: number, and: number, or: number) {
+        this.ands![slot] &= and;
+        this.ors![slot] |= or;
+    }
+
     // the slot of the block of the samples from number (a multiple of size),
     // -1 if it isn't kept
     getSlot(number: number) {
@@ -406,11 +431,25 @@ class BlockLevel {
     }
 }
 
+// The points of the pins of a bit field from getWindowBits: the samples
+// (envelope false: times and values, as getWindowPoints), or of each pixel
+// column the time of its boundary, the bits that are 1 in all its samples
+// (ands) and in any of them (ors), NaN for a gap (envelope true).
+export interface BitPoints {
+    times: number[];
+    values: number[];
+    ands: number[];
+    ors: number[];
+    envelope: boolean;
+}
+
 export class SampleBuffer {
     private span = 1;
     private data = new Float32Array(0);
+    // the values are the states of the pins of a bit field (setBitField)
+    private bitField = false;
     // from the smallest blocks
-    private levels = createLevels(0);
+    private levels = createLevels(0, false);
     private start = 0;
     private _size = 0;
     private generation = -1;
@@ -421,18 +460,23 @@ export class SampleBuffer {
     private lastArrival = 0;
     gapSamples = 0;
 
-    // the result of getMinMax
+    // the result of getMinMax (of a bit field also the bits)
     private resultMin = 0;
     private resultMax = 0;
+    private resultAnd = 0;
+    private resultOr = 0;
 
-    // The min and the max of the complete columns of getWindowPoints (all
-    // their samples in the window and kept): they don't change, the samples
-    // of a number never do. A ring by the column number, for the column width
-    // columnStep; cleared with the samples or when the width changes.
+    // The min and the max (and the bits) of the complete columns of
+    // getWindowPoints and getWindowBits (all their samples in the window and
+    // kept): they don't change, the samples of a number never do. A ring by
+    // the column number, for the column width columnStep; cleared with the
+    // samples or when the width changes.
     private columnStep = 0;
     private columnNumbers = new Float64Array(0);
     private columnMins = new Float32Array(0);
     private columnMaxs = new Float32Array(0);
+    private columnAnds = new Int32Array(0);
+    private columnOrs = new Int32Array(0);
 
     // keeps the newest samples of this many seconds
     setSpan(seconds: number) {
@@ -440,9 +484,25 @@ export class SampleBuffer {
         this.clear();
     }
 
+    // The values are the states of the pins of a bit field (bit 0 the pin
+    // 1): the block levels keep their bits too, see getWindowBits.
+    setBitField(bitField: boolean) {
+        if (bitField == this.bitField) {
+            return;
+        }
+        this.bitField = bitField;
+        // the levels of the samples kept
+        this.levels = createLevels(this.data.length, bitField);
+        this.columnStep = 0;
+        const oldest = this.nextNumber - this._size;
+        for (let number = oldest; number < this.nextNumber; number++) {
+            this.addToLevels(number, this.getByNumber(number));
+        }
+    }
+
     clear() {
         this.data = new Float32Array(0);
-        this.levels = createLevels(0);
+        this.levels = createLevels(0, this.bitField);
         this.start = 0;
         this._size = 0;
         this.generation = -1;
@@ -472,6 +532,8 @@ export class SampleBuffer {
             this.columnNumbers = new Float64Array(size);
             this.columnMins = new Float32Array(size);
             this.columnMaxs = new Float32Array(size);
+            this.columnAnds = new Int32Array(size);
+            this.columnOrs = new Int32Array(size);
         }
         this.columnNumbers.fill(-1);
         return step;
@@ -502,19 +564,40 @@ export class SampleBuffer {
             this.data[this.start] = value;
             this.start = (this.start + 1) % capacity;
         }
-        // the smallest blocks sample by sample, a block that is complete
-        // into the block of the next level
-        const number = this.nextNumber;
+        this.addToLevels(this.nextNumber, value);
+        this.nextNumber++;
+    }
+
+    // the smallest blocks sample by sample, a block that is complete into
+    // the block of the next level
+    private addToLevels(number: number, value: number) {
         const levels = this.levels;
         let slot = levels[0].add(number, value, value);
+        const bitField = this.bitField;
+        if (bitField) {
+            // (value == value: not NaN; NaN changes neither)
+            const bits = value == value ? value | 0 : 0;
+            levels[0].addBits(slot, value == value ? bits : -1, bits);
+        }
         for (let i = 1; i < levels.length; i++) {
             const smaller = levels[i - 1];
             if ((number + 1) % smaller.size != 0) {
                 break;
             }
-            slot = levels[i].add(number, smaller.min[slot], smaller.max[slot]);
+            const smallerSlot = slot;
+            slot = levels[i].add(
+                number,
+                smaller.min[smallerSlot],
+                smaller.max[smallerSlot]
+            );
+            if (bitField) {
+                levels[i].addBits(
+                    slot,
+                    smaller.ands![smallerSlot],
+                    smaller.ors![smallerSlot]
+                );
+            }
         }
-        this.nextNumber++;
     }
 
     // A chunk that arrived at arrivalTime (seconds). A new generation starts
@@ -545,7 +628,7 @@ export class SampleBuffer {
                 MAX_BUFFER_SAMPLES
             );
             this.data = new Float32Array(capacity);
-            this.levels = createLevels(capacity);
+            this.levels = createLevels(capacity, this.bitField);
             this.nextSeq = seq;
             this.nextNumber = seq;
         }
@@ -622,13 +705,16 @@ export class SampleBuffer {
     }
 
     // The minimum and the maximum of the samples kept from number begin to
-    // end - 1 in resultMin and resultMax (min > max if they are all NaN):
-    // the whole blocks inside from the block levels, the rest sample by
-    // sample.
+    // end - 1 in resultMin and resultMax (min > max if they are all NaN), of
+    // a bit field the bits in resultAnd and resultOr: the whole blocks
+    // inside from the block levels, the rest sample by sample.
     private getMinMax(begin: number, end: number) {
         const levels = this.levels;
+        const bitField = this.bitField;
         let min = Infinity;
         let max = -Infinity;
+        let and = -1;
+        let or = 0;
         let number = begin;
         next: while (number < end) {
             // the largest block that starts here and is inside
@@ -644,6 +730,10 @@ export class SampleBuffer {
                         if (level.max[slot] > max) {
                             max = level.max[slot];
                         }
+                        if (bitField) {
+                            and &= level.ands![slot];
+                            or |= level.ors![slot];
+                        }
                         number += size;
                         continue next;
                     }
@@ -656,10 +746,16 @@ export class SampleBuffer {
             if (value > max) {
                 max = value;
             }
+            if (bitField && value == value) {
+                and &= value | 0;
+                or |= value | 0;
+            }
             number++;
         }
         this.resultMin = min;
         this.resultMax = max;
+        this.resultAnd = and;
+        this.resultOr = or;
     }
 
     // The points to draw the samples from tFrom to tTo in a plot pixels
@@ -672,9 +768,69 @@ export class SampleBuffer {
     getWindowPoints(tFrom: number, tTo: number, pixels: number) {
         const times: number[] = [];
         const values: number[] = [];
+        const envelope = this.getWindowColumns(
+            tFrom,
+            tTo,
+            pixels,
+            times,
+            values,
+            time => {
+                if (this.resultMin > this.resultMax) {
+                    // only NaN: a gap
+                    times.push(time);
+                    values.push(NaN);
+                } else {
+                    times.push(time, time);
+                    values.push(this.resultMin, this.resultMax);
+                }
+            }
+        );
+        return { times, values, envelope };
+    }
+
+    // The points to draw the pins of a bit field from tFrom to tTo in a plot
+    // pixels wide, as getWindowPoints: the samples if they fit, otherwise
+    // the bits of each pixel column (see BitPoints).
+    getWindowBits(tFrom: number, tTo: number, pixels: number): BitPoints {
+        const times: number[] = [];
+        const values: number[] = [];
+        const ands: number[] = [];
+        const ors: number[] = [];
+        const envelope = this.getWindowColumns(
+            tFrom,
+            tTo,
+            pixels,
+            times,
+            values,
+            time => {
+                times.push(time);
+                if (this.resultMin > this.resultMax) {
+                    ands.push(NaN);
+                    ors.push(NaN);
+                } else {
+                    ands.push(this.resultAnd);
+                    ors.push(this.resultOr);
+                }
+            }
+        );
+        return { times, values, ands, ors, envelope };
+    }
+
+    // The samples from tFrom to tTo into times and values if there are at
+    // most two per pixel (false), otherwise addColumn(the time of its
+    // boundary) for each pixel column, with its minimum, maximum and bits in
+    // the results of getMinMax (true).
+    private getWindowColumns(
+        tFrom: number,
+        tTo: number,
+        pixels: number,
+        times: number[],
+        values: number[],
+        addColumn: (time: number) => void
+    ) {
         const window = this.getWindow(tFrom, tTo);
         if (!window) {
-            return { times, values, envelope: false };
+            return false;
         }
         const { first, last } = window;
         const count = last - first + 1;
@@ -689,7 +845,7 @@ export class SampleBuffer {
                 times.push(this.getTime(number));
                 values.push(this.getByNumber(number));
             }
-            return { times, values, envelope: false };
+            return false;
         }
 
         const step = this.setColumnStep(
@@ -699,6 +855,8 @@ export class SampleBuffer {
         const numbers = this.columnNumbers;
         const mins = this.columnMins;
         const maxs = this.columnMaxs;
+        const ands = this.columnAnds;
+        const ors = this.columnOrs;
         for (let column = Math.floor(first / step); ; column++) {
             const columnBegin = Math.ceil(column * step);
             const columnEnd = Math.ceil((column + 1) * step);
@@ -716,11 +874,15 @@ export class SampleBuffer {
                 if (numbers[slot] === column) {
                     this.resultMin = mins[slot];
                     this.resultMax = maxs[slot];
+                    this.resultAnd = ands[slot];
+                    this.resultOr = ors[slot];
                 } else {
                     this.getMinMax(begin, end);
                     numbers[slot] = column;
                     mins[slot] = this.resultMin;
                     maxs[slot] = this.resultMax;
+                    ands[slot] = this.resultAnd;
+                    ors[slot] = this.resultOr;
                 }
             } else {
                 this.getMinMax(begin, end);
@@ -728,17 +890,9 @@ export class SampleBuffer {
             // the time of the column boundary, not of its first sample (a
             // whole sample number): the columns are equally wide, a pixel
             // each, also with a fractional number of samples per column
-            const time = this.getTime(column * step);
-            if (this.resultMin > this.resultMax) {
-                // only NaN: a gap
-                times.push(time);
-                values.push(NaN);
-            } else {
-                times.push(time, time);
-                values.push(this.resultMin, this.resultMax);
-            }
+            addColumn(this.getTime(column * step));
         }
-        return { times, values, envelope: true };
+        return true;
     }
 
     // The number of the sample shown at the time, not interpolated: the
@@ -823,6 +977,7 @@ export class SampleBuffer {
     copyWindow(tFrom: number, tTo: number) {
         const copy = new SampleBuffer();
         copy.span = this.span;
+        copy.bitField = this.bitField;
         copy.generation = this.generation;
         copy._period = this._period;
         copy.t0 = this.t0;
@@ -835,7 +990,7 @@ export class SampleBuffer {
         const from = Math.max(this.nextNumber - this._size, window.first - 1);
         const to = Math.min(this.nextNumber - 1, window.last + 1);
         copy.data = new Float32Array(to - from + 1);
-        copy.levels = createLevels(copy.data.length);
+        copy.levels = createLevels(copy.data.length, this.bitField);
         copy.nextNumber = from;
         for (let number = from; number <= to; number++) {
             copy.push(this.getByNumber(number));

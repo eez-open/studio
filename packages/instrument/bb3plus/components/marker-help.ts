@@ -170,7 +170,7 @@ const STRIP_VALUES: [string, string][] = [
     ["1/ΔX", "the frequency of a period from X1 to X2"],
     [
         "U @ X1, U @ X2",
-        "the sample of each channel shown at X1 and at X2: the nearest sample, not between two samples (a digital input holds its value until its next sample)"
+        "the sample of each channel shown at X1 and at X2: the nearest sample, not between two samples (a digital input holds its value until its next sample); of a digital input the states of its pins drawn, in their order, 1 high and 0 low: DIN @ X1 0110"
     ],
     ["ΔU", "U @ X2 − U @ X1 (not of a digital input)"],
     [

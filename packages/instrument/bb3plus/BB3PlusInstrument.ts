@@ -139,13 +139,24 @@ interface PendingCommand {
 
 // a trace of the scope: its field, hidden (not drawn, it still gets the
 // samples), the color the user chose instead of the color of the field, the
-// measurements of the measure bar
+// measurements of the measure bar, of a bit field the bits of the pins not
+// drawn
 interface TraceSettings {
     slot: number;
     fieldName: string;
     hidden?: boolean;
     color?: string;
     measurements?: MeasurementKind[];
+    hiddenPins?: number;
+}
+
+// A pin of a bit field (a digital input): its bit (0 is the pin 1), the
+// user's label (or its default, "DIN1"), the name shown, as the BB3+ dlog
+// view names its bit columns ("DIN1", "MIO168+ #3 DIN1").
+export interface ScopePin {
+    bit: number;
+    label: string;
+    name: string;
 }
 
 // the colors the user can choose for a trace, readable on both themes
@@ -342,8 +353,8 @@ interface Settings {
     scopeRate: number;
     scopeSpan: number;
     scopeTraces: TraceSettings[];
-    // the scales of the Y axes: "unit<unit>" of the float fields, "bits" of
-    // the integer fields
+    // the scales of the Y axes: "unit<unit>" of the float fields (the pins
+    // of the bit fields have no scale)
     scopeAxes: { [key: string]: ScopeAxisSettings };
     // the side of each Y axis the user chose (the keys of scopeAxes)
     scopeAxisSides: { [key: string]: ScopeAxisSide };
@@ -383,8 +394,11 @@ export class ScopeTrace {
     // slot doesn't have the field (now)
     fieldIndex = -1;
     unit = 255;
-    // an integer field, drawn as steps in the lower plot
+    // a bit field (the states of the pins of a digital input), each pin
+    // drawn in its own lane of the lower plot
     bits = false;
+    // of a bit field (set by BB3PlusInstrument.updateTraceLooks)
+    pins: ScopePin[] = [];
     // the full range of the values (FRAME_SAMPLES_RANGE, it comes with
     // the samples), undefined if not known
     fullRange: { min: number; max: number } | undefined;
@@ -396,6 +410,7 @@ export class ScopeTrace {
     hidden = false;
     customColor: string | undefined;
     measurements: MeasurementKind[] = [];
+    hiddenPins = 0;
 
     // the name shown, as the BB3+ dlog view names its columns ("U",
     // "Ch1 U", "DCP405+ #2 U"), the color drawn (customColor or
@@ -420,6 +435,11 @@ export class ScopeTrace {
 
     get key() {
         return `${this.slot}:${this.fieldName}`;
+    }
+
+    // the pins drawn of a bit field, none of another field
+    get shownPins() {
+        return this.pins.filter(pin => !(this.hiddenPins & (1 << pin.bit)));
     }
 }
 
@@ -1600,6 +1620,7 @@ export class BB3PlusInstrument {
         trace.hidden = traceSettings.hidden ?? false;
         trace.customColor = traceSettings.color;
         trace.measurements = traceSettings.measurements ?? [];
+        trace.hiddenPins = traceSettings.hiddenPins ?? 0;
         trace.buffer.setSpan(this.getBufferSpan());
         this.resolveTraceField(trace);
         this.traces.push(trace);
@@ -1643,6 +1664,22 @@ export class BB3PlusInstrument {
         this.emit("scope");
     }
 
+    // a pin of a bit field drawn or not
+    setTracePinHidden(trace: ScopeTrace, bit: number, hidden: boolean) {
+        trace.hiddenPins = hidden
+            ? trace.hiddenPins | (1 << bit)
+            : trace.hiddenPins & ~(1 << bit);
+        this.saveTraces();
+        this.emit("scope");
+    }
+
+    // all the pins of a bit field drawn
+    showAllTracePins(trace: ScopeTrace) {
+        trace.hiddenPins = 0;
+        this.saveTraces();
+        this.emit("scope");
+    }
+
     removeTrace(trace: ScopeTrace) {
         const index = this.traces.indexOf(trace);
         if (index == -1) {
@@ -1672,7 +1709,8 @@ export class BB3PlusInstrument {
             hidden: trace.hidden || undefined,
             color: trace.customColor,
             measurements:
-                trace.measurements.length > 0 ? trace.measurements : undefined
+                trace.measurements.length > 0 ? trace.measurements : undefined,
+            hiddenPins: trace.hiddenPins || undefined
         }));
         this.settingsChanged();
     }
@@ -1698,16 +1736,18 @@ export class BB3PlusInstrument {
         if (field) {
             trace.unit = field.unit;
             trace.bits = !isFieldFloat(field);
+            trace.buffer.setBitField(trace.bits);
         }
     }
 
-    // The names and the colors of the traces, from the catalogs (BB3+ sends
-    // the catalog of a slot again when the user changes a label or a color),
-    // the option of the channel colors and the Studio theme. A name depends
-    // on the names of the other traces.
+    // The names and the colors of the traces and the names of the pins of
+    // the bit fields, from the catalogs (BB3+ sends the catalog of a slot
+    // again when the user changes a label or a color), the option of the
+    // channel colors and the Studio theme. A name depends on the names of
+    // the other traces and pins.
     private updateTraceLooks() {
         const themeName = this.darkTheme ? DARK_THEME : LIGHT_THEME;
-        const named: ScopeTrace[] = [];
+        const named: (ScopeTrace | ScopePin)[] = [];
         const parts: NameParts[] = [];
         for (const trace of this.traces) {
             const slotFields = this.fields.slots[trace.slot - 1];
@@ -1717,10 +1757,24 @@ export class BB3PlusInstrument {
                 trace.fieldColor = trace.paletteColor;
                 trace.color = trace.customColor ?? trace.fieldColor;
                 trace.details = "";
+                trace.pins = [];
                 continue;
             }
+            const traceParts = getFieldNameParts(slotFields, field);
             named.push(trace);
-            parts.push(getFieldNameParts(slotFields, field));
+            parts.push(traceParts);
+            trace.pins = trace.bits
+                ? Array.from({ length: field.bits || 8 }, (_, bit) => {
+                      const label =
+                          field.pinLabels[bit] ||
+                          `${traceParts.label}${bit + 1}`;
+                      return { bit, label, name: label };
+                  })
+                : [];
+            for (const pin of trace.pins) {
+                named.push(pin);
+                parts.push({ ...traceParts, label: pin.label });
+            }
             trace.fieldColor =
                 getThemeColor(
                     this.settings.scopeChannelColors
@@ -1733,7 +1787,7 @@ export class BB3PlusInstrument {
                 `${slotFields.moduleName}, slot ${trace.slot}, ` + field.name;
         }
         const names = getUniqueNames(parts);
-        named.forEach((trace, i) => (trace.name = names[i]));
+        named.forEach((item, i) => (item.name = names[i]));
     }
 
     // a new catalog of a slot: its sample subscriptions ended
@@ -1842,7 +1896,11 @@ function loadTrace(saved: any): TraceSettings {
                 : undefined,
         measurements: Array.isArray(saved.measurements)
             ? saved.measurements.filter(isMeasurementKind)
-            : undefined
+            : undefined,
+        hiddenPins:
+            Number.isInteger(saved.hiddenPins) && saved.hiddenPins > 0
+                ? saved.hiddenPins
+                : undefined
     };
 }
 

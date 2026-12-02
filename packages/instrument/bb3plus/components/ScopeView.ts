@@ -11,13 +11,18 @@ import { Unit as DlogUnit } from "instrument/window/waveform/dlog-file";
 import {
     BB3PlusInstrument,
     ScopeTrace,
+    ScopePin,
     ScopeAxisSettings,
     ScopeCapture,
     ScopeMarkerId,
     ScopeMarkerKind,
     ScopeMarkerPositions
 } from "instrument/bb3plus/BB3PlusInstrument";
-import { SampleBuffer, SampleStats } from "instrument/bb3plus/sample-buffer";
+import {
+    SampleBuffer,
+    SampleStats,
+    BitPoints
+} from "instrument/bb3plus/sample-buffer";
 import { getUnitName, formatNumber } from "instrument/bb3plus/fields-model";
 import { encodeDlog, DlogColumn } from "instrument/bb3plus/dlog-writer";
 import { getStatsOptions } from "instrument/bb3plus/scope-measurements";
@@ -79,6 +84,23 @@ const POINT_RADIUS = 2.5;
 const POINTS_LINE_WIDTH = 1;
 const POINTS_LINE_ALPHA = 0.4;
 
+// The pins of the bit fields (the digital inputs): each in its own lane of
+// the lower plot, this high (px) if there is room (with plots of values the
+// lower plot takes at most this part of the height); low and high are this
+// part of the lane height (at least and at most px) inside its bottom and
+// top; the parts where a pin is high are filled this opaque. The names of
+// the lanes are left of the plot, at most this wide (px), in a font at most
+// this large and at least this large (else none).
+const LANE_HEIGHT = 24;
+const DIGITAL_PLOT_MAX_PART = 0.5;
+const LANE_PADDING_PART = 0.2;
+const LANE_PADDING_MIN = 2;
+const LANE_PADDING_MAX = 8;
+const LANE_HIGH_ALPHA = 0.15;
+const LANE_NAMES_MAX_WIDTH = 120;
+const LANE_NAME_FONT_SIZE = 11;
+const LANE_NAME_MIN_FONT_SIZE = 7;
+
 // the trigger level line and the trigger point line are dragged within this
 // distance (px); the tag "T" of the level line (px)
 const LEVEL_HIT_DISTANCE = 4;
@@ -93,10 +115,10 @@ const EMPTY_BUFFER = new SampleBuffer();
 
 // The readout box at the cursor is at least as wide as these (in its
 // monospace font), so it doesn't jump as the digits change: a value with 6
-// significant digits and a sign (formatNumber: all from 0.1 to 999999), a
-// bit field value (0 - 255), a time with 4 significant digits (formatTime).
+// significant digits and a sign (formatNumber: all from 0.1 to 999999), the
+// state of a pin, a time with 4 significant digits (formatTime).
 const READOUT_VALUE_TEMPLATE = "-0.000000";
-const READOUT_BITS_TEMPLATE = "000";
+const READOUT_PIN_TEMPLATE = "0";
 const READOUT_TIME_TEMPLATE = "t = -000.0 ms";
 // the readout box: dark on the light theme, raised on the dark theme
 const READOUT_BACKGROUND_LIGHT = "rgba(28, 32, 38, 0.94)";
@@ -277,6 +299,181 @@ function fillEnvelope(
             top = tops[j];
             bottom = bottoms[j];
         }
+    }
+}
+
+// A pin of a bit field drawn in a lane of the lower plot: the bit of its
+// trace, the lane from top to bottom, the y of high and of low.
+interface Lane {
+    trace: ScopeTrace;
+    pin: ScopePin;
+    top: number;
+    bottom: number;
+    high: number;
+    low: number;
+}
+
+// a plot drawn: the axes of its values (the upper plot), or the lanes of the
+// pins (the lower plot)
+interface DrawnPlot {
+    axes: Axis[];
+    lanes: Lane[];
+    top: number;
+    bottom: number;
+}
+
+// 1 if the bit of the value (a sample, the ands or the ors of a column) is
+// set, else 0 (also NaN)
+function bitOf(value: number, bit: number) {
+    return (value >> bit) & 1;
+}
+
+// The pin of the lane from the samples (BitPoints, not an envelope): steps,
+// a sample holds its state until the next sample (a NaN sample is a gap), the
+// high parts filled faintly; as points, the samples on a thin faint line.
+function drawPinSamples(
+    ctx: CanvasRenderingContext2D,
+    points: BitPoints,
+    lane: Lane,
+    timeToX: (time: number) => number,
+    asPoints: boolean
+) {
+    const { times, values } = points;
+    const { high, low } = lane;
+    const bit = lane.pin.bit;
+    const n = times.length;
+
+    // the high parts: from a high sample to the next sample that isn't
+    ctx.globalAlpha = LANE_HIGH_ALPHA;
+    let runStart = NaN;
+    for (let i = 0; i <= n; i++) {
+        const value = i < n ? values[i] : NaN;
+        const isHigh = value == value && bitOf(value, bit) == 1;
+        if (isHigh) {
+            if (isNaN(runStart)) {
+                runStart = times[i];
+            }
+        } else if (!isNaN(runStart)) {
+            // (the last sample has no width)
+            const x0 = timeToX(runStart);
+            const x1 = timeToX(times[Math.min(i, n - 1)]);
+            ctx.fillRect(x0, high, x1 - x0, low - high);
+            runStart = NaN;
+        }
+    }
+
+    // the steps
+    ctx.globalAlpha = asPoints ? POINTS_LINE_ALPHA : 1;
+    ctx.lineWidth = asPoints ? POINTS_LINE_WIDTH : TRACE_LINE_WIDTH;
+    ctx.beginPath();
+    // the y of the sample before, NaN at the start and after a gap
+    let lastY = NaN;
+    for (let i = 0; i < n; i++) {
+        const x = timeToX(times[i]);
+        if (!isNaN(lastY)) {
+            ctx.lineTo(x, lastY);
+        }
+        const value = values[i];
+        if (value != value) {
+            lastY = NaN;
+            continue;
+        }
+        const y = bitOf(value, bit) ? high : low;
+        if (isNaN(lastY)) {
+            ctx.moveTo(x, y);
+        } else {
+            ctx.lineTo(x, y);
+        }
+        lastY = y;
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    if (asPoints) {
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+            const value = values[i];
+            if (value != value) {
+                continue;
+            }
+            const x = timeToX(times[i]);
+            const y = bitOf(value, bit) ? high : low;
+            ctx.moveTo(x + POINT_RADIUS, y);
+            ctx.arc(x, y, POINT_RADIUS, 0, Math.PI * 2);
+        }
+        ctx.fill();
+    }
+}
+
+// The pin of the lane from the pixel columns (BitPoints, an envelope), on
+// whole device pixels as fillEnvelope: a column is low or high (a line as
+// thick as the trace line, high filled faintly) or changes (a column from
+// high to low, many edges in a pixel look as one block); an edge between a
+// low and a high column. The columns of the same state are one rectangle.
+function fillPinColumns(
+    ctx: CanvasRenderingContext2D,
+    points: BitPoints,
+    lane: Lane,
+    timeToX: (time: number) => number,
+    ratio: number
+) {
+    const { times, ands, ors } = points;
+    const { high, low } = lane;
+    const bit = lane.pin.bit;
+    const n = times.length;
+    const toPixel = (value: number) => Math.round(value * ratio) / ratio;
+    const half = TRACE_LINE_WIDTH / 2;
+
+    // the state of a column: 0 low, 1 high, 2 changes, -1 a gap
+    const stateOf = (j: number) =>
+        isNaN(ands[j])
+            ? -1
+            : bitOf(ands[j], bit)
+              ? 1
+              : bitOf(ors[j], bit)
+                ? 2
+                : 0;
+    const fill = (state: number, left: number, right: number) => {
+        const width = right - left;
+        if (state == 0) {
+            ctx.fillRect(left, low - half, width, 2 * half);
+        } else if (state == 1) {
+            ctx.fillRect(left, high - half, width, 2 * half);
+            ctx.globalAlpha = LANE_HIGH_ALPHA;
+            ctx.fillRect(left, high + half, width, low - high - 2 * half);
+            ctx.globalAlpha = 1;
+        } else if (state == 2) {
+            ctx.fillRect(left, high - half, width, low - high + 2 * half);
+        }
+    };
+
+    let left = 0;
+    let state = -1;
+    let x = 0;
+    for (let j = 0; j <= n; j++) {
+        let columnState = -1;
+        if (j < n) {
+            x = toPixel(timeToX(times[j]));
+            columnState = stateOf(j);
+            if (columnState == state) {
+                continue;
+            }
+        } else if (n > 0) {
+            // the last column as wide as the one before
+            const lastX = toPixel(timeToX(times[n - 1]));
+            const previousX =
+                n > 1 ? toPixel(timeToX(times[n - 2])) : lastX - 1 / ratio;
+            x = Math.max(lastX + (lastX - previousX), lastX + 1 / ratio);
+        }
+        fill(state, left, x);
+        if (
+            (state == 0 && columnState == 1) ||
+            (state == 1 && columnState == 0)
+        ) {
+            ctx.fillRect(x, high - half, 1 / ratio, low - high + 2 * half);
+        }
+        left = x;
+        state = columnState;
     }
 }
 
@@ -1643,26 +1840,43 @@ export class ScopeCanvas {
         const axes = allAxes.filter(axis => axis.key != "bits");
         const bitsAxis = allAxes.find(axis => axis.key == "bits");
         const traces = allAxes.flatMap(axis => axis.traces);
+        // the pins drawn of the bit fields, a lane each
+        const lanePins = (bitsAxis?.traces ?? []).flatMap(trace =>
+            trace.shownPins.map(pin => ({ trace, pin }))
+        );
 
-        // the sides of the Y axes (chosen, else alternating), the integer
-        // fields on the left of the lower plot
+        // the sides of the Y axes (chosen, else alternating); the names of
+        // the lanes left of the plot
         const sides = new Map(
             axes.map((axis, i) => [
                 axis,
                 bb3PlusInstrument.getScopeAxisSide(axis.key, i)
             ])
         );
-        if (bitsAxis) {
-            sides.set(bitsAxis, "left");
-        }
         const countOnSide = (side: string) =>
             axes.filter(axis => sides.get(axis) == side).length;
-        const leftAxes = Math.max(countOnSide("left"), bitsAxis ? 1 : 0);
+        const leftAxes = countOnSide("left");
         const rightAxes = countOnSide("right");
-        const plotLeft =
+        const laneNamesWidth =
+            lanePins.length > 0
+                ? clamp(
+                      Math.ceil(
+                          Math.max(
+                              ...lanePins.map(
+                                  ({ pin }) => ctx.measureText(pin.name).width
+                              )
+                          )
+                      ) + 14,
+                      AXIS_WIDTH,
+                      LANE_NAMES_MAX_WIDTH
+                  )
+                : 0;
+        const plotLeft = Math.max(
             leftAxes > 0 || axes.length == 0
                 ? Math.max(1, leftAxes) * AXIS_WIDTH
-                : LEFT_MARGIN;
+                : LEFT_MARGIN,
+            laneNamesWidth
+        );
         const plotRight =
             width - (rightAxes > 0 ? rightAxes * AXIS_WIDTH : RIGHT_MARGIN);
         const plotWidth = plotRight - plotLeft;
@@ -1672,46 +1886,81 @@ export class ScopeCanvas {
             return;
         }
 
+        // the lower plot: the lanes, as high as they want with plots of
+        // values (up to a part of the height), else all of it
         const plotsBottom = height - TIME_AXIS_HEIGHT;
-        let analogTop = TOP_MARGIN;
         let analogBottom = plotsBottom;
-        let bitsTop = plotsBottom;
-        if (bitsAxis) {
+        const lanes: Lane[] = [];
+        if (lanePins.length > 0) {
             const available = plotsBottom - TOP_MARGIN;
-            const bitsHeight =
+            const digitalHeight =
                 axes.length > 0
                     ? Math.min(
-                          available * 0.4,
-                          40 + 20 * bitsAxis.traces.length
+                          lanePins.length * LANE_HEIGHT,
+                          available * DIGITAL_PLOT_MAX_PART
                       )
                     : available;
-            bitsTop = plotsBottom - bitsHeight;
-            analogBottom = bitsTop - PLOT_GAP;
+            const digitalTop = plotsBottom - digitalHeight;
+            analogBottom = digitalTop - PLOT_GAP;
+            const laneHeight = digitalHeight / lanePins.length;
+            const padding = clamp(
+                laneHeight * LANE_PADDING_PART,
+                LANE_PADDING_MIN,
+                LANE_PADDING_MAX
+            );
+            lanePins.forEach(({ trace, pin }, i) => {
+                const top = digitalTop + i * laneHeight;
+                const bottom = top + laneHeight;
+                lanes.push({
+                    trace,
+                    pin,
+                    top,
+                    bottom,
+                    high: top + padding,
+                    low: bottom - padding
+                });
+            });
         }
 
         const timeToX = (time: number) =>
             plotLeft + ((time - start) / span) * plotWidth;
 
         // the points of the window, the envelope columns on device pixels
-        // (a column of the envelope is a pixel wide, see fillEnvelope)
+        // (a column of the envelope is a pixel wide, see fillEnvelope); of
+        // the bit fields with pins drawn the bits
         const points = new Map<ScopeTrace, TracePoints>();
+        const bitPoints = new Map<ScopeTrace, BitPoints>();
         for (const trace of traces) {
-            points.set(
-                trace,
-                this.bufferOf(trace, capture).getWindowPoints(
-                    start,
-                    end,
-                    plotWidth * ratio
-                )
-            );
+            const buffer = this.bufferOf(trace, capture);
+            if (!trace.bits) {
+                points.set(
+                    trace,
+                    buffer.getWindowPoints(start, end, plotWidth * ratio)
+                );
+            } else if (lanes.some(lane => lane.trace == trace)) {
+                bitPoints.set(
+                    trace,
+                    buffer.getWindowBits(start, end, plotWidth * ratio)
+                );
+            }
         }
 
-        const plots: { axes: Axis[]; top: number; bottom: number }[] = [];
-        if (axes.length > 0 || !bitsAxis) {
-            plots.push({ axes, top: analogTop, bottom: analogBottom });
+        const plots: DrawnPlot[] = [];
+        if (axes.length > 0 || lanes.length == 0) {
+            plots.push({
+                axes,
+                lanes: [],
+                top: TOP_MARGIN,
+                bottom: analogBottom
+            });
         }
-        if (bitsAxis) {
-            plots.push({ axes: [bitsAxis], top: bitsTop, bottom: plotsBottom });
+        if (lanes.length > 0) {
+            plots.push({
+                axes: [],
+                lanes,
+                top: lanes[0].top,
+                bottom: plotsBottom
+            });
         }
 
         const layout: Layout = {
@@ -1920,8 +2169,6 @@ export class ScopeCanvas {
                     ctx.globalAlpha = asPoints ? POINTS_LINE_ALPHA : 1;
                     ctx.beginPath();
                     let drawing = false;
-                    let lastX = 0;
-                    let lastY = 0;
                     for (let i = 0; i < tracePoints.times.length; i++) {
                         const value = tracePoints.values[i];
                         if (isNaN(value)) {
@@ -1933,31 +2180,14 @@ export class ScopeCanvas {
                         if (!drawing) {
                             ctx.moveTo(x, y);
                             drawing = true;
-                        } else if (trace.bits) {
-                            // steps
-                            ctx.lineTo(x, lastY);
-                            ctx.lineTo(x, y);
                         } else {
                             ctx.lineTo(x, y);
-                        }
-                        lastX = x;
-                        lastY = y;
-                    }
-                    if (drawing && trace.bits) {
-                        // the last value up to the newest time shown (not
-                        // after a sample past the window)
-                        const newestX = timeToX(
-                            Math.min(buffer.getNewestTime(), end)
-                        );
-                        if (newestX > lastX) {
-                            ctx.lineTo(newestX, lastY);
                         }
                     }
                     ctx.stroke();
                     ctx.globalAlpha = 1;
                     if (asPoints) {
-                        // the samples on the thin line (a bit field holds
-                        // its value until the next sample: steps)
+                        // the samples on the thin line
                         ctx.fillStyle = trace.color;
                         fillPoints(ctx, tracePoints, timeToX, valueToY);
                     }
@@ -2044,6 +2274,26 @@ export class ScopeCanvas {
                 }
                 ctx.restore();
             });
+
+            if (plot.lanes.length > 0) {
+                this.drawLanes(ctx, plot, bitPoints, {
+                    plotLeft,
+                    plotRight,
+                    timeToX,
+                    span,
+                    ratio,
+                    gridColor,
+                    textColor,
+                    capture,
+                    triggerColor,
+                    triggerLane: plot.lanes.find(
+                        lane =>
+                            lane.trace == triggerSource &&
+                            lane.pin.bit ==
+                                bb3PlusInstrument.settings.scopeTriggerBit
+                    )
+                });
+            }
 
             // the trigger point: a dashed line, a handle at the top of the
             // first plot; out of the plot only the handle at the top corner
@@ -2185,6 +2435,126 @@ export class ScopeCanvas {
         }
     }
 
+    // The pins of the bit fields in the lanes of the lower plot (the frame
+    // and the time grid are drawn): the lines between the lanes, the pins
+    // in the colors of their traces (see drawPinSamples, fillPinColumns),
+    // the names of the lanes left of the plot, the names of the traces above
+    // it, the tag T on the lane of the pin of the trigger.
+    private drawLanes(
+        ctx: CanvasRenderingContext2D,
+        plot: DrawnPlot,
+        bitPoints: Map<ScopeTrace, BitPoints>,
+        view: {
+            plotLeft: number;
+            plotRight: number;
+            timeToX: (time: number) => number;
+            span: number;
+            ratio: number;
+            gridColor: string;
+            textColor: string;
+            capture: ScopeCapture | undefined;
+            triggerColor: string;
+            triggerLane: Lane | undefined;
+        }
+    ) {
+        const { plotLeft, plotRight, timeToX, ratio } = view;
+        const plotWidth = plotRight - plotLeft;
+        const lanes = plot.lanes;
+        const laneHeight = lanes[0].bottom - lanes[0].top;
+
+        ctx.strokeStyle = view.gridColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (const lane of lanes.slice(1)) {
+            const y = Math.round(lane.top) + 0.5;
+            ctx.moveTo(plotLeft, y);
+            ctx.lineTo(plotRight, y);
+        }
+        ctx.stroke();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(plotLeft, plot.top, plotWidth, plot.bottom - plot.top);
+        ctx.clip();
+        for (const lane of lanes) {
+            const points = bitPoints.get(lane.trace);
+            if (!points) {
+                continue;
+            }
+            ctx.fillStyle = lane.trace.color;
+            ctx.strokeStyle = lane.trace.color;
+            if (points.envelope) {
+                fillPinColumns(ctx, points, lane, timeToX, ratio);
+            } else {
+                const buffer = this.bufferOf(lane.trace, view.capture);
+                drawPinSamples(
+                    ctx,
+                    points,
+                    lane,
+                    timeToX,
+                    (buffer.period / view.span) * plotWidth >=
+                        POINTS_MIN_SPACING
+                );
+            }
+        }
+
+        // the pin of the trigger: rising or falling edges, no level to drag
+        const triggerLane = view.triggerLane;
+        if (triggerLane) {
+            const size = Math.min(LEVEL_TAG_SIZE, laneHeight - 2);
+            const x = plotLeft + 1;
+            const y = (triggerLane.top + triggerLane.bottom - size) / 2;
+            ctx.fillStyle = view.triggerColor;
+            ctx.beginPath();
+            ctx.roundRect(x, y, size, size, 3);
+            ctx.fill();
+            ctx.fillStyle = getContrastText(view.triggerColor);
+            ctx.font = `bold ${Math.round(size * 0.72)}px Roboto, sans-serif`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("T", x + size / 2, y + size / 2 + 0.5);
+        }
+        ctx.restore();
+
+        // the names of the lanes, at the right of the area left of the plot
+        const fontSize = Math.min(
+            LANE_NAME_FONT_SIZE,
+            Math.floor(laneHeight - 3)
+        );
+        if (fontSize >= LANE_NAME_MIN_FONT_SIZE) {
+            ctx.font = `${fontSize}px Roboto, sans-serif`;
+            ctx.textAlign = "right";
+            ctx.textBaseline = "middle";
+            for (const lane of lanes) {
+                ctx.fillStyle = lane.trace.color;
+                ctx.fillText(
+                    fitText(ctx, lane.pin.name, plotLeft - 10),
+                    plotLeft - 6,
+                    (lane.top + lane.bottom) / 2
+                );
+            }
+        }
+
+        // above the plot: the names of the traces
+        const traces = lanes
+            .map(lane => lane.trace)
+            .filter((trace, i, all) => all.indexOf(trace) == i);
+        ctx.font = TITLE_FONT;
+        ctx.fillStyle = traces.length == 1 ? traces[0].color : view.textColor;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(
+            fitText(
+                ctx,
+                traces.map(trace => trace.name).join(", "),
+                plotLeft + plotWidth / 3 - 8
+            ),
+            4,
+            plot.top - 5
+        );
+        ctx.font = FONT;
+    }
+
     // the steps of the grid drawn (see scale), onScaleChange if they changed
     private setScale(scale: { time: number; axes: Map<string, number> }) {
         const key = JSON.stringify([scale.time, Array.from(scale.axes)]);
@@ -2201,7 +2571,7 @@ export class ScopeCanvas {
     private drawReadout(
         ctx: CanvasRenderingContext2D,
         layout: Layout,
-        plots: { axes: Axis[]; top: number; bottom: number }[],
+        plots: DrawnPlot[],
         points: Map<ScopeTrace, TracePoints>,
         textColor: string,
         height: number
@@ -2228,53 +2598,78 @@ export class ScopeCanvas {
             // a value at least as wide as most (see READOUT_VALUE_TEMPLATE)
             template: string;
         }[] = [];
+        // the dot of a value: a ring in the background color
+        const drawDot = (color: string, dotX: number, y: number) => {
+            ctx.fillStyle = color;
+            ctx.strokeStyle = this.getBackgroundColor();
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(dotX, y, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+        };
         for (const plot of plots) {
             for (const axis of plot.axes) {
                 for (const trace of axis.traces) {
                     if (!points.has(trace)) {
                         continue;
                     }
-                    // the sample, not interpolated: the nearest one, of a
-                    // bit field the one before
+                    // the sample, not interpolated: the nearest one
                     const sample = this.bufferOf(
                         trace,
                         this.lastDrawCapture
-                    ).getSampleAt(time, trace.bits);
+                    ).getSampleAt(time, false);
                     const value = sample ? sample.value : NaN;
-                    const unit = trace.bits ? "" : getUnitName(trace.unit);
+                    const unit = getUnitName(trace.unit);
                     rows.push({
                         trace,
                         name: trace.name,
                         value: isNaN(value)
                             ? "-"
                             : formatNumber(value, 6) + (unit ? " " + unit : ""),
-                        template: trace.bits
-                            ? READOUT_BITS_TEMPLATE
-                            : READOUT_VALUE_TEMPLATE + (unit ? " " + unit : "")
+                        template:
+                            READOUT_VALUE_TEMPLATE + (unit ? " " + unit : "")
                     });
                     if (sample && !isNaN(value)) {
-                        // the dot: on the sample, of a bit field on its step
-                        // at the mouse; a ring in the background color
-                        const dotX = trace.bits
-                            ? mouseX
-                            : plotLeft +
-                              ((sample.time - timeWindow.start) /
-                                  timeWindow.span) *
-                                  (plotRight - plotLeft);
+                        // on the sample
                         const y =
                             plot.bottom -
                             ((value - axis.min) / (axis.max - axis.min)) *
                                 (plot.bottom - plot.top);
                         if (y >= plot.top && y <= plot.bottom) {
-                            ctx.fillStyle = trace.color;
-                            ctx.strokeStyle = this.getBackgroundColor();
-                            ctx.lineWidth = 1.5;
-                            ctx.beginPath();
-                            ctx.arc(dotX, y, 4, 0, Math.PI * 2);
-                            ctx.fill();
-                            ctx.stroke();
+                            drawDot(
+                                trace.color,
+                                plotLeft +
+                                    ((sample.time - timeWindow.start) /
+                                        timeWindow.span) *
+                                        (plotRight - plotLeft),
+                                y
+                            );
                         }
                     }
+                }
+            }
+            for (const lane of plot.lanes) {
+                // the sample before (it holds its state until the next
+                // one), the dot on its step at the mouse
+                const sample = this.bufferOf(
+                    lane.trace,
+                    this.lastDrawCapture
+                ).getSampleAt(time, true);
+                const value = sample ? sample.value : NaN;
+                const state = isNaN(value) ? NaN : bitOf(value, lane.pin.bit);
+                rows.push({
+                    trace: lane.trace,
+                    name: lane.pin.name,
+                    value: isNaN(state) ? "-" : String(state),
+                    template: READOUT_PIN_TEMPLATE
+                });
+                if (!isNaN(state)) {
+                    drawDot(
+                        lane.trace.color,
+                        mouseX,
+                        state ? lane.high : lane.low
+                    );
                 }
             }
         }
@@ -3110,7 +3505,7 @@ export class ScopeView extends BB3PlusView {
     // The traces in the time window shown as a DLOG chart in the history of
     // the instrument (see dlog-writer.ts and getWindowSamples), as BB3+
     // records them: a float column per analog trace, a bit column per pin
-    // of a bit field, the names and the colors from the catalogs.
+    // drawn of a bit field, the names and the colors from the catalogs.
     private addDlogToHistory() {
         const bb3PlusInstrument = this.bb3PlusInstrument;
         const samples = this.getWindowSamples();
@@ -3136,16 +3531,15 @@ export class ScopeView extends BB3PlusView {
                 : {};
             const label = field ? field.label || field.name : trace.name;
             if (trace.bits) {
-                const numBits = field?.bits || 8;
-                for (let bit = 0; bit < numBits; bit++) {
+                for (const pin of trace.shownPins) {
                     columns.push({
                         values: channels[i],
-                        bitIndex: bit,
+                        bitIndex: pin.bit,
                         unit: DlogUnit.UNIT_NONE,
                         rangeMin: 0,
                         rangeMax: 1,
-                        label: `${label}${bit + 1}`,
-                        pinLabel: field?.pinLabels[bit],
+                        label: `${label}${pin.bit + 1}`,
+                        pinLabel: field?.pinLabels[pin.bit],
                         ...nameAndColors
                     });
                 }

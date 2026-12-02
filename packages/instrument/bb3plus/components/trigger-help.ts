@@ -272,7 +272,7 @@ export function showTriggerHelp(triggerColor: string) {
         ),
         edgeIllustration(triggerColor),
         p(
-            "Drag the line with the tag T in the plot to change the level (Esc while dragging puts it back), or type it in. A level out of the scale shows only its tag at the top or the bottom edge (faded, with an arrow): drag it into the plot. For a digital input (DIN) choose the pin instead of the level: rising is 0 → 1, falling is 1 → 0."
+            "Drag the line with the tag T in the plot to change the level (Esc while dragging puts it back), or type it in. A level out of the scale shows only its tag at the top or the bottom edge (faded, with an arrow): drag it into the plot. For a digital input (DIN) choose the pin instead of the level: rising is 0 → 1, falling is 1 → 0; its lane has the tag T."
         )
     );
 
