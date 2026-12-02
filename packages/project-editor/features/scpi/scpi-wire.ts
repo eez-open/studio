@@ -46,7 +46,7 @@ export const SCPI_COMMAND_FLAG_TRACKING_REFUSED = 1 << 3;
 // BB3+ saves the field in the profile and restores it on recall
 export const BB3_MODULE_FIELD_FLAG_PERSISTENT = 1 << 0;
 // the module streams the field samples (YT graphs, data logging), see
-// "Field sample streams" in eez-bb3plus-module-interface/docs/module_protocol.md
+// "Field sample streams" in modules/interface/docs/module_protocol.md
 export const BB3_MODULE_FIELD_FLAG_SAMPLED = 1 << 1;
 // BB3+ copies the field from the leader (or the follower) of a coupling to the
 // field with the same name in the other module of the pair

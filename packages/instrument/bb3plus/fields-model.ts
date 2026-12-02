@@ -5,7 +5,7 @@
 import { NUM_SLOTS } from "instrument/bb3plus/push-protocol";
 import type { NameParts } from "instrument/bb3plus/labels";
 
-// bb3_field_type_t (eez-bb3plus-module-interface/bb3-module.h)
+// bb3_field_type_t (modules/interface/bb3-module.h of eez-bb3plus-cm5-firmware)
 export const FIELD_TYPE_BOOL = 2;
 export const FIELD_TYPE_INT8 = 3;
 export const FIELD_TYPE_UINT8 = 4;

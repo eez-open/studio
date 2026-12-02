@@ -4,7 +4,7 @@
 // The runtime (request reassembly, decoding, response encoding) is in
 // bb3-module.c. The module implements one handler per command, BB3+ does all
 // the SCPI text parsing and formatting. Wire format is described in
-// eez-bb3plus-module-interface/docs/module_protocol.md.
+// modules/interface/docs/module_protocol.md of eez-bb3plus-cm5-firmware.
 
 import type { Project } from "project-editor/project/project";
 import type { ScpiCommand } from "project-editor/features/scpi/scpi";

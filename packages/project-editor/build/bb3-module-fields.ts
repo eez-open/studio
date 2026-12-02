@@ -4,7 +4,7 @@
 // structure or an array (a group) is many fields, one per scalar in it, with
 // consecutive indices (features/variable/bb3-module-field-groups.ts). The
 // module firmware passes these definitions to the generic runtime bb3-module.c
-// (eez-bb3plus-cm5-firmware/eez-bb3plus-module-interface) in bb3_config_t, see
+// (eez-bb3plus-cm5-firmware/modules/interface) in bb3_config_t, see
 // BB3_FIELDS_CONFIG and BB3_FIRMWARE_INFO_INIT in bb3-module.h.
 //   BB3_MODULE_FIELDS_DECL - identity of the module (for the description of the
 //                     firmware), index enum, the structures and the index
