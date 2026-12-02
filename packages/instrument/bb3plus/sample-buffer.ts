@@ -12,10 +12,11 @@
 //
 // With the times of the samples (FRAME_SAMPLES_TIME: where the stream was at
 // a sync pulse and the BB3+ time of the pulse) a sample is placed by them
-// instead: the middle of sample n (n + 0.5) on the line through the times of
-// the last TIMES_SPAN seconds, plus the offset of the BB3+ time on the time
-// axis (SampleClock, one for all the traces of a connection). So the traces
-// of all the slots line up, each module samples on its own clock.
+// instead: the middle of sample n (n + 0.5) on the line from the time before
+// it to the time after it (the newest samples on the line of the last two
+// times), plus the offset of the BB3+ time on the time axis (SampleClock, one
+// for all the traces of a connection). So the traces of all the slots line
+// up, each module samples on its own clock, also one that wanders.
 //
 // The minimum and the maximum of each block of BLOCK_SIZES samples are kept
 // as the samples come, so the envelope of a long window (many samples per
@@ -29,12 +30,16 @@ export const MAX_BUFFER_SAMPLES = 8 * 1024 * 1024;
 // t0 may move up this much per second (200 ppm)
 export const CLOCK_CREEP = 2e-4;
 
-// The times of the samples: the line through the oldest and the newest of
-// the last TIMES_SPAN seconds (at most MAX_TIMES of them), not shorter than
-// TIMES_MIN_SPAN (one time: the period), its seconds per sample within
-// TIMES_PERIOD_TOLERANCE of the period (else the period).
-const TIMES_SPAN = 10;
-const MAX_TIMES = 16;
+// The times of the samples, one at each sync pulse: a line from each time to
+// the next one (before the first and after the last time the line of the
+// first or the last two, with one time the period). A time less than
+// TIMES_MIN_SPAN after the one before is not used. A line with its seconds
+// per sample more than TIMES_PERIOD_TOLERANCE off the period starts the times
+// again from its second time (a wrong time). Kept as long as the samples they
+// place, at most MAX_TIMES; of the next generations (they can come before
+// their first chunk) at most MAX_NEXT_TIMES.
+const MAX_TIMES = 100000;
+const MAX_NEXT_TIMES = 16;
 const TIMES_MIN_SPAN = 0.05;
 const TIMES_PERIOD_TOLERANCE = 0.01;
 
@@ -424,6 +429,22 @@ interface SampleTime {
     time: number;
 }
 
+// the index of the last of the ascending values at or before value, 0 if
+// value is before all of them
+function findKnot(values: number[], value: number) {
+    let low = 0;
+    let high = values.length - 1;
+    while (low < high) {
+        const middle = (low + high + 1) >> 1;
+        if (values[middle] <= value) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    return low;
+}
+
 function createLevels(capacity: number, bitField: boolean) {
     return BLOCK_SIZES.map(size => new BlockLevel(size, capacity, bitField));
 }
@@ -529,11 +550,15 @@ export class SampleBuffer {
     // the times of the generation, the oldest first (and of the next ones,
     // they can come before their first chunk)
     private times: SampleTime[] = [];
-    // with a time of the generation: the BB3+ time of the middle of sample
-    // n is timeBase + n * timeStep
+    // With a time of the generation: the times that place the samples (see
+    // MAX_TIMES), the oldest first. The position knotSamples[i] was at the
+    // BB3+ time knotTimes[i], knotSteps[i] is the seconds per sample from it
+    // to the next one (of the last one the one before it, of a single one
+    // the period).
     private hasTimes = false;
-    private timeBase = 0;
-    private timeStep = 0;
+    private knotSamples: number[] = [];
+    private knotTimes: number[] = [];
+    private knotSteps: number[] = [];
 
     // the result of getMinMax (of a bit field also the bits)
     private resultMin = 0;
@@ -588,28 +613,38 @@ export class SampleBuffer {
         this.lastArrival = 0;
         this.gapSamples = 0;
         this.columnStep = 0;
-        this.times = [];
-        this.hasTimes = false;
+        this.clearTimes();
     }
 
-    // The time of sample 0 and the seconds per sample on the time axis: by
-    // the times of the samples once the clock is known, else from the
-    // arrival (t0) at the period.
-    private get origin() {
-        return this.hasTimes && this.clock?.known
-            ? this.timeBase + this.clock.offset
-            : this.t0;
-    }
-
-    private get step() {
-        return this.hasTimes && this.clock?.known
-            ? this.timeStep
-            : this._period;
-    }
-
-    // placed by the times of the samples (FRAME_SAMPLES_TIME)
+    // placed by the times of the samples (FRAME_SAMPLES_TIME) once the clock
+    // is known, else from the arrival (t0) at the period
     get timed() {
         return this.hasTimes && this.clock?.known == true;
+    }
+
+    // the BB3+ time of the position (sample n spans n to n + 1), with times
+    private getPositionTime(position: number) {
+        const i = findKnot(this.knotSamples, position);
+        return (
+            this.knotTimes[i] +
+            (position - this.knotSamples[i]) * this.knotSteps[i]
+        );
+    }
+
+    // the position at the BB3+ time, with times
+    private getTimePosition(time: number) {
+        const i = findKnot(this.knotTimes, time);
+        return (
+            this.knotSamples[i] + (time - this.knotTimes[i]) / this.knotSteps[i]
+        );
+    }
+
+    // the number (with a fraction) of the sample whose middle is at the time
+    // of the time axis
+    private getNumberOf(time: number) {
+        return this.timed
+            ? this.getTimePosition(time - this.clock!.offset) - 0.5
+            : (time - this.t0) / this._period;
     }
 
     // the column width of getWindowPoints: a width within the rounding errors
@@ -774,16 +809,7 @@ export class SampleBuffer {
     // n spans n to n + 1) of the generation was at the BB3+ time.
     addTime(generation: number, sample: number, time: number) {
         this.times.push({ generation, sample, time });
-        // the older ones of the generation, of the other generations only
-        // the newest few
-        this.times = this.times.filter(
-            other =>
-                other.time >= time - TIMES_SPAN ||
-                other.generation != generation
-        );
-        if (this.times.length > MAX_TIMES) {
-            this.times.splice(0, this.times.length - MAX_TIMES);
-        }
+        this.dropTimes();
         if (generation == this.generation) {
             this.updateTimes();
             // the samples already here bound the offset too
@@ -791,48 +817,93 @@ export class SampleBuffer {
         }
     }
 
+    // Of the times of the generation the ones still needed: from the last
+    // one at or before the oldest sample kept on (at most MAX_TIMES); of the
+    // other generations the newest MAX_NEXT_TIMES.
+    private dropTimes() {
+        const current = this.times.filter(
+            time => time.generation == this.generation
+        );
+        const others = this.times.filter(
+            time => time.generation != this.generation
+        );
+        let drop = Math.max(0, current.length - MAX_TIMES);
+        if (this._size > 0) {
+            const oldest = this.nextNumber - this._size;
+            while (
+                drop + 1 < current.length &&
+                current[drop + 1].sample <= oldest
+            ) {
+                drop++;
+            }
+        }
+        this.times = [
+            ...current.slice(drop),
+            ...others.slice(Math.max(0, others.length - MAX_NEXT_TIMES))
+        ];
+    }
+
     // the times end (e.g. a new connection: another clock), the samples are
     // placed by their arrival until new times come
     clearTimes() {
         this.times = [];
         this.hasTimes = false;
+        this.knotSamples = [];
+        this.knotTimes = [];
+        this.knotSteps = [];
     }
 
-    // the line of the times of the generation (see TIMES_SPAN)
+    // the knots from the times of the generation (see MAX_TIMES)
     private updateTimes() {
-        let oldest: SampleTime | undefined;
-        let newest: SampleTime | undefined;
-        for (const time of this.times) {
-            if (time.generation == this.generation) {
-                if (!oldest) {
-                    oldest = time;
+        const samples: number[] = [];
+        const times: number[] = [];
+        if (this._period > 0) {
+            for (const time of this.times) {
+                if (time.generation != this.generation) {
+                    continue;
                 }
-                newest = time;
+                const last = samples.length - 1;
+                if (last >= 0) {
+                    const span = time.time - times[last];
+                    if (
+                        span < TIMES_MIN_SPAN ||
+                        !(time.sample > samples[last])
+                    ) {
+                        continue;
+                    }
+                    const step = span / (time.sample - samples[last]);
+                    if (
+                        Math.abs(step / this._period - 1) >
+                        TIMES_PERIOD_TOLERANCE
+                    ) {
+                        // this time or the one before is wrong: from this
+                        // one again
+                        samples.length = 0;
+                        times.length = 0;
+                    }
+                }
+                samples.push(time.sample);
+                times.push(time.time);
             }
         }
-        if (!oldest || !newest || !(this._period > 0)) {
-            this.hasTimes = false;
-            return;
+        const steps = samples.map((sample, i) =>
+            i + 1 < samples.length
+                ? (times[i + 1] - times[i]) / (samples[i + 1] - sample)
+                : this._period
+        );
+        if (steps.length >= 2) {
+            steps[steps.length - 1] = steps[steps.length - 2];
         }
-        let step = this._period;
-        if (newest.time - oldest.time >= TIMES_MIN_SPAN) {
-            const measured =
-                (newest.time - oldest.time) / (newest.sample - oldest.sample);
-            if (
-                Math.abs(measured / this._period - 1) <= TIMES_PERIOD_TOLERANCE
-            ) {
-                step = measured;
-            }
-        }
-        this.hasTimes = true;
-        this.timeStep = step;
-        this.timeBase = newest.time + (0.5 - newest.sample) * step;
+        this.hasTimes = samples.length > 0;
+        this.knotSamples = samples;
+        this.knotTimes = times;
+        this.knotSteps = steps;
     }
 
     // the newest sample ended (BB3+ time) before its chunk arrived
     private addClockBound() {
         if (this.hasTimes && this.clock && this._size > 0) {
-            const end = this.timeBase + (this.nextNumber - 0.5) * this.timeStep;
+            const end = this.getPositionTime(this.nextNumber);
             this.clock.addBound(this.lastArrival - end, this.lastArrival);
         }
     }
@@ -842,8 +913,12 @@ export class SampleBuffer {
         return this.data[(this.start + (number - oldest)) % this.data.length];
     }
 
+    // the time of the middle of sample number on the time axis (number can
+    // have a fraction)
     getTime(number: number) {
-        return this.origin + number * this.step;
+        return this.timed
+            ? this.clock!.offset + this.getPositionTime(number + 0.5)
+            : this.t0 + number * this._period;
     }
 
     // time of the newest sample, 0 if none
@@ -863,12 +938,10 @@ export class SampleBuffer {
             return undefined;
         }
         const oldest = this.nextNumber - this._size;
-        const origin = this.origin;
-        const step = this.step;
-        const first = Math.max(oldest, Math.ceil((tFrom - origin) / step));
+        const first = Math.max(oldest, Math.ceil(this.getNumberOf(tFrom)));
         const last = Math.min(
             this.nextNumber - 1,
-            Math.floor((tTo - origin) / step)
+            Math.floor(this.getNumberOf(tTo))
         );
         return last < first ? undefined : { first, last };
     }
@@ -1071,7 +1144,7 @@ export class SampleBuffer {
         if (this._size == 0 || !(this._period > 0)) {
             return NaN;
         }
-        const position = (time - this.origin) / this.step;
+        const position = this.getNumberOf(time);
         const oldest = this.nextNumber - this._size;
         const newest = this.nextNumber - 1;
         if (steps) {
@@ -1097,7 +1170,7 @@ export class SampleBuffer {
 
     // the number of the first sample at or after the time
     getFirstNumberAt(time: number) {
-        return Math.ceil((time - this.origin) / this.step);
+        return Math.ceil(this.getNumberOf(time));
     }
 
     // The first edge of the samples crossing the level from the number
@@ -1143,21 +1216,23 @@ export class SampleBuffer {
 
     // The samples kept from tFrom to tTo (and the one before and after) in a
     // new buffer, with the same numbers and times: the capture of a trigger.
-    // Its times don't change any more (no clock, the time of sample 0 and the
-    // seconds per sample as now).
+    // Its times don't change any more (its own clock at the offset of now,
+    // the knots of now).
     copyWindow(tFrom: number, tTo: number) {
         const copy = new SampleBuffer();
         copy.span = this.span;
         copy.bitField = this.bitField;
         copy.generation = this.generation;
         copy._period = this._period;
-        copy.t0 = this.origin;
+        copy.t0 = this.t0;
         if (this.timed) {
             copy.hasTimes = true;
             copy.clock = new SampleClock();
             copy.clock.known = true;
-            copy.timeBase = this.origin;
-            copy.timeStep = this.step;
+            copy.clock.offset = this.clock!.offset;
+            copy.knotSamples = this.knotSamples.slice();
+            copy.knotTimes = this.knotTimes.slice();
+            copy.knotSteps = this.knotSteps.slice();
         }
         copy.lastArrival = this.lastArrival;
         const window = this.getWindow(tFrom, tTo);
