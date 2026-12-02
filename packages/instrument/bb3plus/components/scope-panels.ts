@@ -877,20 +877,22 @@ export class ScopeChannels {
         this.updateScale();
     }
 
+    // as wide as the widest values they had, so the cards don't move when
+    // the number of digits changes
     updateStats(stats: Map<ScopeTrace, SampleStats | undefined>) {
+        const elements: HTMLElement[] = [];
+        const texts: string[] = [];
         for (const card of this.cards) {
             if (card.mean && card.pkpk) {
                 const traceStats = stats.get(card.trace);
-                setText(
-                    card.mean,
-                    formatMeasurement(traceStats, "mean", card.unit)
-                );
-                setText(
-                    card.pkpk,
+                elements.push(card.mean, card.pkpk);
+                texts.push(
+                    formatMeasurement(traceStats, "mean", card.unit),
                     formatMeasurement(traceStats, "pkpk", card.unit)
                 );
             }
         }
+        setTextsKeepWidth(elements, texts);
     }
 
     // the values of a division of the axes drawn
