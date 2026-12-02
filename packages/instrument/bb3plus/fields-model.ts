@@ -1,5 +1,6 @@
-// Module fields of the slots of a BB3+, from the push port subscription
-// (SUBScribe:FIELds, FRAME_FIELD_CATALOG and FRAME_FIELD_VALUES of
+// Fields of the slots of a BB3+: the module fields and the fields of BB3+
+// itself (BB3_SLOT), from the push port subscription (SUBScribe:FIELds,
+// FRAME_FIELD_CATALOG and FRAME_FIELD_VALUES of
 // eez-bb3plus-cm5-firmware/src/bb3/push/push_protocol.h).
 
 import { NUM_SLOTS } from "instrument/bb3plus/push-protocol";
@@ -176,24 +177,32 @@ export class SlotFields {
 }
 
 export class ModuleFields {
-    // undefined: no catalog received for the slot
-    slots: (SlotFields | undefined)[] = new Array(NUM_SLOTS).fill(undefined);
+    // by the slot number: BB3_SLOT (BB3+ itself), then the modules 1 -
+    // NUM_SLOTS; undefined: no catalog received for the slot
+    slots: (SlotFields | undefined)[] = new Array(NUM_SLOTS + 1).fill(
+        undefined
+    );
 
     clear() {
-        this.slots = new Array(NUM_SLOTS).fill(undefined);
+        this.slots = new Array(NUM_SLOTS + 1).fill(undefined);
     }
 
-    // FRAME_FIELD_CATALOG, the slot (1 - 5) or 0 if it is not valid
+    // FRAME_FIELD_CATALOG, the slot (0 - 5) or -1 if it is not valid
     applyCatalog(json: string) {
         let root: any;
         try {
             root = JSON.parse(json);
         } catch (err) {
-            return 0;
+            return -1;
         }
         const slot = root?.slot;
-        if (typeof slot != "number" || slot < 1 || slot > NUM_SLOTS) {
-            return 0;
+        if (
+            typeof slot != "number" ||
+            !Number.isInteger(slot) ||
+            slot < 0 ||
+            slot > NUM_SLOTS
+        ) {
+            return -1;
         }
 
         const slotFields = new SlotFields();
@@ -234,7 +243,7 @@ export class ModuleFields {
         slotFields.values = new Array(slotFields.fields.length).fill(undefined);
         slotFields.changeTimes = new Array(slotFields.fields.length).fill(0);
 
-        this.slots[slot - 1] = slotFields;
+        this.slots[slot] = slotFields;
         return slot;
     }
 
@@ -245,10 +254,10 @@ export class ModuleFields {
             return false;
         }
         const slot = payload[0];
-        if (slot < 1 || slot > NUM_SLOTS) {
+        if (slot > NUM_SLOTS) {
             return false;
         }
-        const slotFields = this.slots[slot - 1];
+        const slotFields = this.slots[slot];
         const count = payload.readUInt16LE(1);
         let pos = 3;
         for (let i = 0; i < count; i++) {

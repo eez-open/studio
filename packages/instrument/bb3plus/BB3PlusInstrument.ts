@@ -23,7 +23,8 @@ import {
     parseSamples,
     parseSamplesRange,
     formatScpiErrors,
-    MAX_SAMPLE_SUBSCRIPTIONS
+    MAX_SAMPLE_SUBSCRIPTIONS,
+    BB3_SLOT
 } from "instrument/bb3plus/push-protocol";
 import {
     ModuleFields,
@@ -389,6 +390,11 @@ interface Settings {
     displayViewOnly: boolean;
 }
 
+// the name of a trace without a field in the catalog: "1: u.mon", "BB3+: din"
+function getTraceFallbackName(slot: number, fieldName: string) {
+    return `${slot == BB3_SLOT ? "BB3+" : slot}: ${fieldName}`;
+}
+
 export class ScopeTrace {
     // the field index in the catalog of the slot, -1 if the module in the
     // slot doesn't have the field (now)
@@ -428,7 +434,7 @@ export class ScopeTrace {
         // the color without a field color
         public paletteColor: string
     ) {
-        this.name = `${slot}: ${fieldName}`;
+        this.name = getTraceFallbackName(slot, fieldName);
         this.color = paletteColor;
         this.fieldColor = paletteColor;
     }
@@ -935,7 +941,7 @@ export class BB3PlusInstrument {
             this.emit("status");
         } else if (type == FRAME_FIELD_CATALOG) {
             const slot = this.fields.applyCatalog(payload.toString("utf8"));
-            if (slot) {
+            if (slot != -1) {
                 this.onCatalog(slot);
             }
             this.fieldsChanged = true;
@@ -1599,7 +1605,7 @@ export class BB3PlusInstrument {
             if (slotFields && slotFields.state == "ok") {
                 for (const field of slotFields.fields) {
                     if (isFieldSampled(field)) {
-                        result.push({ slot: i + 1, slotFields, field });
+                        result.push({ slot: i, slotFields, field });
                     }
                 }
             }
@@ -1716,7 +1722,7 @@ export class BB3PlusInstrument {
     }
 
     private findTraceField(trace: ScopeTrace) {
-        const slotFields = this.fields.slots[trace.slot - 1];
+        const slotFields = this.fields.slots[trace.slot];
         return slotFields && slotFields.state == "ok"
             ? slotFields.fields.find(field => field.name == trace.fieldName)
             : undefined;
@@ -1725,7 +1731,7 @@ export class BB3PlusInstrument {
     // the catalog of the slot of the trace and its field, undefined if the
     // module in the slot doesn't have the field (now)
     getTraceCatalog(trace: ScopeTrace) {
-        const slotFields = this.fields.slots[trace.slot - 1];
+        const slotFields = this.fields.slots[trace.slot];
         const field = this.findTraceField(trace);
         return slotFields && field ? { slotFields, field } : undefined;
     }
@@ -1750,10 +1756,10 @@ export class BB3PlusInstrument {
         const named: (ScopeTrace | ScopePin)[] = [];
         const parts: NameParts[] = [];
         for (const trace of this.traces) {
-            const slotFields = this.fields.slots[trace.slot - 1];
+            const slotFields = this.fields.slots[trace.slot];
             const field = this.findTraceField(trace);
             if (!slotFields || !field) {
-                trace.name = `${trace.slot}: ${trace.fieldName}`;
+                trace.name = getTraceFallbackName(trace.slot, trace.fieldName);
                 trace.fieldColor = trace.paletteColor;
                 trace.color = trace.customColor ?? trace.fieldColor;
                 trace.details = "";
@@ -1784,7 +1790,10 @@ export class BB3PlusInstrument {
                 ) ?? trace.paletteColor;
             trace.color = trace.customColor ?? trace.fieldColor;
             trace.details =
-                `${slotFields.moduleName}, slot ${trace.slot}, ` + field.name;
+                trace.slot == BB3_SLOT
+                    ? `${slotFields.moduleName}, ${field.name}`
+                    : `${slotFields.moduleName}, slot ${trace.slot}, ` +
+                      field.name;
         }
         const names = getUniqueNames(parts);
         named.forEach((item, i) => (item.name = names[i]));

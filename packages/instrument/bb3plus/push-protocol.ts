@@ -51,7 +51,16 @@ export const DISPLAY_FLAG_ON = 1 << 0;
 export const DISPLAY_ENCODING_RAW = 0;
 export const DISPLAY_ENCODING_QOI = 1;
 
+// the slots of the modules are 1 - NUM_SLOTS, BB3_SLOT is BB3+ itself (its own
+// fields, e.g. din: the digital inputs DIN1 - DIN3), only there if BB3+ has
+// fields
 export const NUM_SLOTS = 5;
+export const BB3_SLOT = 0;
+
+// "BB3+" for BB3_SLOT, else "Slot <n>"
+export function getSlotName(slot: number) {
+    return slot == BB3_SLOT ? "BB3+" : `Slot ${slot}`;
+}
 
 // Splits the received bytes into frames.
 export class PushFrameParser {

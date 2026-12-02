@@ -6,6 +6,7 @@
 
 import { DataType } from "eez-studio-ui/chart/DataType";
 import { Unit } from "instrument/window/waveform/dlog-file";
+import { BB3_SLOT } from "instrument/bb3plus/push-protocol";
 
 const MAGIC1 = 0x2d5a4545; // "EEZ-"
 const MAGIC2 = 0x474f4c44; // "DLOG"
@@ -54,7 +55,8 @@ export interface DlogColumn {
     // the item label: "U", "AIN1", "DIN3"
     label: string;
     // the parts of the name and the colors (FIELD_ID_Y_MODULE ..), none
-    // without a slot
+    // without a slot; the slot BB3_SLOT (a field of BB3+ itself) has all
+    // but FIELD_ID_Y_SLOT (from 1)
     module?: string;
     slot?: number;
     // the module channel, from 1
@@ -153,9 +155,11 @@ export function encodeDlog(parameters: DlogParameters) {
         meta.string(FIELD_ID_Y_LABEL, column.label, index);
         meta.double(FIELD_ID_Y_TRANSFORM_OFFSET, 0, index);
         meta.double(FIELD_ID_Y_TRANSFORM_SCALE, 1, index);
-        if (column.slot) {
+        if (column.slot != undefined) {
             meta.string(FIELD_ID_Y_MODULE, column.module ?? "", index);
-            meta.u8(FIELD_ID_Y_SLOT, column.slot, index);
+            if (column.slot != BB3_SLOT) {
+                meta.u8(FIELD_ID_Y_SLOT, column.slot, index);
+            }
             meta.u8(FIELD_ID_Y_CHANNEL, column.channel ?? 0, index);
             meta.string(FIELD_ID_Y_SLOT_LABEL, column.slotLabel ?? "", index);
             meta.string(

@@ -25,7 +25,7 @@ import {
     DARK_THEME,
     LIGHT_THEME
 } from "instrument/bb3plus/labels";
-import { NUM_SLOTS } from "instrument/bb3plus/push-protocol";
+import { NUM_SLOTS, BB3_SLOT } from "instrument/bb3plus/push-protocol";
 import {
     h,
     setText,
@@ -65,11 +65,16 @@ function getSlotName(slotFields: SlotFields) {
     return slotFields.moduleName || "Unknown module";
 }
 
-// "Slot 1 · <label> · Envox · firmware 0.13 · SN ..."
+// "Slot 1 · <label> · Envox · firmware 0.13 · SN ...", without the slot and
+// the label for BB3+ itself ("Envox · firmware 1.0 · SN ...")
 function getSlotDetails(slot: number, slotFields: SlotFields) {
-    const parts = [`Slot ${slot}`];
+    const parts: string[] = [];
     const label = slotFields.slotLabel;
+    if (slot != BB3_SLOT) {
+        parts.push(`Slot ${slot}`);
+    }
     if (
+        slot != BB3_SLOT &&
         label &&
         label != `Slot ${slot}` &&
         label != slotFields.moduleName &&
@@ -87,6 +92,15 @@ function getSlotDetails(slot: number, slotFields: SlotFields) {
         parts.push(`SN ${slotFields.serialNumber}`);
     }
     return parts.join(" · ");
+}
+
+// "2 modules", "2 modules and BB3+", "BB3+"
+function getSourcesText(modules: number, bb3Fields: boolean) {
+    const modulesText = `${modules} ${modules == 1 ? "module" : "modules"}`;
+    if (!bb3Fields) {
+        return modulesText;
+    }
+    return modules > 0 ? `${modulesText} and BB3+` : "BB3+";
 }
 
 // the value as a SCPI parameter for DEBUg:MODule:FIELd
@@ -503,7 +517,7 @@ class SlotSection {
                     ? ""
                     : filter
                       ? `${this.visibleCount} of ${total} fields`
-                      : `${total} fields`
+                      : `${total} ${total == 1 ? "field" : "fields"}`
             );
             // while filtering, only the slots with the fields found
             setVisible(this.element, !filter || this.visibleCount > 0);
@@ -630,7 +644,8 @@ export class FieldsView extends BB3PlusView {
         );
 
         const body = h("div", { className: "EezStudio_BB3Plus_FieldsBody" });
-        for (let i = 0; i < NUM_SLOTS; i++) {
+        // by the slot number, BB3+ itself (BB3_SLOT) first
+        for (let i = 0; i <= NUM_SLOTS; i++) {
             const container = h("div", { className: "slot" });
             this.slotContainers.push(container);
             this.sections.push(undefined);
@@ -730,12 +745,13 @@ export class FieldsView extends BB3PlusView {
         let total = 0;
         let found = 0;
         let modules = 0;
+        let bb3Fields = false;
         bb3PlusInstrument.fields.slots.forEach((slotFields, i) => {
             let section = this.sections[i];
             if (section?.slotFields !== slotFields) {
                 // a new catalog
                 section = slotFields
-                    ? new SlotSection(this, i + 1, slotFields)
+                    ? new SlotSection(this, i, slotFields)
                     : undefined;
                 this.sections[i] = section;
                 this.slotContainers[i].replaceChildren(
@@ -753,7 +769,11 @@ export class FieldsView extends BB3PlusView {
                 total += section.rows.length;
                 found += section.visibleCount;
                 if (section.rows.length > 0) {
-                    modules++;
+                    if (i == BB3_SLOT) {
+                        bb3Fields = true;
+                    } else {
+                        modules++;
+                    }
                 }
             }
         });
@@ -764,9 +784,7 @@ export class FieldsView extends BB3PlusView {
                 ? ""
                 : filter
                   ? `${found} of ${total} fields`
-                  : `${total} fields in ${modules} ${
-                        modules == 1 ? "module" : "modules"
-                    }`
+                  : `${total} fields in ${getSourcesText(modules, bb3Fields)}`
         );
         setVisible(
             this.waiting,

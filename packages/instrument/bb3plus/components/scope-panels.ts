@@ -17,7 +17,11 @@ import {
     TRACE_CUSTOM_COLORS
 } from "instrument/bb3plus/BB3PlusInstrument";
 import type { SampleStats } from "instrument/bb3plus/sample-buffer";
-import { MAX_SAMPLE_SUBSCRIPTIONS } from "instrument/bb3plus/push-protocol";
+import {
+    MAX_SAMPLE_SUBSCRIPTIONS,
+    BB3_SLOT,
+    getSlotName
+} from "instrument/bb3plus/push-protocol";
 import {
     getUnitName,
     formatNumber,
@@ -192,18 +196,18 @@ function getTraceUnit(trace: ScopeTrace) {
     return trace.bits ? "" : getUnitName(trace.unit);
 }
 
-// "Slot 1 · DCP405+ · Ch1"
+// "Slot 1 · DCP405+ · Ch1", "BB3+" for a field of BB3+ itself
 function getTraceSubtitle(
     bb3PlusInstrument: BB3PlusInstrument,
     trace: ScopeTrace
 ) {
     const catalog = bb3PlusInstrument.getTraceCatalog(trace);
     if (!catalog) {
-        return `Slot ${trace.slot} · not available now`;
+        return `${getSlotName(trace.slot)} · not available now`;
     }
     const { slotFields, field } = catalog;
-    const parts = [`Slot ${trace.slot}`];
-    if (slotFields.moduleName) {
+    const parts = [getSlotName(trace.slot)];
+    if (slotFields.moduleName && trace.slot != BB3_SLOT) {
         parts.push(slotFields.moduleName);
     }
     if (field.channelLabel && !trace.name.startsWith(field.channelLabel)) {
@@ -977,7 +981,9 @@ export class ScopeChannels {
                     (trace.hidden ? " hidden-trace" : "") +
                     (missing ? " missing" : ""),
                 title: missing
-                    ? "The module in the slot doesn't have this sampled field"
+                    ? trace.slot == BB3_SLOT
+                        ? "BB3+ doesn't have this sampled field"
+                        : "The module in the slot doesn't have this sampled field"
                     : trace.details
             },
             h("span", {
@@ -1199,7 +1205,7 @@ export class ScopeChannels {
             ];
         }
         const items: MenuItem[] = [];
-        let lastSlot = 0;
+        let lastSlot = -1;
         for (const { slot, slotFields, field } of available) {
             if (slot != lastSlot) {
                 lastSlot = slot;
@@ -1208,9 +1214,12 @@ export class ScopeChannels {
                 }
                 items.push({
                     type: "header",
-                    label: `Slot ${slot} · ${
-                        slotFields.slotLabel || slotFields.moduleName
-                    }`
+                    label:
+                        slot == BB3_SLOT
+                            ? getSlotName(slot)
+                            : `${getSlotName(slot)} · ${
+                                  slotFields.slotLabel || slotFields.moduleName
+                              }`
                 });
             }
             items.push({
