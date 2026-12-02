@@ -18,10 +18,12 @@ import {
     FRAME_SAMPLES,
     FRAME_SAMPLES_RANGE,
     FRAME_DISPLAY,
+    FRAME_SAMPLES_TIME,
     parseScpiDone,
     parseDropped,
     parseSamples,
     parseSamplesRange,
+    parseSamplesTime,
     formatScpiErrors,
     MAX_SAMPLE_SUBSCRIPTIONS,
     BB3_SLOT
@@ -49,7 +51,7 @@ import {
     MAX_LOG_RECORDS,
     parseLogRecord
 } from "instrument/bb3plus/log-model";
-import { SampleBuffer } from "instrument/bb3plus/sample-buffer";
+import { SampleBuffer, SampleClock } from "instrument/bb3plus/sample-buffer";
 import { DisplayImage } from "instrument/bb3plus/display-model";
 import {
     MeasurementKind,
@@ -512,6 +514,9 @@ export class BB3PlusInstrument {
 
     private socket: net.Socket | undefined;
     private parser = new PushFrameParser();
+    // the BB3+ time on the time axis of the traces (FRAME_SAMPLES_TIME), of
+    // the connection
+    private sampleClock = new SampleClock();
     private pending: PendingCommand[] = [];
     private reconnectTimer: any;
     private updateTimer: any;
@@ -872,8 +877,11 @@ export class BB3PlusInstrument {
         this.subscribedLogLevel = 0;
         this.subscribedFieldsInterval = 0;
         this.subscribedDisplayFps = 0;
+        // the next connection can be to BB3+ started again, another clock
+        this.sampleClock.clear();
         for (const trace of this.traces) {
             trace.subscribedPeriod = 0;
+            trace.buffer.clearTimes();
         }
     }
 
@@ -954,6 +962,8 @@ export class BB3PlusInstrument {
             this.onSamplesRange(payload);
         } else if (type == FRAME_SAMPLES) {
             this.onSamples(payload);
+        } else if (type == FRAME_SAMPLES_TIME) {
+            this.onSamplesTime(payload);
         } else if (type == FRAME_DISPLAY) {
             this.display.apply(payload);
             this.emit("display");
@@ -1627,6 +1637,7 @@ export class BB3PlusInstrument {
         trace.customColor = traceSettings.color;
         trace.measurements = traceSettings.measurements ?? [];
         trace.hiddenPins = traceSettings.hiddenPins ?? 0;
+        trace.buffer.clock = this.sampleClock;
         trace.buffer.setSpan(this.getBufferSpan());
         this.resolveTraceField(trace);
         this.traces.push(trace);
@@ -1890,6 +1901,23 @@ export class BB3PlusInstrument {
             }
         }
         this.updateTrigger();
+    }
+
+    // where the samples of a trace were at a sync pulse, the samples of all
+    // the traces are placed by these times
+    private onSamplesTime(payload: Buffer) {
+        const time = parseSamplesTime(payload);
+        if (!time || !this.scopeRunning) {
+            return;
+        }
+        for (const trace of this.traces) {
+            if (
+                trace.slot == time.slot &&
+                trace.fieldIndex == time.fieldIndex
+            ) {
+                trace.buffer.addTime(time.generation, time.sample, time.time);
+            }
+        }
     }
 }
 

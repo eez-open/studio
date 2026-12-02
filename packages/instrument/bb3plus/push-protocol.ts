@@ -18,6 +18,7 @@ export const FRAME_FIELD_VALUES = 6;
 export const FRAME_SAMPLES = 7;
 export const FRAME_SAMPLES_RANGE = 8;
 export const FRAME_DISPLAY = 9;
+export const FRAME_SAMPLES_TIME = 10;
 
 // SUBScribe:FIELds interval limits, milliseconds
 export const MIN_FIELDS_INTERVAL = 10;
@@ -33,6 +34,9 @@ export const SAMPLES_HEADER_SIZE = 16;
 
 // FRAME_SAMPLES_RANGE: the payload
 export const SAMPLES_RANGE_SIZE = 11;
+
+// FRAME_SAMPLES_TIME: the payload
+export const SAMPLES_TIME_SIZE = 20;
 
 // SUBScribe:DISPlay: the most frames per second
 export const MAX_DISPLAY_FPS = 60;
@@ -184,6 +188,39 @@ export function parseSamplesRange(
         fieldIndex: payload.readUInt16LE(1),
         min,
         max
+    };
+}
+
+export interface SamplesTime {
+    slot: number;
+    fieldIndex: number;
+    // of the FRAME_SAMPLES
+    generation: number;
+    // the BB3+ time of a sync pulse (seconds of a monotonic clock of BB3+)
+    time: number;
+    // where the samples were at it: sample k spans k to k + 1 (the numbers
+    // of FRAME_SAMPLES, not wrapped at 2^32)
+    sample: number;
+}
+
+// payload of FRAME_SAMPLES_TIME: a position in the samples of a
+// subscription and its BB3+ time, the samples of all the slots are placed by
+// them; undefined if it is not valid
+export function parseSamplesTime(payload: Buffer): SamplesTime | undefined {
+    if (payload.length != SAMPLES_TIME_SIZE) {
+        return undefined;
+    }
+    const time = payload.readDoubleLE(4);
+    const sample = payload.readDoubleLE(12);
+    if (!isFinite(time) || !isFinite(sample)) {
+        return undefined;
+    }
+    return {
+        slot: payload[0],
+        fieldIndex: payload.readUInt16LE(1),
+        generation: payload[3],
+        time,
+        sample
     };
 }
 

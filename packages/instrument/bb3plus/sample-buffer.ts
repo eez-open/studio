@@ -10,6 +10,13 @@
 // may move up by CLOCK_CREEP per second, the clock of the module can be
 // slower than the clock of the PC.
 //
+// With the times of the samples (FRAME_SAMPLES_TIME: where the stream was at
+// a sync pulse and the BB3+ time of the pulse) a sample is placed by them
+// instead: the middle of sample n (n + 0.5) on the line through the times of
+// the last TIMES_SPAN seconds, plus the offset of the BB3+ time on the time
+// axis (SampleClock, one for all the traces of a connection). So the traces
+// of all the slots line up, each module samples on its own clock.
+//
 // The minimum and the maximum of each block of BLOCK_SIZES samples are kept
 // as the samples come, so the envelope of a long window (many samples per
 // pixel column) is made from the blocks, not from all the samples. Of a bit
@@ -21,6 +28,15 @@ export const MAX_BUFFER_SAMPLES = 8 * 1024 * 1024;
 
 // t0 may move up this much per second (200 ppm)
 export const CLOCK_CREEP = 2e-4;
+
+// The times of the samples: the line through the oldest and the newest of
+// the last TIMES_SPAN seconds (at most MAX_TIMES of them), not shorter than
+// TIMES_MIN_SPAN (one time: the period), its seconds per sample within
+// TIMES_PERIOD_TOLERANCE of the period (else the period).
+const TIMES_SPAN = 10;
+const MAX_TIMES = 16;
+const TIMES_MIN_SPAN = 0.05;
+const TIMES_PERIOD_TOLERANCE = 0.01;
 
 // samples per block of the block levels, a pixel column takes at most 7
 // blocks of a level at each end
@@ -361,6 +377,53 @@ class EdgeScanner {
     }
 }
 
+// The BB3+ time on the time axis of the traces of a connection: axis time =
+// BB3+ time + offset. As t0 of a buffer: a sample can't arrive before it was
+// taken, so each chunk of a buffer with times gives an upper bound of the
+// offset (its arrival - the BB3+ time of the end of its newest sample), the
+// offset is the lowest one and may move up by CLOCK_CREEP per second (the
+// clocks of the PC and of BB3+ differ a little). One offset for all the
+// traces, so they keep their places to each other.
+export class SampleClock {
+    offset = 0;
+    known = false;
+    private lastArrival = 0;
+
+    // a bound from a chunk that arrived at arrivalTime (an older arrival
+    // allows CLOCK_CREEP more per second since)
+    addBound(bound: number, arrivalTime: number) {
+        if (!this.known) {
+            this.offset = bound;
+            this.known = true;
+            this.lastArrival = arrivalTime;
+            return;
+        }
+        if (arrivalTime > this.lastArrival) {
+            this.offset += (arrivalTime - this.lastArrival) * CLOCK_CREEP;
+            this.lastArrival = arrivalTime;
+        } else {
+            bound += (this.lastArrival - arrivalTime) * CLOCK_CREEP;
+        }
+        if (bound < this.offset) {
+            this.offset = bound;
+        }
+    }
+
+    clear() {
+        this.offset = 0;
+        this.known = false;
+        this.lastArrival = 0;
+    }
+}
+
+interface SampleTime {
+    generation: number;
+    // the position in the samples (sample n spans n to n + 1)
+    sample: number;
+    // BB3+ time
+    time: number;
+}
+
 function createLevels(capacity: number, bitField: boolean) {
     return BLOCK_SIZES.map(size => new BlockLevel(size, capacity, bitField));
 }
@@ -460,6 +523,18 @@ export class SampleBuffer {
     private lastArrival = 0;
     gapSamples = 0;
 
+    // the clock of the connection (SampleClock), the samples are placed by
+    // their times with it
+    clock: SampleClock | undefined;
+    // the times of the generation, the oldest first (and of the next ones,
+    // they can come before their first chunk)
+    private times: SampleTime[] = [];
+    // with a time of the generation: the BB3+ time of the middle of sample
+    // n is timeBase + n * timeStep
+    private hasTimes = false;
+    private timeBase = 0;
+    private timeStep = 0;
+
     // the result of getMinMax (of a bit field also the bits)
     private resultMin = 0;
     private resultMax = 0;
@@ -513,6 +588,28 @@ export class SampleBuffer {
         this.lastArrival = 0;
         this.gapSamples = 0;
         this.columnStep = 0;
+        this.times = [];
+        this.hasTimes = false;
+    }
+
+    // The time of sample 0 and the seconds per sample on the time axis: by
+    // the times of the samples once the clock is known, else from the
+    // arrival (t0) at the period.
+    private get origin() {
+        return this.hasTimes && this.clock?.known
+            ? this.timeBase + this.clock.offset
+            : this.t0;
+    }
+
+    private get step() {
+        return this.hasTimes && this.clock?.known
+            ? this.timeStep
+            : this._period;
+    }
+
+    // placed by the times of the samples (FRAME_SAMPLES_TIME)
+    get timed() {
+        return this.hasTimes && this.clock?.known == true;
     }
 
     // the column width of getWindowPoints: a width within the rounding errors
@@ -619,8 +716,12 @@ export class SampleBuffer {
             // a new start of the stream: the capacity for the span at its
             // period
             const gapSamples = this.gapSamples;
+            const times = this.times.filter(
+                time => time.generation == generation
+            );
             this.clear();
             this.gapSamples = gapSamples;
+            this.times = times;
             this.generation = generation;
             this._period = period;
             const capacity = Math.min(
@@ -658,6 +759,7 @@ export class SampleBuffer {
         const bound = arrivalTime - (this.nextNumber - 1) * this._period;
         if (newGeneration) {
             this.t0 = bound;
+            this.updateTimes();
         } else {
             this.t0 += (arrivalTime - this.lastArrival) * CLOCK_CREEP;
             if (bound < this.t0) {
@@ -665,6 +767,74 @@ export class SampleBuffer {
             }
         }
         this.lastArrival = arrivalTime;
+        this.addClockBound();
+    }
+
+    // A time of the samples (FRAME_SAMPLES_TIME): the position sample (sample
+    // n spans n to n + 1) of the generation was at the BB3+ time.
+    addTime(generation: number, sample: number, time: number) {
+        this.times.push({ generation, sample, time });
+        // the older ones of the generation, of the other generations only
+        // the newest few
+        this.times = this.times.filter(
+            other =>
+                other.time >= time - TIMES_SPAN ||
+                other.generation != generation
+        );
+        if (this.times.length > MAX_TIMES) {
+            this.times.splice(0, this.times.length - MAX_TIMES);
+        }
+        if (generation == this.generation) {
+            this.updateTimes();
+            // the samples already here bound the offset too
+            this.addClockBound();
+        }
+    }
+
+    // the times end (e.g. a new connection: another clock), the samples are
+    // placed by their arrival until new times come
+    clearTimes() {
+        this.times = [];
+        this.hasTimes = false;
+    }
+
+    // the line of the times of the generation (see TIMES_SPAN)
+    private updateTimes() {
+        let oldest: SampleTime | undefined;
+        let newest: SampleTime | undefined;
+        for (const time of this.times) {
+            if (time.generation == this.generation) {
+                if (!oldest) {
+                    oldest = time;
+                }
+                newest = time;
+            }
+        }
+        if (!oldest || !newest || !(this._period > 0)) {
+            this.hasTimes = false;
+            return;
+        }
+        let step = this._period;
+        if (newest.time - oldest.time >= TIMES_MIN_SPAN) {
+            const measured =
+                (newest.time - oldest.time) / (newest.sample - oldest.sample);
+            if (
+                Math.abs(measured / this._period - 1) <= TIMES_PERIOD_TOLERANCE
+            ) {
+                step = measured;
+            }
+        }
+        this.hasTimes = true;
+        this.timeStep = step;
+        this.timeBase = newest.time + (0.5 - newest.sample) * step;
+    }
+
+    // the newest sample ended (BB3+ time) before its chunk arrived
+    private addClockBound() {
+        if (this.hasTimes && this.clock && this._size > 0) {
+            const end = this.timeBase + (this.nextNumber - 0.5) * this.timeStep;
+            this.clock.addBound(this.lastArrival - end, this.lastArrival);
+        }
     }
 
     private getByNumber(number: number) {
@@ -673,7 +843,7 @@ export class SampleBuffer {
     }
 
     getTime(number: number) {
-        return this.t0 + number * this._period;
+        return this.origin + number * this.step;
     }
 
     // time of the newest sample, 0 if none
@@ -693,13 +863,12 @@ export class SampleBuffer {
             return undefined;
         }
         const oldest = this.nextNumber - this._size;
-        const first = Math.max(
-            oldest,
-            Math.ceil((tFrom - this.t0) / this._period)
-        );
+        const origin = this.origin;
+        const step = this.step;
+        const first = Math.max(oldest, Math.ceil((tFrom - origin) / step));
         const last = Math.min(
             this.nextNumber - 1,
-            Math.floor((tTo - this.t0) / this._period)
+            Math.floor((tTo - origin) / step)
         );
         return last < first ? undefined : { first, last };
     }
@@ -902,7 +1071,7 @@ export class SampleBuffer {
         if (this._size == 0 || !(this._period > 0)) {
             return NaN;
         }
-        const position = (time - this.t0) / this._period;
+        const position = (time - this.origin) / this.step;
         const oldest = this.nextNumber - this._size;
         const newest = this.nextNumber - 1;
         if (steps) {
@@ -928,7 +1097,7 @@ export class SampleBuffer {
 
     // the number of the first sample at or after the time
     getFirstNumberAt(time: number) {
-        return Math.ceil((time - this.t0) / this._period);
+        return Math.ceil((time - this.origin) / this.step);
     }
 
     // The first edge of the samples crossing the level from the number
@@ -974,13 +1143,22 @@ export class SampleBuffer {
 
     // The samples kept from tFrom to tTo (and the one before and after) in a
     // new buffer, with the same numbers and times: the capture of a trigger.
+    // Its times don't change any more (no clock, the time of sample 0 and the
+    // seconds per sample as now).
     copyWindow(tFrom: number, tTo: number) {
         const copy = new SampleBuffer();
         copy.span = this.span;
         copy.bitField = this.bitField;
         copy.generation = this.generation;
         copy._period = this._period;
-        copy.t0 = this.t0;
+        copy.t0 = this.origin;
+        if (this.timed) {
+            copy.hasTimes = true;
+            copy.clock = new SampleClock();
+            copy.clock.known = true;
+            copy.timeBase = this.origin;
+            copy.timeStep = this.step;
+        }
         copy.lastArrival = this.lastArrival;
         const window = this.getWindow(tFrom, tTo);
         if (!window) {
