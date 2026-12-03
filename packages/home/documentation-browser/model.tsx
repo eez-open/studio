@@ -335,12 +335,34 @@ class Model {
                 }));
         };
 
+        // the parent classes documented in the parentInfoMap, a component class
+        // can also derive from another component class (e.g. DisplayDataWidget
+        // from TextWidget), then the properties of that class are documented
+        // as the properties of the component
+        const isDocumentedParentClassInfo = (classInfo: ClassInfo) =>
+            classInfo == ProjectEditor.ActionComponentClass.classInfo ||
+            classInfo == ProjectEditor.WidgetClass.classInfo ||
+            classInfo == ProjectEditor.LVGLWidgetClass.classInfo ||
+            classInfo == ProjectEditor.ComponentClass.classInfo;
+
+        const getDocumentedParentClassInfo = (classInfo: ClassInfo) => {
+            let parentClassInfo = classInfo.parentClassInfo;
+            while (
+                parentClassInfo &&
+                !isDocumentedParentClassInfo(parentClassInfo)
+            ) {
+                parentClassInfo = parentClassInfo.parentClassInfo;
+            }
+            return parentClassInfo;
+        };
+
         const getClassProperties = (
             classInfo: ClassInfo,
             componentObject: Component
         ) => {
-            const parentProperties = classInfo.parentClassInfo
-                ? doGetProperties(classInfo.parentClassInfo, componentObject)
+            const parentClassInfo = getDocumentedParentClassInfo(classInfo);
+            const parentProperties = parentClassInfo
+                ? doGetProperties(parentClassInfo, componentObject)
                 : [];
             const properties = doGetProperties(classInfo, componentObject);
 
@@ -369,8 +391,9 @@ class Model {
                 throw new Error("Unexpected classInfo");
             }
 
-            const parent = classInfo.parentClassInfo
-                ? getParentInfo(classInfo.parentClassInfo, componentObject)
+            const parentClassInfo = getDocumentedParentClassInfo(classInfo);
+            const parent = parentClassInfo
+                ? getParentInfo(parentClassInfo, componentObject)
                 : undefined;
 
             const properties = getClassProperties(classInfo, componentObject);
@@ -616,7 +639,9 @@ class Model {
                 componentInfo.isDashboardComponent = true;
 
                 componentInfo.parent = getParentInfo(
-                    componentClass.objectClass.classInfo.parentClassInfo!,
+                    getDocumentedParentClassInfo(
+                        componentClass.objectClass.classInfo
+                    )!,
                     componentObject
                 );
             }
@@ -632,7 +657,9 @@ class Model {
                 componentInfo.isEezGuiComponent = true;
 
                 componentInfo.parent = getParentInfo(
-                    componentClass.objectClass.classInfo.parentClassInfo!,
+                    getDocumentedParentClassInfo(
+                        componentClass.objectClass.classInfo
+                    )!,
                     componentObject
                 );
             }
@@ -648,7 +675,9 @@ class Model {
                 componentInfo.isLVGLComponent = true;
 
                 componentInfo.parent = getParentInfo(
-                    componentClass.objectClass.classInfo.parentClassInfo!,
+                    getDocumentedParentClassInfo(
+                        componentClass.objectClass.classInfo
+                    )!,
                     componentObject
                 );
             }
