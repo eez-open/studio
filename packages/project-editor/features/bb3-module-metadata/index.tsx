@@ -39,6 +39,11 @@ import {
     isBB3ModuleFieldSampled
 } from "project-editor/features/variable/bb3-module-field-unit";
 import {
+    getBB3ModuleActionCName,
+    getBB3ModuleActions,
+    isBB3ModuleActionNameValid
+} from "project-editor/features/action/bb3-module-action";
+import {
     SCPI_COMMAND_FLAG_QUERY,
     SCPI_COMMAND_FLAG_APPLY_ON_SYNC,
     SCPI_COMMAND_FLAG_TRACKING_GROUP,
@@ -212,13 +217,33 @@ export class BB3ModuleMetadata extends EezObject {
                 }
             }
 
-            // the names the generated C declares for the fields, groups and
-            // structures
+            const project = ProjectEditor.getProject(object);
+            const actions = getBB3ModuleActions(project);
+            for (const action of actions) {
+                if (!isBB3ModuleActionNameValid(action)) {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            `The name of a module action must be a C identifier (letters, digits and _)`,
+                            action
+                        )
+                    );
+                }
+            }
+
+            // the names the generated C declares for the fields, groups,
+            // structures and actions
             const names = new Set<string>();
-            for (const { name, object: owner } of getBB3ModuleFieldCNames(
-                ProjectEditor.getProject(object),
-                object.bb3ModuleFieldVariables
-            )) {
+            for (const { name, object: owner } of [
+                ...getBB3ModuleFieldCNames(
+                    project,
+                    object.bb3ModuleFieldVariables
+                ),
+                ...actions.map(action => ({
+                    name: getBB3ModuleActionCName(action),
+                    object: action
+                }))
+            ]) {
                 if (names.has(name)) {
                     messages.push(
                         new Message(
@@ -319,7 +344,7 @@ registerClass("BB3ModuleMetadata", BB3ModuleMetadata);
 // The layout of the metadata and of the assets. BB3+ uses the assets of a module
 // only if it is the number BB3+ knows (MODULE_METADATA_VERSION in
 // bb3/module/module-metadata.h): add one when the layout changes.
-export const BB3_MODULE_METADATA_VERSION = 3;
+export const BB3_MODULE_METADATA_VERSION = 4;
 
 // the color of a field without one (TRANSPARENT_COLOR_INDEX of eez-framework)
 const BB3_MODULE_FIELD_NO_COLOR = 0xffff;
@@ -476,6 +501,15 @@ export function writeBB3ModuleMetadata(
                 (metadata.couplingSplitRails ? BB3_COUPLING_FLAG_SPLIT_RAILS : 0) |
                 (metadata.couplingParallel ? BB3_COUPLING_FLAG_PARALLEL : 0) |
                 (metadata.couplingSeries ? BB3_COUPLING_FLAG_SERIES : 0)
+        );
+
+        // actionNames: the names of the module actions, index is the action
+        // id
+        dataBuffer.writeArray(
+            getBB3ModuleActions(ProjectEditor.getProject(metadata)),
+            action => {
+                dataBuffer.writeString(action.name);
+            }
         );
     });
 }

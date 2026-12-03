@@ -2416,7 +2416,15 @@ export class CallActionActionComponent extends ActionComponent {
     buildFlowComponentSpecific(assets: Assets, dataBuffer: DataBuffer) {
         const action = findAction(getProject(this), this.action);
         if (action) {
-            if (
+            if (assets.bb3ModuleActions.indexOf(action) != -1) {
+                // a module action, see Assets.getFlowIndex
+                // flowIndex
+                dataBuffer.writeInt16(assets.getFlowIndex(action));
+                // inputsStartIndex
+                dataBuffer.writeUint8(0);
+                // outputsStartIndex
+                dataBuffer.writeUint8(0);
+            } else if (
                 assets.option == "buildFiles" &&
                 action.implementationType == "native"
             ) {

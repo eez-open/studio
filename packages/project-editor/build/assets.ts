@@ -104,6 +104,10 @@ import { buildEezGuiLiteSections } from "project-editor/eez-gui-lite/build";
 import { ColorFormat } from "project-editor/features/style/color-format";
 import type { Color } from "project-editor/features/style/theme";
 import { isBB3ModuleField as isBB3ModuleFieldSwitchOn } from "project-editor/features/variable/bb3-module-field-unit";
+import {
+    BB3_MODULE_ACTION_INDEX_FIRST,
+    getBB3ModuleActions
+} from "project-editor/features/action/bb3-module-action";
 
 export { DummyDataBuffer, DataBuffer } from "project-editor/build/data-buffer";
 
@@ -167,6 +171,9 @@ export class Assets {
     nativeGlobalVariables: Variable[];
 
     actions: Action[];
+    // the module actions of a BB3+ module project (buildFiles), index is the
+    // action id, see bb3-module-action.ts
+    bb3ModuleActions: Action[] = [];
     pages: (Page | undefined)[];
     styles: Style[];
     lvglStyles: LVGLStyle[];
@@ -575,6 +582,13 @@ export class Assets {
                   // than native
                   ...nativeActions
               ];
+
+        // A BB3+ module project: its native actions are module actions, run by
+        // the module firmware. They have no flow state; their flow index is
+        // above the native action indexes of BB3+ (see getFlowIndex).
+        if (this.option == "buildFiles" && !this.editorBuild) {
+            this.bb3ModuleActions = getBB3ModuleActions(this.rootProject);
+        }
 
         // A BB3+ Script project with flow: the native actions get the flow
         // indexes after the flows in their order, so the native action index
@@ -1622,6 +1636,16 @@ export class Assets {
     }
 
     getFlowIndex(flow: Flow) {
+        // a module action: number of flows + native action index, so
+        // executeCallAction gives BB3+ the native action index
+        const moduleActionId = this.bb3ModuleActions.indexOf(flow as Action);
+        if (moduleActionId != -1) {
+            return (
+                this.flows.length +
+                BB3_MODULE_ACTION_INDEX_FIRST +
+                moduleActionId
+            );
+        }
         return this.getFlowState(flow).index;
     }
 
@@ -1866,12 +1890,14 @@ export class Assets {
                 return 0;
             }
 
-            // (a native action of a BB3+ Script project is called like an
-            // action with flow, executeCallAction calls the script)
+            // (a native action of a BB3+ Script project and a module action
+            // are called like an action with flow, executeCallAction calls
+            // the script or BB3+ sends it to the module)
             if (
                 (this.option == "buildFiles" || this.getAssetId(action) != undefined) &&
                 action.implementationType === "native" &&
-                !this.projectStore.projectTypeTraits.isBB3Script
+                !this.projectStore.projectTypeTraits.isBB3Script &&
+                this.bb3ModuleActions.indexOf(action) == -1
             ) {
                 const actionIndex = this.actions
                     .filter(

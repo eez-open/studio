@@ -10,8 +10,9 @@
 //   BB3_MODULE_FIELDS_DECL - identity of the module (for the description of the
 //                     firmware), index enum, the structures and the index
 //                     macros of the groups, module_fields_t (one member per
-//                     variable) and the declarations of module_fields and
-//                     module_field_defs
+//                     variable), the declarations of module_fields and
+//                     module_field_defs, and the ids of the module actions
+//                     (features/action/bb3-module-action.ts)
 //   BB3_MODULE_FIELDS_DEF  - module_fields with the default values of the fields
 //                     and module_field_defs (type, direction, flags, offset,
 //                     update period, min, max of each field)
@@ -44,6 +45,10 @@ import {
     getBB3ModuleFieldsOfVariable,
     isBB3ModuleFieldGroup
 } from "project-editor/features/variable/bb3-module-field-groups";
+import {
+    getBB3ModuleActionCName,
+    getBB3ModuleActions
+} from "project-editor/features/action/bb3-module-action";
 
 function getDirectionName(field: BB3ModuleField) {
     return field.bb3ModuleFieldDirection == "input"
@@ -365,7 +370,30 @@ extern module_fields_t module_fields;
 
 // type, direction, flags, size, offset, update period, min and max of each
 // field, for the runtime
-extern const bb3_field_def_t module_field_defs[MODULE_NUM_FIELDS];`;
+extern const bb3_field_def_t module_field_defs[MODULE_NUM_FIELDS];${buildActions(project)}`;
+}
+
+// The ids of the module actions, only if the project has them
+function buildActions(project: Project) {
+    const actions = getBB3ModuleActions(project);
+    if (actions.length == 0) {
+        return "";
+    }
+
+    return `
+
+////////////////////////////////////////////////////////////////////////////////
+// Module actions: the native actions of the project. A GUI page of the module
+// runs one, and the runtime calls the on_action callback with its id (see
+// bb3-module.h).
+
+enum ModuleActionIndex {
+${actions
+    .map((action, id) => `${TAB}${getBB3ModuleActionCName(action)} = ${id},`)
+    .join("\n")}
+};
+
+#define MODULE_NUM_ACTIONS ${actions.length}`;
 }
 
 function buildDef(project: Project, fields: BB3ModuleField[]) {
