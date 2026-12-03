@@ -319,7 +319,7 @@ registerClass("BB3ModuleMetadata", BB3ModuleMetadata);
 // The layout of the metadata and of the assets. BB3+ uses the assets of a module
 // only if it is the number BB3+ knows (MODULE_METADATA_VERSION in
 // bb3/module/module-metadata.h): add one when the layout changes.
-export const BB3_MODULE_METADATA_VERSION = 2;
+export const BB3_MODULE_METADATA_VERSION = 3;
 
 // the color of a field without one (TRANSPARENT_COLOR_INDEX of eez-framework)
 const BB3_MODULE_FIELD_NO_COLOR = 0xffff;

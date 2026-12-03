@@ -95,8 +95,7 @@ export type ScpiAddressingKind =
     | "power-channel-suffix"
     | "slot-suffix"
     | "selected"
-    | "module"
-    | "internal";
+    | "module";
 
 export const SCPI_ADDRESSING_KINDS: {
     id: ScpiAddressingKind;
@@ -110,11 +109,47 @@ export const SCPI_ADDRESSING_KINDS: {
     { id: "power-channel-suffix", label: "Power channel header suffix", value: 3 },
     { id: "slot-suffix", label: "Slot header suffix", value: 4 },
     { id: "selected", label: "Selected channel", value: 5 },
-    { id: "module", label: "Module", value: 6 },
-    // the module implements the command, BB3+ calls it itself (e.g. *RST,
-    // INITiate) and doesn't add it to the BB3+ command tree
-    { id: "internal", label: "Internal (called by BB3+)", value: 7 }
+    { id: "module", label: "Module", value: 6 }
 ];
+
+// The runtime commands (bb3_runtime_command_t in bb3-module.h): the module
+// runtime answers them and BB3+ sends them with fixed command ids, so a module
+// project doesn't define them.
+export const BB3_RUNTIME_COMMAND_HEADERS = [
+    "SYSTem:CHANnel:CATalog?",
+    "SYSTem:SNO?",
+    "*STB?",
+    "STATus:INSTrument:ISUMmary?",
+    "SYSTem:EVENt[:NEXT]?",
+    "INITiate[:IMMediate]",
+    "*TRG",
+    "ABORt",
+    "TRIGger:STATe?",
+    "*RST"
+];
+
+// The short forms of a header without the suffixes: without and with the
+// optional mnemonics, e.g. "SYST:EVEN?" and "SYST:EVEN:NEXT?" for
+// "SYSTem:EVENt[:NEXT]?".
+function getScpiShortForms(header: string) {
+    const shortForm = (text: string) =>
+        text
+            .replace(/<n>|#/g, "")
+            .replace(/[a-z0-9]/g, "")
+            .toUpperCase();
+    return [
+        shortForm(header.replace(/\[[^\]]*\]/g, "")),
+        shortForm(header.replace(/[\[\]]/g, ""))
+    ];
+}
+
+// the runtime command header the command header is, undefined if none
+export function findBB3RuntimeCommandHeader(header: string) {
+    const forms = getScpiShortForms(header);
+    return BB3_RUNTIME_COMMAND_HEADERS.find(runtimeHeader =>
+        getScpiShortForms(runtimeHeader).some(form => forms.includes(form))
+    );
+}
 
 const CHANNEL_ENUMS = ["Channel", "ChannelWithAll"];
 

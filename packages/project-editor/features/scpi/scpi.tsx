@@ -52,6 +52,7 @@ import {
     SCPI_WIRE_TYPE_CHANNEL_LIST,
     SCPI_WIRE_TYPE_CHOICE,
     ScpiAddressingKind,
+    findBB3RuntimeCommandHeader,
     getEnumeration,
     getScpiAddressing,
     getScpiAddressingLabel,
@@ -1199,6 +1200,17 @@ export class ScpiCommand extends EezObject {
                     new Message(
                         MessageType.ERROR,
                         `Command pattern '${pattern}' is defined more than once`,
+                        getChildOfObject(command, "name")
+                    )
+                );
+            }
+
+            const runtimeHeader = findBB3RuntimeCommandHeader(command.name);
+            if (runtimeHeader) {
+                messages.push(
+                    new Message(
+                        MessageType.ERROR,
+                        `'${runtimeHeader}' is a runtime command, the module runtime answers it`,
                         getChildOfObject(command, "name")
                     )
                 );
