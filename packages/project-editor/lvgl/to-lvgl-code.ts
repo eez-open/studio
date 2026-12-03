@@ -45,6 +45,8 @@ export interface LVGLCode {
     ): any;
     color(color: string | number): any;
     image(image: string): any;
+    // image source with the GIF file as it is, for lv_gif_set_src
+    gif(image: string): any;
 
     //
     or(...args: any): any;
@@ -330,6 +332,14 @@ export class SimulatorLVGLCode implements LVGLCode {
             return 0;
         }
         return this.runtime.getBitmapPtr(bitmap);
+    }
+
+    gif(image: string) {
+        const bitmap = findBitmap(ProjectEditor.getProject(this.widget), image);
+        if (!bitmap || !bitmap.image || !bitmap.isLvglRawGif) {
+            return 0;
+        }
+        return this.runtime.getRawImagePtr(bitmap);
     }
 
     or(...args: any) {
@@ -946,6 +956,11 @@ export class BuildLVGLCode implements LVGLCode {
         return bitmap && bitmap.image
             ? `${this.build.getImageAccessor(bitmap)}`
             : 0;
+    }
+
+    gif(image: string) {
+        // with the RAW color format the image is built as the GIF file as it is
+        return this.image(image);
     }
 
     or(...args: any) {

@@ -13,6 +13,7 @@ import {
     LVGLColorwheelWidget,
     LVGLContainerWidget,
     LVGLDropdownWidget,
+    LVGLGifWidget,
     LVGLImageWidget,
     LVGLImgbuttonWidget,
     LVGLKeyboardWidget,
@@ -137,6 +138,7 @@ registerClass("LVGLCanvasWidget", LVGLCanvasWidget);
 registerClass("LVGLColorwheelWidget", LVGLColorwheelWidget);
 registerClass("LVGLContainerWidget", LVGLContainerWidget);
 registerClass("LVGLDropdownWidget", LVGLDropdownWidget);
+registerClass("LVGLGifWidget", LVGLGifWidget);
 registerClass("LVGLImageWidget", LVGLImageWidget);
 registerClass("LVGLImgbuttonWidget", LVGLImgbuttonWidget);
 registerClass("LVGLLabelWidget", LVGLLabelWidget);

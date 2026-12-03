@@ -45,6 +45,7 @@ import type { LVGLStyle } from "project-editor/lvgl/style";
 import type { PageTabState } from "project-editor/features/page/PageEditor";
 import {
     getLvglBitmapPtr,
+    getLvglRawImagePtr,
     getLvglEvents,
     getLvglStylePropCode,
     getLvglWasmFlowRuntimeConstructor
@@ -92,6 +93,13 @@ export abstract class LVGLPageRuntime {
         {
             imageElement: HTMLImageElement;
             bitmapPtr: number;
+        }
+    >;
+    rawImagesCache: Map<
+        Bitmap,
+        {
+            image: string;
+            imagePtr: number;
         }
     >;
     fontsCache: Map<
@@ -147,6 +155,7 @@ export abstract class LVGLPageRuntime {
         );
         this.isMounted = false;
         this.bitmapsCache = new Map();
+        this.rawImagesCache = new Map();
         this.fontsCache = new Map();
         this.fontAddressToFont = new Map();
         this.lvglCreateContext = {
@@ -270,6 +279,10 @@ export abstract class LVGLPageRuntime {
         if (!bitmap) {
             return 0;
         }
+        if (bitmap.isLvglRawGif) {
+            // the same image descriptor that the build puts into images[]
+            return this.getRawImagePtr(bitmap);
+        }
         return this.getBitmapPtr(bitmap);
     }
 
@@ -298,6 +311,35 @@ export abstract class LVGLPageRuntime {
         }
 
         return cachedBitmap.bitmapPtr;
+    }
+
+    // image descriptor with the image file as it is (RAW color format)
+    getRawImagePtr(bitmap: Bitmap) {
+        let cachedImage = this.rawImagesCache.get(bitmap);
+        if (!cachedImage || cachedImage.image != bitmap.image) {
+            if (cachedImage) {
+                this.wasm._free(cachedImage.imagePtr);
+                this.rawImagesCache.delete(bitmap);
+            }
+
+            let data;
+            try {
+                data = bitmap.getImageFileData();
+            } catch (err) {
+                return 0;
+            }
+
+            const imagePtr = getLvglRawImagePtr(this.page, this.wasm, data);
+
+            cachedImage = {
+                image: bitmap.image,
+                imagePtr
+            };
+
+            this.rawImagesCache.set(bitmap, cachedImage);
+        }
+
+        return cachedImage.imagePtr;
     }
 
     getFontPtrByName(fontName: string) {

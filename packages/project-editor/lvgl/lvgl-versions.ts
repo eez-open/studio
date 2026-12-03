@@ -234,6 +234,31 @@ const version_8 = {
         return bitmapPtr;
     },
 
+    // lv_img_dsc_t with the image file as it is (LV_IMG_CF_RAW)
+    getLvglRawImagePtr: (wasm: IWasmFlowRuntime, data: Uint8Array) => {
+        const imagePtr = wasm._malloc(4 + 4 + 4 + data.length);
+
+        if (!imagePtr) {
+            return 0;
+        }
+
+        const LV_IMG_CF_RAW = 1;
+
+        // lv_img_header_t, w and h are 0, i.e. not known
+        wasm.HEAP32[(imagePtr >> 2) + 0] = LV_IMG_CF_RAW;
+
+        // uint32_t data_size
+        wasm.HEAP32[(imagePtr >> 2) + 1] = data.length;
+
+        // const uint8_t * data
+        const offset = imagePtr + 12;
+        wasm.HEAP32[(imagePtr >> 2) + 2] = offset;
+
+        wasm.HEAPU8.set(data, offset);
+
+        return imagePtr;
+    },
+
     getLvglFlagCodes: () => {
         return LVGL_FLAG_CODES;
     },
@@ -342,9 +367,10 @@ const version_9 = {
 
         const { LVGLImage } = require("./lv_img_conv_v9/index.js");
 
-        const embeddedImage = await ensurePngDataURL(
-            await bitmap.getEmbeddedImage()
-        );
+        const embeddedImage = bitmap.isLvglRawGif
+            ? // the Gif widget needs the GIF file as it is
+              await bitmap.getEmbeddedImage()
+            : await ensurePngDataURL(await bitmap.getEmbeddedImage());
 
         try {
             const img = await new LVGLImage().from_png(embeddedImage, TO_IMAGE_MODE[bitmap.bpp.toString()], 0x000000, false, false, false, false);
@@ -432,6 +458,42 @@ const version_9 = {
         }
 
         return bitmapPtr;
+    },
+
+    // lv_image_dsc_t with the image file as it is (LV_COLOR_FORMAT_RAW)
+    getLvglRawImagePtr: (wasm: IWasmFlowRuntime, data: Uint8Array) => {
+        // header (12 bytes), data_size, data, reserved and reserved_2 (9.3+)
+        const DSC_SIZE = 12 + 4 + 4 + 4 + 4;
+
+        const imagePtr = wasm._malloc(DSC_SIZE + data.length);
+
+        if (!imagePtr) {
+            return 0;
+        }
+
+        const LV_IMAGE_HEADER_MAGIC = 0x19;
+        const LV_COLOR_FORMAT_RAW = 0x01;
+
+        // lv_image_header_t: magic, cf and flags; w, h and stride are 0
+        wasm.HEAP32[(imagePtr >> 2) + 0] =
+            LV_IMAGE_HEADER_MAGIC | (LV_COLOR_FORMAT_RAW << 8);
+        wasm.HEAP32[(imagePtr >> 2) + 1] = 0;
+        wasm.HEAP32[(imagePtr >> 2) + 2] = 0;
+
+        // uint32_t data_size
+        wasm.HEAP32[(imagePtr >> 2) + 3] = data.length;
+
+        // const uint8_t * data
+        const offset = imagePtr + DSC_SIZE;
+        wasm.HEAP32[(imagePtr >> 2) + 4] = offset;
+
+        // const void * reserved, const void * reserved_2
+        wasm.HEAP32[(imagePtr >> 2) + 5] = 0;
+        wasm.HEAP32[(imagePtr >> 2) + 6] = 0;
+
+        wasm.HEAPU8.set(data, offset);
+
+        return imagePtr;
     },
 
     getLvglFlagCodes: () => {
@@ -555,6 +617,14 @@ export function getLvglBitmapPtr(
     bitmapData: BitmapData
 ) {
     return getVersionProperty(object, "getLvglBitmapPtr")(wasm, bitmapData);
+}
+
+export function getLvglRawImagePtr(
+    object: IEezObject,
+    wasm: IWasmFlowRuntime,
+    data: Uint8Array
+) {
+    return getVersionProperty(object, "getLvglRawImagePtr")(wasm, data);
 }
 
 export function getLvglFlagCodes(object: IEezObject) {

@@ -111,7 +111,8 @@ export const ImageProperty = observer(
                                                     extensions: [
                                                         "png",
                                                         "jpg",
-                                                        "jpeg"
+                                                        "jpeg",
+                                                        "gif"
                                                     ]
                                                 },
                                                 {

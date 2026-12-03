@@ -182,6 +182,21 @@ List of actions to be executed. The following actions are available:
   - *Object*: The dropdown to set the selected item
   - *Selected*: The index of the selected item
 
+- **Gif Pause**: Pause the GIF animation
+  - *Object*: The Gif widget to pause
+
+- **Gif Resume**: Resume the paused GIF animation
+  - *Object*: The Gif widget to resume
+
+- **Gif Restart**: Play the GIF animation again from the first frame (also if it was paused), forever or the given number of times
+  - *Object*: The Gif widget to restart
+  - *Repeat infinite*: Repeat the GIF animation forever
+  - *Repeat count*: How many times to play the GIF animation, used when 'Repeat infinite' is off
+
+- **Gif Set Src**: Set the GIF image of the Gif widget and play it from the start
+  - *Object*: The Gif widget to set the source
+  - *Src*: The bitmap with the GIF file given as a string. The bitmap must have the RAW color format.
+
 - **Image Set Src**: Set the source image of the image
   - *Object*: The image to set the source
   - *Src*: The source image to set given as a string

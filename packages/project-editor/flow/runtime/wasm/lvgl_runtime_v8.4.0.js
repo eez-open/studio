@@ -5470,31 +5470,31 @@ function checkIncomingModuleAPI() {
   ignoredModuleProp('fetchSettings');
 }
 var ASM_CONSTS = {
-  1186528: ($0) => { startToDebuggerMessage($0); },  
- 1186560: ($0, $1, $2) => { writeDebuggerBuffer($0, new Uint8Array(Module.HEAPU8.buffer, $1, $2)); },  
- 1186635: ($0, $1, $2) => { writeDebuggerBuffer($0, new Uint8Array(Module.HEAPU8.buffer, $1, $2)); },  
- 1186710: ($0) => { finishToDebuggerMessage($0); },  
- 1186743: ($0, $1) => { lvglCreateScreen($0, $1); },  
- 1186773: ($0, $1) => { lvglDeleteScreen($0, $1); },  
- 1186803: ($0) => { lvglScreenTick($0); },  
- 1186827: ($0, $1, $2, $3) => { lvglOnEventHandler($0, $1, $2, $3); },  
- 1186867: ($0, $1) => { return getLvglScreenByName($0, UTF8ToString($1)); },  
- 1186921: ($0, $1) => { return getLvglObjectByName($0, UTF8ToString($1)); },  
- 1186975: ($0, $1) => { return getLvglGroupByName($0, UTF8ToString($1)); },  
- 1187028: ($0, $1) => { return getLvglStyleByName($0, UTF8ToString($1)); },  
- 1187081: ($0, $1) => { return getLvglImageByName($0, UTF8ToString($1)); },  
- 1187134: ($0, $1) => { return getLvglFontByName($0, UTF8ToString($1)); },  
- 1187186: ($0, $1) => { return getLvglObjectNameFromIndex($0, $1); },  
- 1187233: ($0, $1, $2) => { lvglObjAddStyle($0, $1, $2); },  
- 1187266: ($0, $1, $2) => { lvglObjRemoveStyle($0, $1, $2); },  
- 1187302: ($0, $1) => { lvglSetColorTheme($0, UTF8ToString($1)); },  
- 1187347: ($0, $1, $2, $3, $4, $5) => { return eez_mqtt_init($0, UTF8ToString($1), UTF8ToString($2), $3, UTF8ToString($4), UTF8ToString($5)); },  
- 1187453: ($0, $1) => { return eez_mqtt_deinit($0, $1); },  
- 1187489: ($0, $1) => { return eez_mqtt_connect($0, $1); },  
- 1187526: ($0, $1) => { return eez_mqtt_disconnect($0, $1); },  
- 1187566: ($0, $1, $2) => { return eez_mqtt_subscribe($0, $1, UTF8ToString($2)); },  
- 1187623: ($0, $1, $2) => { return eez_mqtt_unsubscribe($0, $1, UTF8ToString($2)); },  
- 1187682: ($0, $1, $2, $3) => { return eez_mqtt_publish($0, $1, UTF8ToString($2), UTF8ToString($3)); }
+  1186656: ($0) => { startToDebuggerMessage($0); },  
+ 1186688: ($0, $1, $2) => { writeDebuggerBuffer($0, new Uint8Array(Module.HEAPU8.buffer, $1, $2)); },  
+ 1186763: ($0, $1, $2) => { writeDebuggerBuffer($0, new Uint8Array(Module.HEAPU8.buffer, $1, $2)); },  
+ 1186838: ($0) => { finishToDebuggerMessage($0); },  
+ 1186871: ($0, $1) => { lvglCreateScreen($0, $1); },  
+ 1186901: ($0, $1) => { lvglDeleteScreen($0, $1); },  
+ 1186931: ($0) => { lvglScreenTick($0); },  
+ 1186955: ($0, $1, $2, $3) => { lvglOnEventHandler($0, $1, $2, $3); },  
+ 1186995: ($0, $1) => { return getLvglScreenByName($0, UTF8ToString($1)); },  
+ 1187049: ($0, $1) => { return getLvglObjectByName($0, UTF8ToString($1)); },  
+ 1187103: ($0, $1) => { return getLvglGroupByName($0, UTF8ToString($1)); },  
+ 1187156: ($0, $1) => { return getLvglStyleByName($0, UTF8ToString($1)); },  
+ 1187209: ($0, $1) => { return getLvglImageByName($0, UTF8ToString($1)); },  
+ 1187262: ($0, $1) => { return getLvglFontByName($0, UTF8ToString($1)); },  
+ 1187314: ($0, $1) => { return getLvglObjectNameFromIndex($0, $1); },  
+ 1187361: ($0, $1, $2) => { lvglObjAddStyle($0, $1, $2); },  
+ 1187394: ($0, $1, $2) => { lvglObjRemoveStyle($0, $1, $2); },  
+ 1187430: ($0, $1) => { lvglSetColorTheme($0, UTF8ToString($1)); },  
+ 1187475: ($0, $1, $2, $3, $4, $5) => { return eez_mqtt_init($0, UTF8ToString($1), UTF8ToString($2), $3, UTF8ToString($4), UTF8ToString($5)); },  
+ 1187581: ($0, $1) => { return eez_mqtt_deinit($0, $1); },  
+ 1187617: ($0, $1) => { return eez_mqtt_connect($0, $1); },  
+ 1187654: ($0, $1) => { return eez_mqtt_disconnect($0, $1); },  
+ 1187694: ($0, $1, $2) => { return eez_mqtt_subscribe($0, $1, UTF8ToString($2)); },  
+ 1187751: ($0, $1, $2) => { return eez_mqtt_unsubscribe($0, $1, UTF8ToString($2)); },  
+ 1187810: ($0, $1, $2, $3) => { return eez_mqtt_publish($0, $1, UTF8ToString($2), UTF8ToString($3)); }
 };
 
 // Imports from the Wasm binary.
@@ -5754,6 +5754,7 @@ var _lv_obj_get_scroll_x = Module['_lv_obj_get_scroll_x'] = makeInvalidEarlyAcce
 var _lvglGetScrollY = Module['_lvglGetScrollY'] = makeInvalidEarlyAccess('_lvglGetScrollY');
 var _lv_obj_get_scroll_y = Module['_lv_obj_get_scroll_y'] = makeInvalidEarlyAccess('_lv_obj_get_scroll_y');
 var _lvglObjInvalidate = Module['_lvglObjInvalidate'] = makeInvalidEarlyAccess('_lvglObjInvalidate');
+var _lvglGifSetLoopCount = Module['_lvglGifSetLoopCount'] = makeInvalidEarlyAccess('_lvglGifSetLoopCount');
 var _lvglDeleteScreenOnUnload = Module['_lvglDeleteScreenOnUnload'] = makeInvalidEarlyAccess('_lvglDeleteScreenOnUnload');
 var _lvglGetTabName = Module['_lvglGetTabName'] = makeInvalidEarlyAccess('_lvglGetTabName');
 var _v8_lv_slider_get_min_value = Module['_v8_lv_slider_get_min_value'] = makeInvalidEarlyAccess('_v8_lv_slider_get_min_value');
@@ -7006,6 +7007,7 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['lvglGetScrollY'] != 'undefined', 'missing Wasm export: lvglGetScrollY');
   assert(typeof wasmExports['lv_obj_get_scroll_y'] != 'undefined', 'missing Wasm export: lv_obj_get_scroll_y');
   assert(typeof wasmExports['lvglObjInvalidate'] != 'undefined', 'missing Wasm export: lvglObjInvalidate');
+  assert(typeof wasmExports['lvglGifSetLoopCount'] != 'undefined', 'missing Wasm export: lvglGifSetLoopCount');
   assert(typeof wasmExports['lvglDeleteScreenOnUnload'] != 'undefined', 'missing Wasm export: lvglDeleteScreenOnUnload');
   assert(typeof wasmExports['lvglGetTabName'] != 'undefined', 'missing Wasm export: lvglGetTabName');
   assert(typeof wasmExports['v8_lv_slider_get_min_value'] != 'undefined', 'missing Wasm export: v8_lv_slider_get_min_value');
@@ -8254,6 +8256,7 @@ function assignWasmExports(wasmExports) {
   _lvglGetScrollY = Module['_lvglGetScrollY'] = createExportWrapper('lvglGetScrollY', 1);
   _lv_obj_get_scroll_y = Module['_lv_obj_get_scroll_y'] = createExportWrapper('lv_obj_get_scroll_y', 1);
   _lvglObjInvalidate = Module['_lvglObjInvalidate'] = createExportWrapper('lvglObjInvalidate', 1);
+  _lvglGifSetLoopCount = Module['_lvglGifSetLoopCount'] = createExportWrapper('lvglGifSetLoopCount', 2);
   _lvglDeleteScreenOnUnload = Module['_lvglDeleteScreenOnUnload'] = createExportWrapper('lvglDeleteScreenOnUnload', 1);
   _lvglGetTabName = Module['_lvglGetTabName'] = createExportWrapper('lvglGetTabName', 3);
   _v8_lv_slider_get_min_value = Module['_v8_lv_slider_get_min_value'] = createExportWrapper('v8_lv_slider_get_min_value', 1);

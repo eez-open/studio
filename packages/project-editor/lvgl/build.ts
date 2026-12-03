@@ -758,7 +758,9 @@ export class LVGLBuild extends Build {
                     ? this.bitmapNames.get(foundBitmap.objID)!
                     : bitmap);
 
-            return escapeCString(`${path}${output}.bin`);
+            const ext = foundBitmap?.isLvglRawGif ? "gif" : "bin";
+
+            return escapeCString(`${path}${output}.${ext}`);
         } else {
             return `&${this.getImageVariableName(bitmap)}`;
         }
@@ -3057,6 +3059,33 @@ extern ext_font_desc_t fonts[];
                         "ui_image_" + this.bitmapNames.get(bitmap.objID)!;
 
                     if (
+                        this.project.settings.build.imageExportMode ==
+                            "binary" &&
+                        bitmap.isLvglRawGif
+                    ) {
+                        // write GIF file as it is, for the Gif widget
+                        try {
+                            await writeBinaryData(
+                                this.project._store.getAbsoluteFilePath(
+                                    destinationFolder
+                                ) +
+                                    "/" +
+                                    (this.project.settings.build
+                                        .separateFolderForImagesAndFonts
+                                        ? "images/"
+                                        : "") +
+                                    output +
+                                    ".gif",
+                                bitmap.getImageFileData()
+                            );
+                        } catch (err) {
+                            this.project._store.outputSectionsStore.write(
+                                Section.OUTPUT,
+                                MessageType.ERROR,
+                                `Error writing bitmap file '${output}.gif': ${err}`
+                            );
+                        }
+                    } else if (
                         this.project.settings.build.imageExportMode == "binary"
                     ) {
                         // write BIN file

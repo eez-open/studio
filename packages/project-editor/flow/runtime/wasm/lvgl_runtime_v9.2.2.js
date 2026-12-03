@@ -5470,31 +5470,31 @@ function checkIncomingModuleAPI() {
   ignoredModuleProp('fetchSettings');
 }
 var ASM_CONSTS = {
-  1186784: ($0) => { startToDebuggerMessage($0); },  
- 1186816: ($0, $1, $2) => { writeDebuggerBuffer($0, new Uint8Array(Module.HEAPU8.buffer, $1, $2)); },  
- 1186891: ($0, $1, $2) => { writeDebuggerBuffer($0, new Uint8Array(Module.HEAPU8.buffer, $1, $2)); },  
- 1186966: ($0) => { finishToDebuggerMessage($0); },  
- 1186999: ($0, $1) => { lvglCreateScreen($0, $1); },  
- 1187029: ($0, $1) => { lvglDeleteScreen($0, $1); },  
- 1187059: ($0) => { lvglScreenTick($0); },  
- 1187083: ($0, $1, $2, $3) => { lvglOnEventHandler($0, $1, $2, $3); },  
- 1187123: ($0, $1) => { return getLvglScreenByName($0, UTF8ToString($1)); },  
- 1187177: ($0, $1) => { return getLvglObjectByName($0, UTF8ToString($1)); },  
- 1187231: ($0, $1) => { return getLvglGroupByName($0, UTF8ToString($1)); },  
- 1187284: ($0, $1) => { return getLvglStyleByName($0, UTF8ToString($1)); },  
- 1187337: ($0, $1) => { return getLvglImageByName($0, UTF8ToString($1)); },  
- 1187390: ($0, $1) => { return getLvglFontByName($0, UTF8ToString($1)); },  
- 1187442: ($0, $1) => { return getLvglObjectNameFromIndex($0, $1); },  
- 1187489: ($0, $1, $2) => { lvglObjAddStyle($0, $1, $2); },  
- 1187522: ($0, $1, $2) => { lvglObjRemoveStyle($0, $1, $2); },  
- 1187558: ($0, $1) => { lvglSetColorTheme($0, UTF8ToString($1)); },  
- 1187603: ($0, $1, $2, $3, $4, $5) => { return eez_mqtt_init($0, UTF8ToString($1), UTF8ToString($2), $3, UTF8ToString($4), UTF8ToString($5)); },  
- 1187709: ($0, $1) => { return eez_mqtt_deinit($0, $1); },  
- 1187745: ($0, $1) => { return eez_mqtt_connect($0, $1); },  
- 1187782: ($0, $1) => { return eez_mqtt_disconnect($0, $1); },  
- 1187822: ($0, $1, $2) => { return eez_mqtt_subscribe($0, $1, UTF8ToString($2)); },  
- 1187879: ($0, $1, $2) => { return eez_mqtt_unsubscribe($0, $1, UTF8ToString($2)); },  
- 1187938: ($0, $1, $2, $3) => { return eez_mqtt_publish($0, $1, UTF8ToString($2), UTF8ToString($3)); }
+  1187472: ($0) => { startToDebuggerMessage($0); },  
+ 1187504: ($0, $1, $2) => { writeDebuggerBuffer($0, new Uint8Array(Module.HEAPU8.buffer, $1, $2)); },  
+ 1187579: ($0, $1, $2) => { writeDebuggerBuffer($0, new Uint8Array(Module.HEAPU8.buffer, $1, $2)); },  
+ 1187654: ($0) => { finishToDebuggerMessage($0); },  
+ 1187687: ($0, $1) => { lvglCreateScreen($0, $1); },  
+ 1187717: ($0, $1) => { lvglDeleteScreen($0, $1); },  
+ 1187747: ($0) => { lvglScreenTick($0); },  
+ 1187771: ($0, $1, $2, $3) => { lvglOnEventHandler($0, $1, $2, $3); },  
+ 1187811: ($0, $1) => { return getLvglScreenByName($0, UTF8ToString($1)); },  
+ 1187865: ($0, $1) => { return getLvglObjectByName($0, UTF8ToString($1)); },  
+ 1187919: ($0, $1) => { return getLvglGroupByName($0, UTF8ToString($1)); },  
+ 1187972: ($0, $1) => { return getLvglStyleByName($0, UTF8ToString($1)); },  
+ 1188025: ($0, $1) => { return getLvglImageByName($0, UTF8ToString($1)); },  
+ 1188078: ($0, $1) => { return getLvglFontByName($0, UTF8ToString($1)); },  
+ 1188130: ($0, $1) => { return getLvglObjectNameFromIndex($0, $1); },  
+ 1188177: ($0, $1, $2) => { lvglObjAddStyle($0, $1, $2); },  
+ 1188210: ($0, $1, $2) => { lvglObjRemoveStyle($0, $1, $2); },  
+ 1188246: ($0, $1) => { lvglSetColorTheme($0, UTF8ToString($1)); },  
+ 1188291: ($0, $1, $2, $3, $4, $5) => { return eez_mqtt_init($0, UTF8ToString($1), UTF8ToString($2), $3, UTF8ToString($4), UTF8ToString($5)); },  
+ 1188397: ($0, $1) => { return eez_mqtt_deinit($0, $1); },  
+ 1188433: ($0, $1) => { return eez_mqtt_connect($0, $1); },  
+ 1188470: ($0, $1) => { return eez_mqtt_disconnect($0, $1); },  
+ 1188510: ($0, $1, $2) => { return eez_mqtt_subscribe($0, $1, UTF8ToString($2)); },  
+ 1188567: ($0, $1, $2) => { return eez_mqtt_unsubscribe($0, $1, UTF8ToString($2)); },  
+ 1188626: ($0, $1, $2, $3) => { return eez_mqtt_publish($0, $1, UTF8ToString($2), UTF8ToString($3)); }
 };
 
 // Imports from the Wasm binary.
@@ -5761,6 +5761,8 @@ var _lvglGetScrollY = Module['_lvglGetScrollY'] = makeInvalidEarlyAccess('_lvglG
 var _lv_obj_get_scroll_y = Module['_lv_obj_get_scroll_y'] = makeInvalidEarlyAccess('_lv_obj_get_scroll_y');
 var _lvglObjInvalidate = Module['_lvglObjInvalidate'] = makeInvalidEarlyAccess('_lvglObjInvalidate');
 var _lv_obj_invalidate = Module['_lv_obj_invalidate'] = makeInvalidEarlyAccess('_lv_obj_invalidate');
+var _lvglGifSetLoopCount = Module['_lvglGifSetLoopCount'] = makeInvalidEarlyAccess('_lvglGifSetLoopCount');
+var _lv_gif_set_loop_count = Module['_lv_gif_set_loop_count'] = makeInvalidEarlyAccess('_lv_gif_set_loop_count');
 var _lvglDeleteScreenOnUnload = Module['_lvglDeleteScreenOnUnload'] = makeInvalidEarlyAccess('_lvglDeleteScreenOnUnload');
 var _lvglGetTabName = Module['_lvglGetTabName'] = makeInvalidEarlyAccess('_lvglGetTabName');
 var _lv_tabview_get_tab_bar = Module['_lv_tabview_get_tab_bar'] = makeInvalidEarlyAccess('_lv_tabview_get_tab_bar');
@@ -6463,8 +6465,18 @@ var _lv_cache_acquire_or_create = Module['_lv_cache_acquire_or_create'] = makeIn
 var _lv_cache_entry_get_ref = Module['_lv_cache_entry_get_ref'] = makeInvalidEarlyAccess('_lv_cache_entry_get_ref');
 var _lv_cache_drop = Module['_lv_cache_drop'] = makeInvalidEarlyAccess('_lv_cache_drop');
 var _lv_fs_stdio_init = Module['_lv_fs_stdio_init'] = makeInvalidEarlyAccess('_lv_fs_stdio_init');
-var _lv_canvas_get_draw_buf = Module['_lv_canvas_get_draw_buf'] = makeInvalidEarlyAccess('_lv_canvas_get_draw_buf');
+var _lv_gif_create = Module['_lv_gif_create'] = makeInvalidEarlyAccess('_lv_gif_create');
+var _lv_gif_set_src = Module['_lv_gif_set_src'] = makeInvalidEarlyAccess('_lv_gif_set_src');
+var _lv_gif_restart = Module['_lv_gif_restart'] = makeInvalidEarlyAccess('_lv_gif_restart');
+var _lv_gif_pause = Module['_lv_gif_pause'] = makeInvalidEarlyAccess('_lv_gif_pause');
+var _lv_gif_resume = Module['_lv_gif_resume'] = makeInvalidEarlyAccess('_lv_gif_resume');
+var _lv_gif_is_loaded = Module['_lv_gif_is_loaded'] = makeInvalidEarlyAccess('_lv_gif_is_loaded');
+var _lv_gif_get_loop_count = Module['_lv_gif_get_loop_count'] = makeInvalidEarlyAccess('_lv_gif_get_loop_count');
+var _lv_image_get_src = Module['_lv_image_get_src'] = makeInvalidEarlyAccess('_lv_image_get_src');
 var _lv_image_cache_drop = Module['_lv_image_cache_drop'] = makeInvalidEarlyAccess('_lv_image_cache_drop');
+var _lv_fs_tell = Module['_lv_fs_tell'] = makeInvalidEarlyAccess('_lv_fs_tell');
+var _lv_timer_reset = Module['_lv_timer_reset'] = makeInvalidEarlyAccess('_lv_timer_reset');
+var _lv_canvas_get_draw_buf = Module['_lv_canvas_get_draw_buf'] = makeInvalidEarlyAccess('_lv_canvas_get_draw_buf');
 var _lv_canvas_set_draw_buf = Module['_lv_canvas_set_draw_buf'] = makeInvalidEarlyAccess('_lv_canvas_set_draw_buf');
 var _lv_canvas_set_palette = Module['_lv_canvas_set_palette'] = makeInvalidEarlyAccess('_lv_canvas_set_palette');
 var _lv_canvas_set_px = Module['_lv_canvas_set_px'] = makeInvalidEarlyAccess('_lv_canvas_set_px');
@@ -6632,7 +6644,6 @@ var _lv_fs_is_ready = Module['_lv_fs_is_ready'] = makeInvalidEarlyAccess('_lv_fs
 var _lv_fs_get_drv = Module['_lv_fs_get_drv'] = makeInvalidEarlyAccess('_lv_fs_get_drv');
 var _lv_fs_make_path_from_buffer = Module['_lv_fs_make_path_from_buffer'] = makeInvalidEarlyAccess('_lv_fs_make_path_from_buffer');
 var _lv_fs_write = Module['_lv_fs_write'] = makeInvalidEarlyAccess('_lv_fs_write');
-var _lv_fs_tell = Module['_lv_fs_tell'] = makeInvalidEarlyAccess('_lv_fs_tell');
 var _lv_fs_dir_open = Module['_lv_fs_dir_open'] = makeInvalidEarlyAccess('_lv_fs_dir_open');
 var _lv_fs_dir_read = Module['_lv_fs_dir_read'] = makeInvalidEarlyAccess('_lv_fs_dir_read');
 var _lv_fs_dir_close = Module['_lv_fs_dir_close'] = makeInvalidEarlyAccess('_lv_fs_dir_close');
@@ -6786,7 +6797,6 @@ var _lv_timer_create_basic = Module['_lv_timer_create_basic'] = makeInvalidEarly
 var _lv_timer_set_period = Module['_lv_timer_set_period'] = makeInvalidEarlyAccess('_lv_timer_set_period');
 var _lv_timer_set_auto_delete = Module['_lv_timer_set_auto_delete'] = makeInvalidEarlyAccess('_lv_timer_set_auto_delete');
 var _lv_timer_set_user_data = Module['_lv_timer_set_user_data'] = makeInvalidEarlyAccess('_lv_timer_set_user_data');
-var _lv_timer_reset = Module['_lv_timer_reset'] = makeInvalidEarlyAccess('_lv_timer_reset');
 var _lv_timer_get_idle = Module['_lv_timer_get_idle'] = makeInvalidEarlyAccess('_lv_timer_get_idle');
 var _lv_timer_get_time_until_next = Module['_lv_timer_get_time_until_next'] = makeInvalidEarlyAccess('_lv_timer_get_time_until_next');
 var _lv_timer_handler_run_in_period = Module['_lv_timer_handler_run_in_period'] = makeInvalidEarlyAccess('_lv_timer_handler_run_in_period');
@@ -6923,7 +6933,6 @@ var _lv_calendar_header_dropdown_create = Module['_lv_calendar_header_dropdown_c
 var _lv_calendar_header_dropdown_set_year_list = Module['_lv_calendar_header_dropdown_set_year_list'] = makeInvalidEarlyAccess('_lv_calendar_header_dropdown_set_year_list');
 var _lv_dropdown_clear_options = Module['_lv_dropdown_clear_options'] = makeInvalidEarlyAccess('_lv_dropdown_clear_options');
 var _lv_canvas_set_buffer = Module['_lv_canvas_set_buffer'] = makeInvalidEarlyAccess('_lv_canvas_set_buffer');
-var _lv_image_get_src = Module['_lv_image_get_src'] = makeInvalidEarlyAccess('_lv_image_get_src');
 var _lv_canvas_get_px = Module['_lv_canvas_get_px'] = makeInvalidEarlyAccess('_lv_canvas_get_px');
 var _lv_canvas_get_image = Module['_lv_canvas_get_image'] = makeInvalidEarlyAccess('_lv_canvas_get_image');
 var _lv_canvas_get_buf = Module['_lv_canvas_get_buf'] = makeInvalidEarlyAccess('_lv_canvas_get_buf');
@@ -7463,6 +7472,8 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['lv_obj_get_scroll_y'] != 'undefined', 'missing Wasm export: lv_obj_get_scroll_y');
   assert(typeof wasmExports['lvglObjInvalidate'] != 'undefined', 'missing Wasm export: lvglObjInvalidate');
   assert(typeof wasmExports['lv_obj_invalidate'] != 'undefined', 'missing Wasm export: lv_obj_invalidate');
+  assert(typeof wasmExports['lvglGifSetLoopCount'] != 'undefined', 'missing Wasm export: lvglGifSetLoopCount');
+  assert(typeof wasmExports['lv_gif_set_loop_count'] != 'undefined', 'missing Wasm export: lv_gif_set_loop_count');
   assert(typeof wasmExports['lvglDeleteScreenOnUnload'] != 'undefined', 'missing Wasm export: lvglDeleteScreenOnUnload');
   assert(typeof wasmExports['lvglGetTabName'] != 'undefined', 'missing Wasm export: lvglGetTabName');
   assert(typeof wasmExports['lv_tabview_get_tab_bar'] != 'undefined', 'missing Wasm export: lv_tabview_get_tab_bar');
@@ -8165,8 +8176,18 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['lv_cache_entry_get_ref'] != 'undefined', 'missing Wasm export: lv_cache_entry_get_ref');
   assert(typeof wasmExports['lv_cache_drop'] != 'undefined', 'missing Wasm export: lv_cache_drop');
   assert(typeof wasmExports['lv_fs_stdio_init'] != 'undefined', 'missing Wasm export: lv_fs_stdio_init');
-  assert(typeof wasmExports['lv_canvas_get_draw_buf'] != 'undefined', 'missing Wasm export: lv_canvas_get_draw_buf');
+  assert(typeof wasmExports['lv_gif_create'] != 'undefined', 'missing Wasm export: lv_gif_create');
+  assert(typeof wasmExports['lv_gif_set_src'] != 'undefined', 'missing Wasm export: lv_gif_set_src');
+  assert(typeof wasmExports['lv_gif_restart'] != 'undefined', 'missing Wasm export: lv_gif_restart');
+  assert(typeof wasmExports['lv_gif_pause'] != 'undefined', 'missing Wasm export: lv_gif_pause');
+  assert(typeof wasmExports['lv_gif_resume'] != 'undefined', 'missing Wasm export: lv_gif_resume');
+  assert(typeof wasmExports['lv_gif_is_loaded'] != 'undefined', 'missing Wasm export: lv_gif_is_loaded');
+  assert(typeof wasmExports['lv_gif_get_loop_count'] != 'undefined', 'missing Wasm export: lv_gif_get_loop_count');
+  assert(typeof wasmExports['lv_image_get_src'] != 'undefined', 'missing Wasm export: lv_image_get_src');
   assert(typeof wasmExports['lv_image_cache_drop'] != 'undefined', 'missing Wasm export: lv_image_cache_drop');
+  assert(typeof wasmExports['lv_fs_tell'] != 'undefined', 'missing Wasm export: lv_fs_tell');
+  assert(typeof wasmExports['lv_timer_reset'] != 'undefined', 'missing Wasm export: lv_timer_reset');
+  assert(typeof wasmExports['lv_canvas_get_draw_buf'] != 'undefined', 'missing Wasm export: lv_canvas_get_draw_buf');
   assert(typeof wasmExports['lv_canvas_set_draw_buf'] != 'undefined', 'missing Wasm export: lv_canvas_set_draw_buf');
   assert(typeof wasmExports['lv_canvas_set_palette'] != 'undefined', 'missing Wasm export: lv_canvas_set_palette');
   assert(typeof wasmExports['lv_canvas_set_px'] != 'undefined', 'missing Wasm export: lv_canvas_set_px');
@@ -8334,7 +8355,6 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['lv_fs_get_drv'] != 'undefined', 'missing Wasm export: lv_fs_get_drv');
   assert(typeof wasmExports['lv_fs_make_path_from_buffer'] != 'undefined', 'missing Wasm export: lv_fs_make_path_from_buffer');
   assert(typeof wasmExports['lv_fs_write'] != 'undefined', 'missing Wasm export: lv_fs_write');
-  assert(typeof wasmExports['lv_fs_tell'] != 'undefined', 'missing Wasm export: lv_fs_tell');
   assert(typeof wasmExports['lv_fs_dir_open'] != 'undefined', 'missing Wasm export: lv_fs_dir_open');
   assert(typeof wasmExports['lv_fs_dir_read'] != 'undefined', 'missing Wasm export: lv_fs_dir_read');
   assert(typeof wasmExports['lv_fs_dir_close'] != 'undefined', 'missing Wasm export: lv_fs_dir_close');
@@ -8488,7 +8508,6 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['lv_timer_set_period'] != 'undefined', 'missing Wasm export: lv_timer_set_period');
   assert(typeof wasmExports['lv_timer_set_auto_delete'] != 'undefined', 'missing Wasm export: lv_timer_set_auto_delete');
   assert(typeof wasmExports['lv_timer_set_user_data'] != 'undefined', 'missing Wasm export: lv_timer_set_user_data');
-  assert(typeof wasmExports['lv_timer_reset'] != 'undefined', 'missing Wasm export: lv_timer_reset');
   assert(typeof wasmExports['lv_timer_get_idle'] != 'undefined', 'missing Wasm export: lv_timer_get_idle');
   assert(typeof wasmExports['lv_timer_get_time_until_next'] != 'undefined', 'missing Wasm export: lv_timer_get_time_until_next');
   assert(typeof wasmExports['lv_timer_handler_run_in_period'] != 'undefined', 'missing Wasm export: lv_timer_handler_run_in_period');
@@ -8625,7 +8644,6 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['lv_calendar_header_dropdown_set_year_list'] != 'undefined', 'missing Wasm export: lv_calendar_header_dropdown_set_year_list');
   assert(typeof wasmExports['lv_dropdown_clear_options'] != 'undefined', 'missing Wasm export: lv_dropdown_clear_options');
   assert(typeof wasmExports['lv_canvas_set_buffer'] != 'undefined', 'missing Wasm export: lv_canvas_set_buffer');
-  assert(typeof wasmExports['lv_image_get_src'] != 'undefined', 'missing Wasm export: lv_image_get_src');
   assert(typeof wasmExports['lv_canvas_get_px'] != 'undefined', 'missing Wasm export: lv_canvas_get_px');
   assert(typeof wasmExports['lv_canvas_get_image'] != 'undefined', 'missing Wasm export: lv_canvas_get_image');
   assert(typeof wasmExports['lv_canvas_get_buf'] != 'undefined', 'missing Wasm export: lv_canvas_get_buf');
@@ -9161,6 +9179,8 @@ function assignWasmExports(wasmExports) {
   _lv_obj_get_scroll_y = Module['_lv_obj_get_scroll_y'] = createExportWrapper('lv_obj_get_scroll_y', 1);
   _lvglObjInvalidate = Module['_lvglObjInvalidate'] = createExportWrapper('lvglObjInvalidate', 1);
   _lv_obj_invalidate = Module['_lv_obj_invalidate'] = createExportWrapper('lv_obj_invalidate', 1);
+  _lvglGifSetLoopCount = Module['_lvglGifSetLoopCount'] = createExportWrapper('lvglGifSetLoopCount', 2);
+  _lv_gif_set_loop_count = Module['_lv_gif_set_loop_count'] = createExportWrapper('lv_gif_set_loop_count', 2);
   _lvglDeleteScreenOnUnload = Module['_lvglDeleteScreenOnUnload'] = createExportWrapper('lvglDeleteScreenOnUnload', 1);
   _lvglGetTabName = Module['_lvglGetTabName'] = createExportWrapper('lvglGetTabName', 3);
   _lv_tabview_get_tab_bar = Module['_lv_tabview_get_tab_bar'] = createExportWrapper('lv_tabview_get_tab_bar', 1);
@@ -9863,8 +9883,18 @@ function assignWasmExports(wasmExports) {
   _lv_cache_entry_get_ref = Module['_lv_cache_entry_get_ref'] = createExportWrapper('lv_cache_entry_get_ref', 1);
   _lv_cache_drop = Module['_lv_cache_drop'] = createExportWrapper('lv_cache_drop', 3);
   _lv_fs_stdio_init = Module['_lv_fs_stdio_init'] = createExportWrapper('lv_fs_stdio_init', 0);
-  _lv_canvas_get_draw_buf = Module['_lv_canvas_get_draw_buf'] = createExportWrapper('lv_canvas_get_draw_buf', 1);
+  _lv_gif_create = Module['_lv_gif_create'] = createExportWrapper('lv_gif_create', 1);
+  _lv_gif_set_src = Module['_lv_gif_set_src'] = createExportWrapper('lv_gif_set_src', 2);
+  _lv_gif_restart = Module['_lv_gif_restart'] = createExportWrapper('lv_gif_restart', 1);
+  _lv_gif_pause = Module['_lv_gif_pause'] = createExportWrapper('lv_gif_pause', 1);
+  _lv_gif_resume = Module['_lv_gif_resume'] = createExportWrapper('lv_gif_resume', 1);
+  _lv_gif_is_loaded = Module['_lv_gif_is_loaded'] = createExportWrapper('lv_gif_is_loaded', 1);
+  _lv_gif_get_loop_count = Module['_lv_gif_get_loop_count'] = createExportWrapper('lv_gif_get_loop_count', 1);
+  _lv_image_get_src = Module['_lv_image_get_src'] = createExportWrapper('lv_image_get_src', 1);
   _lv_image_cache_drop = Module['_lv_image_cache_drop'] = createExportWrapper('lv_image_cache_drop', 1);
+  _lv_fs_tell = Module['_lv_fs_tell'] = createExportWrapper('lv_fs_tell', 2);
+  _lv_timer_reset = Module['_lv_timer_reset'] = createExportWrapper('lv_timer_reset', 1);
+  _lv_canvas_get_draw_buf = Module['_lv_canvas_get_draw_buf'] = createExportWrapper('lv_canvas_get_draw_buf', 1);
   _lv_canvas_set_draw_buf = Module['_lv_canvas_set_draw_buf'] = createExportWrapper('lv_canvas_set_draw_buf', 2);
   _lv_canvas_set_palette = Module['_lv_canvas_set_palette'] = createExportWrapper('lv_canvas_set_palette', 3);
   _lv_canvas_set_px = Module['_lv_canvas_set_px'] = createExportWrapper('lv_canvas_set_px', 5);
@@ -10032,7 +10062,6 @@ function assignWasmExports(wasmExports) {
   _lv_fs_get_drv = Module['_lv_fs_get_drv'] = createExportWrapper('lv_fs_get_drv', 1);
   _lv_fs_make_path_from_buffer = Module['_lv_fs_make_path_from_buffer'] = createExportWrapper('lv_fs_make_path_from_buffer', 4);
   _lv_fs_write = Module['_lv_fs_write'] = createExportWrapper('lv_fs_write', 4);
-  _lv_fs_tell = Module['_lv_fs_tell'] = createExportWrapper('lv_fs_tell', 2);
   _lv_fs_dir_open = Module['_lv_fs_dir_open'] = createExportWrapper('lv_fs_dir_open', 2);
   _lv_fs_dir_read = Module['_lv_fs_dir_read'] = createExportWrapper('lv_fs_dir_read', 3);
   _lv_fs_dir_close = Module['_lv_fs_dir_close'] = createExportWrapper('lv_fs_dir_close', 1);
@@ -10186,7 +10215,6 @@ function assignWasmExports(wasmExports) {
   _lv_timer_set_period = Module['_lv_timer_set_period'] = createExportWrapper('lv_timer_set_period', 2);
   _lv_timer_set_auto_delete = Module['_lv_timer_set_auto_delete'] = createExportWrapper('lv_timer_set_auto_delete', 2);
   _lv_timer_set_user_data = Module['_lv_timer_set_user_data'] = createExportWrapper('lv_timer_set_user_data', 2);
-  _lv_timer_reset = Module['_lv_timer_reset'] = createExportWrapper('lv_timer_reset', 1);
   _lv_timer_get_idle = Module['_lv_timer_get_idle'] = createExportWrapper('lv_timer_get_idle', 0);
   _lv_timer_get_time_until_next = Module['_lv_timer_get_time_until_next'] = createExportWrapper('lv_timer_get_time_until_next', 0);
   _lv_timer_handler_run_in_period = Module['_lv_timer_handler_run_in_period'] = createExportWrapper('lv_timer_handler_run_in_period', 1);
@@ -10323,7 +10351,6 @@ function assignWasmExports(wasmExports) {
   _lv_calendar_header_dropdown_set_year_list = Module['_lv_calendar_header_dropdown_set_year_list'] = createExportWrapper('lv_calendar_header_dropdown_set_year_list', 2);
   _lv_dropdown_clear_options = Module['_lv_dropdown_clear_options'] = createExportWrapper('lv_dropdown_clear_options', 1);
   _lv_canvas_set_buffer = Module['_lv_canvas_set_buffer'] = createExportWrapper('lv_canvas_set_buffer', 5);
-  _lv_image_get_src = Module['_lv_image_get_src'] = createExportWrapper('lv_image_get_src', 1);
   _lv_canvas_get_px = Module['_lv_canvas_get_px'] = createExportWrapper('lv_canvas_get_px', 4);
   _lv_canvas_get_image = Module['_lv_canvas_get_image'] = createExportWrapper('lv_canvas_get_image', 1);
   _lv_canvas_get_buf = Module['_lv_canvas_get_buf'] = createExportWrapper('lv_canvas_get_buf', 1);

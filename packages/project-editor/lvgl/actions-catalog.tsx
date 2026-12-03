@@ -1240,6 +1240,116 @@ registerAction({
 ////////////////////////////////////////////////////////////////////////////////
 
 registerAction({
+    id: 65,
+    name: "gifPause",
+    group: "Gif",
+    properties: [
+        {
+            name: "object",
+            type: "widget:Gif",
+            helpText: "The Gif widget to pause"
+        }
+    ],
+    defaults: {},
+    label: ([object]) => <>{object}</>,
+    helpText: "Pause the GIF animation"
+});
+
+registerAction({
+    id: 66,
+    name: "gifResume",
+    group: "Gif",
+    properties: [
+        {
+            name: "object",
+            type: "widget:Gif",
+            helpText: "The Gif widget to resume"
+        }
+    ],
+    defaults: {},
+    label: ([object]) => <>{object}</>,
+    helpText: "Resume the paused GIF animation"
+});
+
+registerAction({
+    id: 67,
+    name: "gifRestart",
+    group: "Gif",
+    properties: [
+        {
+            name: "object",
+            type: "widget:Gif",
+            helpText: "The Gif widget to restart"
+        },
+        {
+            name: "repeatInfinite",
+            type: "boolean",
+            helpText: "Repeat the GIF animation forever"
+        },
+        {
+            name: "repeatCount",
+            type: "integer",
+            helpText:
+                "How many times to play the GIF animation, used when 'Repeat infinite' is off"
+        }
+    ],
+    defaults: {
+        repeatInfinite: true,
+        repeatCount: 1
+    },
+    label: (
+        [object, repeatInfinite, repeatCount],
+        [_, repeatInfiniteLabel, repeatCountLabel]
+    ) => (
+        <>
+            {object}{" "}
+            {repeatInfinite == "ON" ? (
+                <i>{repeatInfiniteLabel}</i>
+            ) : repeatInfinite == "OFF" ? (
+                <>
+                    <i>{repeatCountLabel}</i>={repeatCount}
+                </>
+            ) : (
+                <>
+                    <i>{repeatInfiniteLabel}</i>={repeatInfinite}{" "}
+                    <i>{repeatCountLabel}</i>={repeatCount}
+                </>
+            )}
+        </>
+    ),
+    helpText:
+        "Play the GIF animation again from the first frame (also if it was paused), forever or the given number of times"
+});
+
+registerAction({
+    id: 68,
+    name: "gifSetSrc",
+    group: "Gif",
+    properties: [
+        {
+            name: "object",
+            type: "widget:Gif",
+            helpText: "The Gif widget to set the source"
+        },
+        {
+            name: "src",
+            type: "image",
+            helpText:
+                "The bitmap with the GIF file given as a string. The bitmap must have the RAW color format."
+        }
+    ],
+    defaults: {},
+    label: ([object, src]) => (
+        <>
+            {object} {src}
+        </>
+    ),
+    helpText: "Set the GIF image of the Gif widget and play it from the start"
+});
+
+////////////////////////////////////////////////////////////////////////////////
+
+registerAction({
     id: 26,
     name: "imageSetSrc",
     group: "Image",

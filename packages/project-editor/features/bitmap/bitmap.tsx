@@ -60,7 +60,28 @@ import {
 import { IFieldProperties } from "eez-studio-types";
 import type { ProjectEditorFeature } from "project-editor/store/features";
 import { getLvglBitmapColorFormats } from "project-editor/lvgl/lvgl-versions";
-import { CF_TRUE_COLOR_ALPHA } from "project-editor/lvgl/lvgl-constants";
+import {
+    CF_RAW,
+    CF_RAW_ALPHA,
+    CF_RAW_CHROMA,
+    CF_TRUE_COLOR_ALPHA
+} from "project-editor/lvgl/lvgl-constants";
+
+////////////////////////////////////////////////////////////////////////////////
+
+// "GIF8" (start of the "GIF87a" and "GIF89a" signatures) encoded as base64
+const GIF_SIGNATURE_BASE64 = "R0lGOD";
+
+function getImageFileType(filePath: string) {
+    const ext = path.extname(filePath).toLowerCase();
+    if (ext == ".jpg" || ext == ".jpeg") {
+        return "image/jpg";
+    }
+    if (ext == ".gif") {
+        return "image/gif";
+    }
+    return "image/png";
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -331,7 +352,7 @@ export class Bitmap extends EezObject {
                                 filters: [
                                     {
                                         name: "Image files",
-                                        extensions: ["png", "jpg", "jpeg"]
+                                        extensions: ["png", "jpg", "jpeg", "gif"]
                                     },
                                     { name: "All Files", extensions: ["*"] }
                                 ]
@@ -646,15 +667,49 @@ export class Bitmap extends EezObject {
             "base64"
         );
 
-        const ext = path.extname(absoluteFilePath).toLowerCase();
-        let fileType: string;
-        if (ext == ".jpg" || ext == ".jpeg") {
-            fileType = "image/jpg";
-        } else {
-            fileType = "image/png";
+        return `data:${getImageFileType(absoluteFilePath)};base64,` + imageData;
+    }
+
+    get isGif() {
+        if (!this.image) {
+            return false;
         }
 
-        return `data:${fileType};base64,` + imageData;
+        if (this.image.startsWith("data:image/")) {
+            // GIF files added before "image/gif" was used are marked as "image/png"
+            return this.image.startsWith(
+                GIF_SIGNATURE_BASE64,
+                this.image.indexOf(",") + 1
+            );
+        }
+
+        return path.extname(this.image).toLowerCase() == ".gif";
+    }
+
+    // The LVGL Gif widget needs the GIF file as it is, and only the RAW color
+    // formats put the file as it is into the build.
+    get isLvglRawGif() {
+        return (
+            isLVGLProject(this) &&
+            (this.bpp == CF_RAW ||
+                this.bpp == CF_RAW_ALPHA ||
+                this.bpp == CF_RAW_CHROMA) &&
+            this.isGif
+        );
+    }
+
+    // the bytes of the image file
+    getImageFileData() {
+        if (this.image.startsWith("data:image/")) {
+            return Buffer.from(
+                this.image.substring(this.image.indexOf(",") + 1),
+                "base64"
+            );
+        }
+
+        return fs.readFileSync(
+            ProjectEditor.getProjectStore(this).getAbsoluteFilePath(this.image)
+        );
     }
 }
 
@@ -685,12 +740,7 @@ export async function createBitmap(
         if (projectStore.project.settings.general.embedBitmaps) {
             const result = fs.readFileSync(filePath, "base64");
             if (fileType == undefined) {
-                const ext = path.extname(filePath).toLowerCase();
-                if (ext == ".jpg" || ext == ".jpeg") {
-                    fileType = "image/jpg";
-                } else {
-                    fileType = "image/png";
-                }
+                fileType = getImageFileType(filePath);
             }
             image = `data:${fileType};base64,` + result;
         } else {
@@ -737,12 +787,7 @@ export async function createBitmapFromFile(
         if (projectStore.project.settings.general.embedBitmaps) {
             let fileType = file.type;
             if (file.type == undefined) {
-                const ext = path.extname(file.name).toLowerCase();
-                if (ext == ".jpg" || ext == ".jpeg") {
-                    fileType = "image/jpg";
-                } else {
-                    fileType = "image/png";
-                }
+                fileType = getImageFileType(file.name);
             }
 
             const arrayBuffer = await file.arrayBuffer();

@@ -5470,31 +5470,31 @@ function checkIncomingModuleAPI() {
   ignoredModuleProp('fetchSettings');
 }
 var ASM_CONSTS = {
-  1210528: ($0) => { startToDebuggerMessage($0); },  
- 1210560: ($0, $1, $2) => { writeDebuggerBuffer($0, new Uint8Array(Module.HEAPU8.buffer, $1, $2)); },  
- 1210635: ($0, $1, $2) => { writeDebuggerBuffer($0, new Uint8Array(Module.HEAPU8.buffer, $1, $2)); },  
- 1210710: ($0) => { finishToDebuggerMessage($0); },  
- 1210743: ($0, $1) => { lvglCreateScreen($0, $1); },  
- 1210773: ($0, $1) => { lvglDeleteScreen($0, $1); },  
- 1210803: ($0) => { lvglScreenTick($0); },  
- 1210827: ($0, $1, $2, $3) => { lvglOnEventHandler($0, $1, $2, $3); },  
- 1210867: ($0, $1) => { return getLvglScreenByName($0, UTF8ToString($1)); },  
- 1210921: ($0, $1) => { return getLvglObjectByName($0, UTF8ToString($1)); },  
- 1210975: ($0, $1) => { return getLvglGroupByName($0, UTF8ToString($1)); },  
- 1211028: ($0, $1) => { return getLvglStyleByName($0, UTF8ToString($1)); },  
- 1211081: ($0, $1) => { return getLvglImageByName($0, UTF8ToString($1)); },  
- 1211134: ($0, $1) => { return getLvglFontByName($0, UTF8ToString($1)); },  
- 1211186: ($0, $1) => { return getLvglObjectNameFromIndex($0, $1); },  
- 1211233: ($0, $1, $2) => { lvglObjAddStyle($0, $1, $2); },  
- 1211266: ($0, $1, $2) => { lvglObjRemoveStyle($0, $1, $2); },  
- 1211302: ($0, $1) => { lvglSetColorTheme($0, UTF8ToString($1)); },  
- 1211347: ($0, $1, $2, $3, $4, $5) => { return eez_mqtt_init($0, UTF8ToString($1), UTF8ToString($2), $3, UTF8ToString($4), UTF8ToString($5)); },  
- 1211453: ($0, $1) => { return eez_mqtt_deinit($0, $1); },  
- 1211489: ($0, $1) => { return eez_mqtt_connect($0, $1); },  
- 1211526: ($0, $1) => { return eez_mqtt_disconnect($0, $1); },  
- 1211566: ($0, $1, $2) => { return eez_mqtt_subscribe($0, $1, UTF8ToString($2)); },  
- 1211623: ($0, $1, $2) => { return eez_mqtt_unsubscribe($0, $1, UTF8ToString($2)); },  
- 1211682: ($0, $1, $2, $3) => { return eez_mqtt_publish($0, $1, UTF8ToString($2), UTF8ToString($3)); }
+  1211504: ($0) => { startToDebuggerMessage($0); },  
+ 1211536: ($0, $1, $2) => { writeDebuggerBuffer($0, new Uint8Array(Module.HEAPU8.buffer, $1, $2)); },  
+ 1211611: ($0, $1, $2) => { writeDebuggerBuffer($0, new Uint8Array(Module.HEAPU8.buffer, $1, $2)); },  
+ 1211686: ($0) => { finishToDebuggerMessage($0); },  
+ 1211719: ($0, $1) => { lvglCreateScreen($0, $1); },  
+ 1211749: ($0, $1) => { lvglDeleteScreen($0, $1); },  
+ 1211779: ($0) => { lvglScreenTick($0); },  
+ 1211803: ($0, $1, $2, $3) => { lvglOnEventHandler($0, $1, $2, $3); },  
+ 1211843: ($0, $1) => { return getLvglScreenByName($0, UTF8ToString($1)); },  
+ 1211897: ($0, $1) => { return getLvglObjectByName($0, UTF8ToString($1)); },  
+ 1211951: ($0, $1) => { return getLvglGroupByName($0, UTF8ToString($1)); },  
+ 1212004: ($0, $1) => { return getLvglStyleByName($0, UTF8ToString($1)); },  
+ 1212057: ($0, $1) => { return getLvglImageByName($0, UTF8ToString($1)); },  
+ 1212110: ($0, $1) => { return getLvglFontByName($0, UTF8ToString($1)); },  
+ 1212162: ($0, $1) => { return getLvglObjectNameFromIndex($0, $1); },  
+ 1212209: ($0, $1, $2) => { lvglObjAddStyle($0, $1, $2); },  
+ 1212242: ($0, $1, $2) => { lvglObjRemoveStyle($0, $1, $2); },  
+ 1212278: ($0, $1) => { lvglSetColorTheme($0, UTF8ToString($1)); },  
+ 1212323: ($0, $1, $2, $3, $4, $5) => { return eez_mqtt_init($0, UTF8ToString($1), UTF8ToString($2), $3, UTF8ToString($4), UTF8ToString($5)); },  
+ 1212429: ($0, $1) => { return eez_mqtt_deinit($0, $1); },  
+ 1212465: ($0, $1) => { return eez_mqtt_connect($0, $1); },  
+ 1212502: ($0, $1) => { return eez_mqtt_disconnect($0, $1); },  
+ 1212542: ($0, $1, $2) => { return eez_mqtt_subscribe($0, $1, UTF8ToString($2)); },  
+ 1212599: ($0, $1, $2) => { return eez_mqtt_unsubscribe($0, $1, UTF8ToString($2)); },  
+ 1212658: ($0, $1, $2, $3) => { return eez_mqtt_publish($0, $1, UTF8ToString($2), UTF8ToString($3)); }
 };
 
 // Imports from the Wasm binary.
@@ -5761,6 +5761,8 @@ var _lvglGetScrollY = Module['_lvglGetScrollY'] = makeInvalidEarlyAccess('_lvglG
 var _lv_obj_get_scroll_y = Module['_lv_obj_get_scroll_y'] = makeInvalidEarlyAccess('_lv_obj_get_scroll_y');
 var _lvglObjInvalidate = Module['_lvglObjInvalidate'] = makeInvalidEarlyAccess('_lvglObjInvalidate');
 var _lv_obj_invalidate = Module['_lv_obj_invalidate'] = makeInvalidEarlyAccess('_lv_obj_invalidate');
+var _lvglGifSetLoopCount = Module['_lvglGifSetLoopCount'] = makeInvalidEarlyAccess('_lvglGifSetLoopCount');
+var _lv_gif_set_loop_count = Module['_lv_gif_set_loop_count'] = makeInvalidEarlyAccess('_lv_gif_set_loop_count');
 var _lvglDeleteScreenOnUnload = Module['_lvglDeleteScreenOnUnload'] = makeInvalidEarlyAccess('_lvglDeleteScreenOnUnload');
 var _lvglGetTabName = Module['_lvglGetTabName'] = makeInvalidEarlyAccess('_lvglGetTabName');
 var _lv_tabview_get_tab_bar = Module['_lv_tabview_get_tab_bar'] = makeInvalidEarlyAccess('_lv_tabview_get_tab_bar');
@@ -7275,6 +7277,18 @@ var _lv_dropdown_get_selected_highlight = Module['_lv_dropdown_get_selected_high
 var _lv_dropdown_get_dir = Module['_lv_dropdown_get_dir'] = makeInvalidEarlyAccess('_lv_dropdown_get_dir');
 var _lv_label_set_text_static = Module['_lv_label_set_text_static'] = makeInvalidEarlyAccess('_lv_label_set_text_static');
 var _lv_dropdown_bind_value = Module['_lv_dropdown_bind_value'] = makeInvalidEarlyAccess('_lv_dropdown_bind_value');
+var _lv_gif_create = Module['_lv_gif_create'] = makeInvalidEarlyAccess('_lv_gif_create');
+var _lv_gif_set_color_format = Module['_lv_gif_set_color_format'] = makeInvalidEarlyAccess('_lv_gif_set_color_format');
+var _lv_gif_set_src = Module['_lv_gif_set_src'] = makeInvalidEarlyAccess('_lv_gif_set_src');
+var _lv_gif_restart = Module['_lv_gif_restart'] = makeInvalidEarlyAccess('_lv_gif_restart');
+var _lv_gif_pause = Module['_lv_gif_pause'] = makeInvalidEarlyAccess('_lv_gif_pause');
+var _lv_gif_resume = Module['_lv_gif_resume'] = makeInvalidEarlyAccess('_lv_gif_resume');
+var _lv_gif_is_loaded = Module['_lv_gif_is_loaded'] = makeInvalidEarlyAccess('_lv_gif_is_loaded');
+var _lv_gif_get_loop_count = Module['_lv_gif_get_loop_count'] = makeInvalidEarlyAccess('_lv_gif_get_loop_count');
+var _lv_gif_set_auto_pause_invisible = Module['_lv_gif_set_auto_pause_invisible'] = makeInvalidEarlyAccess('_lv_gif_set_auto_pause_invisible');
+var _lv_gif_get_size = Module['_lv_gif_get_size'] = makeInvalidEarlyAccess('_lv_gif_get_size');
+var _lv_gif_get_frame_count = Module['_lv_gif_get_frame_count'] = makeInvalidEarlyAccess('_lv_gif_get_frame_count');
+var _lv_gif_get_current_frame_index = Module['_lv_gif_get_current_frame_index'] = makeInvalidEarlyAccess('_lv_gif_get_current_frame_index');
 var _lv_image_get_pivot = Module['_lv_image_get_pivot'] = makeInvalidEarlyAccess('_lv_image_get_pivot');
 var _lv_image_set_offset_x = Module['_lv_image_set_offset_x'] = makeInvalidEarlyAccess('_lv_image_set_offset_x');
 var _lv_image_set_offset_y = Module['_lv_image_set_offset_y'] = makeInvalidEarlyAccess('_lv_image_set_offset_y');
@@ -7822,6 +7836,8 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['lv_obj_get_scroll_y'] != 'undefined', 'missing Wasm export: lv_obj_get_scroll_y');
   assert(typeof wasmExports['lvglObjInvalidate'] != 'undefined', 'missing Wasm export: lvglObjInvalidate');
   assert(typeof wasmExports['lv_obj_invalidate'] != 'undefined', 'missing Wasm export: lv_obj_invalidate');
+  assert(typeof wasmExports['lvglGifSetLoopCount'] != 'undefined', 'missing Wasm export: lvglGifSetLoopCount');
+  assert(typeof wasmExports['lv_gif_set_loop_count'] != 'undefined', 'missing Wasm export: lv_gif_set_loop_count');
   assert(typeof wasmExports['lvglDeleteScreenOnUnload'] != 'undefined', 'missing Wasm export: lvglDeleteScreenOnUnload');
   assert(typeof wasmExports['lvglGetTabName'] != 'undefined', 'missing Wasm export: lvglGetTabName');
   assert(typeof wasmExports['lv_tabview_get_tab_bar'] != 'undefined', 'missing Wasm export: lv_tabview_get_tab_bar');
@@ -9336,6 +9352,18 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['lv_dropdown_get_dir'] != 'undefined', 'missing Wasm export: lv_dropdown_get_dir');
   assert(typeof wasmExports['lv_label_set_text_static'] != 'undefined', 'missing Wasm export: lv_label_set_text_static');
   assert(typeof wasmExports['lv_dropdown_bind_value'] != 'undefined', 'missing Wasm export: lv_dropdown_bind_value');
+  assert(typeof wasmExports['lv_gif_create'] != 'undefined', 'missing Wasm export: lv_gif_create');
+  assert(typeof wasmExports['lv_gif_set_color_format'] != 'undefined', 'missing Wasm export: lv_gif_set_color_format');
+  assert(typeof wasmExports['lv_gif_set_src'] != 'undefined', 'missing Wasm export: lv_gif_set_src');
+  assert(typeof wasmExports['lv_gif_restart'] != 'undefined', 'missing Wasm export: lv_gif_restart');
+  assert(typeof wasmExports['lv_gif_pause'] != 'undefined', 'missing Wasm export: lv_gif_pause');
+  assert(typeof wasmExports['lv_gif_resume'] != 'undefined', 'missing Wasm export: lv_gif_resume');
+  assert(typeof wasmExports['lv_gif_is_loaded'] != 'undefined', 'missing Wasm export: lv_gif_is_loaded');
+  assert(typeof wasmExports['lv_gif_get_loop_count'] != 'undefined', 'missing Wasm export: lv_gif_get_loop_count');
+  assert(typeof wasmExports['lv_gif_set_auto_pause_invisible'] != 'undefined', 'missing Wasm export: lv_gif_set_auto_pause_invisible');
+  assert(typeof wasmExports['lv_gif_get_size'] != 'undefined', 'missing Wasm export: lv_gif_get_size');
+  assert(typeof wasmExports['lv_gif_get_frame_count'] != 'undefined', 'missing Wasm export: lv_gif_get_frame_count');
+  assert(typeof wasmExports['lv_gif_get_current_frame_index'] != 'undefined', 'missing Wasm export: lv_gif_get_current_frame_index');
   assert(typeof wasmExports['lv_image_get_pivot'] != 'undefined', 'missing Wasm export: lv_image_get_pivot');
   assert(typeof wasmExports['lv_image_set_offset_x'] != 'undefined', 'missing Wasm export: lv_image_set_offset_x');
   assert(typeof wasmExports['lv_image_set_offset_y'] != 'undefined', 'missing Wasm export: lv_image_set_offset_y');
@@ -9879,6 +9907,8 @@ function assignWasmExports(wasmExports) {
   _lv_obj_get_scroll_y = Module['_lv_obj_get_scroll_y'] = createExportWrapper('lv_obj_get_scroll_y', 1);
   _lvglObjInvalidate = Module['_lvglObjInvalidate'] = createExportWrapper('lvglObjInvalidate', 1);
   _lv_obj_invalidate = Module['_lv_obj_invalidate'] = createExportWrapper('lv_obj_invalidate', 1);
+  _lvglGifSetLoopCount = Module['_lvglGifSetLoopCount'] = createExportWrapper('lvglGifSetLoopCount', 2);
+  _lv_gif_set_loop_count = Module['_lv_gif_set_loop_count'] = createExportWrapper('lv_gif_set_loop_count', 2);
   _lvglDeleteScreenOnUnload = Module['_lvglDeleteScreenOnUnload'] = createExportWrapper('lvglDeleteScreenOnUnload', 1);
   _lvglGetTabName = Module['_lvglGetTabName'] = createExportWrapper('lvglGetTabName', 3);
   _lv_tabview_get_tab_bar = Module['_lv_tabview_get_tab_bar'] = createExportWrapper('lv_tabview_get_tab_bar', 1);
@@ -11393,6 +11423,18 @@ function assignWasmExports(wasmExports) {
   _lv_dropdown_get_dir = Module['_lv_dropdown_get_dir'] = createExportWrapper('lv_dropdown_get_dir', 1);
   _lv_label_set_text_static = Module['_lv_label_set_text_static'] = createExportWrapper('lv_label_set_text_static', 2);
   _lv_dropdown_bind_value = Module['_lv_dropdown_bind_value'] = createExportWrapper('lv_dropdown_bind_value', 2);
+  _lv_gif_create = Module['_lv_gif_create'] = createExportWrapper('lv_gif_create', 1);
+  _lv_gif_set_color_format = Module['_lv_gif_set_color_format'] = createExportWrapper('lv_gif_set_color_format', 2);
+  _lv_gif_set_src = Module['_lv_gif_set_src'] = createExportWrapper('lv_gif_set_src', 2);
+  _lv_gif_restart = Module['_lv_gif_restart'] = createExportWrapper('lv_gif_restart', 1);
+  _lv_gif_pause = Module['_lv_gif_pause'] = createExportWrapper('lv_gif_pause', 1);
+  _lv_gif_resume = Module['_lv_gif_resume'] = createExportWrapper('lv_gif_resume', 1);
+  _lv_gif_is_loaded = Module['_lv_gif_is_loaded'] = createExportWrapper('lv_gif_is_loaded', 1);
+  _lv_gif_get_loop_count = Module['_lv_gif_get_loop_count'] = createExportWrapper('lv_gif_get_loop_count', 1);
+  _lv_gif_set_auto_pause_invisible = Module['_lv_gif_set_auto_pause_invisible'] = createExportWrapper('lv_gif_set_auto_pause_invisible', 2);
+  _lv_gif_get_size = Module['_lv_gif_get_size'] = createExportWrapper('lv_gif_get_size', 3);
+  _lv_gif_get_frame_count = Module['_lv_gif_get_frame_count'] = createExportWrapper('lv_gif_get_frame_count', 1);
+  _lv_gif_get_current_frame_index = Module['_lv_gif_get_current_frame_index'] = createExportWrapper('lv_gif_get_current_frame_index', 1);
   _lv_image_get_pivot = Module['_lv_image_get_pivot'] = createExportWrapper('lv_image_get_pivot', 2);
   _lv_image_set_offset_x = Module['_lv_image_set_offset_x'] = createExportWrapper('lv_image_set_offset_x', 2);
   _lv_image_set_offset_y = Module['_lv_image_set_offset_y'] = createExportWrapper('lv_image_set_offset_y', 2);
