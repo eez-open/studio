@@ -90,7 +90,7 @@ export class BB3ModuleMetadata extends EezObject {
     // that period
     ytRateField: string | undefined;
     // the coupling types (INSTrument:COUPle:TRACking) the module supports,
-    // BB3_COUPLING_FLAG_... in bb3-module.h
+    // BB3_COUPLING_FLAG_... in bb3-protocol.h
     couplingCommonGround: boolean;
     couplingSplitRails: boolean;
     couplingParallel: boolean;

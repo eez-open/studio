@@ -96,7 +96,7 @@ export function getBB3ModuleFieldUnitValue(bb3ModuleFieldUnit: string | undefine
 }
 
 // Tracking role of a power channel BB3 module field, BB3_TRACKING_ROLE_... in
-// bb3-module.h: BB3+ tracking (OUTPut:TRACk) merges the fields of the
+// bb3-protocol.h: BB3+ tracking (OUTPut:TRACk) merges the fields of the
 // channels in the group by the role and sets a field set on one channel to
 // the field with the same role of the others.
 export const BB3_MODULE_FIELD_TRACKING_ROLES = [

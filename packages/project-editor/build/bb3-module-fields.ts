@@ -132,7 +132,7 @@ function getCString(text: string | undefined, maxLength: number) {
     return JSON.stringify((text ?? "").replace(/[^\x20-\x7e]/g, "?").substring(0, maxLength));
 }
 
-// the length of the names in bb3_firmware_info_t (bb3-module.h), without the
+// the length of the names in bb3_firmware_info_t (bb3-protocol.h), without the
 // ending zero
 const FIRMWARE_INFO_NAME_MAX_LENGTH = 23;
 

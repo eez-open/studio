@@ -1045,7 +1045,7 @@ export class Variable extends EezObject {
     // the number of bits (pins) of a sampled bit field, 1 to 8 (8 if not set)
     bb3ModuleFieldBits: number | undefined;
     // what the field is for a power channel in a BB3+ tracking group
-    // (OUTPut:TRACk), BB3_TRACKING_ROLE_... in bb3-module.h
+    // (OUTPut:TRACk), BB3_TRACKING_ROLE_... in bb3-protocol.h
     bb3ModuleFieldTrackingRole: string | undefined;
     // the module channel index of a sampled field or a field with a tracking
     // role

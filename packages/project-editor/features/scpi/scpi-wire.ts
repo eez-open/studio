@@ -112,7 +112,7 @@ export const SCPI_ADDRESSING_KINDS: {
     { id: "module", label: "Module", value: 6 }
 ];
 
-// The runtime commands (bb3_runtime_command_t in bb3-module.h): the module
+// The runtime commands (bb3_runtime_command_t in bb3-protocol.h): the module
 // runtime answers them and BB3+ sends them with fixed command ids, so a module
 // project doesn't define them.
 export const BB3_RUNTIME_COMMAND_HEADERS = [
