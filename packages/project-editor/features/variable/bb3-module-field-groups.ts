@@ -13,10 +13,13 @@
 import type { EezObject } from "project-editor/core/object";
 import type { Project } from "project-editor/project/project";
 import type {
+    Enum,
+    EnumMember,
     Structure,
     StructureField,
     Variable
 } from "project-editor/features/variable/variable";
+import { getBB3ModuleCWords } from "project-editor/features/scpi/scpi-wire";
 import {
     getArrayElementTypeFromType,
     getStructureFromType,
@@ -499,7 +502,7 @@ export function getBB3ModuleFieldStructures(
 // The names the generated C declares for the module fields, for the check
 // that two of them are not the same. Each name with what it is for.
 export function getBB3ModuleFieldCNames(project: Project, variables: Variable[]) {
-    const names: { name: string; object: Variable | Structure }[] = [];
+    const names: { name: string; object: Variable | Structure | Enum }[] = [];
 
     const groups: Variable[] = [];
     for (const variable of variables) {
@@ -538,5 +541,48 @@ export function getBB3ModuleFieldCNames(project: Project, variables: Variable[])
         }
     }
 
+    for (const enumObject of getBB3ModuleCEnums(project)) {
+        names.push({
+            name: getBB3ModuleEnumTypeName(enumObject),
+            object: enumObject
+        });
+        for (const member of enumObject.members) {
+            names.push({
+                name: getBB3ModuleEnumMemberName(enumObject, member),
+                object: enumObject
+            });
+        }
+    }
+
     return names;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// The enums of the project (Variables) in the generated C: the values of the
+// fields that hold one, the same values the flows of the project use
+// (e.g. Channel_status.OutputEnabled).
+
+// an enum: module_enum_<enum>_t
+export function getBB3ModuleEnumTypeName(enumObject: Enum) {
+    return `module_enum_${getBB3ModuleCWords(enumObject.name)}_t`;
+}
+
+// a member: MODULE_ENUM_<ENUM>_<MEMBER>
+export function getBB3ModuleEnumMemberName(
+    enumObject: Enum,
+    member: EnumMember
+) {
+    return `MODULE_ENUM_${getBB3ModuleCWords(enumObject.name)}_${getBB3ModuleCWords(
+        member.name || ""
+    )}`.toUpperCase();
+}
+
+// The enums the generated C declares: the enums of the project itself (not of
+// its master project) with members that all have an integer value.
+export function getBB3ModuleCEnums(project: Project) {
+    return project.variables.enums.filter(
+        enumObject =>
+            enumObject.members.length > 0 &&
+            enumObject.members.every(member => Number.isInteger(member.value))
+    );
 }

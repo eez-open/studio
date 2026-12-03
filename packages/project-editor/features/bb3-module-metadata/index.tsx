@@ -59,7 +59,10 @@ import {
     SCPI_RESPONSE_ITEM_FLAG_LIST,
     getEnumIndex,
     getEnumeration,
+    getBB3ModuleScpiCEnums,
     getBB3ModuleScpiCommands,
+    getBB3ModuleScpiEnumMemberName,
+    getBB3ModuleScpiEnumTypeName,
     getBB3ModuleScpiEnums,
     getScpiAddressing,
     getScpiAddressingKindValue,
@@ -69,6 +72,8 @@ import {
     getUnitValue,
     getWireTypeMask
 } from "project-editor/features/scpi/scpi-wire";
+
+import { getBB3ModulePageContractMessages } from "project-editor/features/bb3-module-metadata/bb3-module-contract";
 
 const DEFAULT_SCPI_MAX_MESSAGE_SIZE = 1024;
 
@@ -231,8 +236,11 @@ export class BB3ModuleMetadata extends EezObject {
                 }
             }
 
+            messages.push(...getBB3ModulePageContractMessages(project));
+
             // the names the generated C declares for the fields, groups,
-            // structures and actions
+            // structures, enums and actions (module_fields.h), and for the
+            // SCPI enums (module_scpi.h): a module source includes both
             const names = new Set<string>();
             for (const { name, object: owner } of [
                 ...getBB3ModuleFieldCNames(
@@ -242,7 +250,17 @@ export class BB3ModuleMetadata extends EezObject {
                 ...actions.map(action => ({
                     name: getBB3ModuleActionCName(action),
                     object: action
-                }))
+                })),
+                ...getBB3ModuleScpiCEnums(project).flatMap(scpiEnum => [
+                    {
+                        name: getBB3ModuleScpiEnumTypeName(scpiEnum),
+                        object: scpiEnum
+                    },
+                    ...scpiEnum.members.map(member => ({
+                        name: getBB3ModuleScpiEnumMemberName(scpiEnum, member),
+                        object: scpiEnum
+                    }))
+                ])
             ]) {
                 if (names.has(name)) {
                     messages.push(

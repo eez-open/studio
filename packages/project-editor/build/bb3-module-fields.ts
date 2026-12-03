@@ -9,7 +9,8 @@
 // BB3_FIELDS_CONFIG and BB3_FIRMWARE_INFO_INIT in bb3-module.h.
 //   BB3_MODULE_FIELDS_DECL - identity of the module (for the description of the
 //                     firmware), index enum, the structures and the index
-//                     macros of the groups, module_fields_t (one member per
+//                     macros of the groups, the enums of the project,
+//                     module_fields_t (one member per
 //                     variable), the declarations of module_fields and
 //                     module_field_defs, and the ids of the module actions
 //                     (features/action/bb3-module-action.ts)
@@ -34,6 +35,9 @@ import { BB3_MODULE_METADATA_VERSION } from "project-editor/features/bb3-module-
 import { isBB3ModuleFieldSampled } from "project-editor/features/variable/bb3-module-field-unit";
 import {
     type BB3ModuleField,
+    getBB3ModuleCEnums,
+    getBB3ModuleEnumMemberName,
+    getBB3ModuleEnumTypeName,
     getBB3ModuleFieldArrayCount,
     getBB3ModuleFieldCountOfStructure,
     getBB3ModuleFieldGroupName,
@@ -358,7 +362,7 @@ ${groups.join("\n\n")}
 `
             : ""
     }
-typedef struct {
+${buildEnums(project)}typedef struct {
 ${members.join("\n")}
 } module_fields_t;
 
@@ -371,6 +375,34 @@ extern module_fields_t module_fields;
 // type, direction, flags, size, offset, update period, min and max of each
 // field, for the runtime
 extern const bb3_field_def_t module_field_defs[MODULE_NUM_FIELDS];${buildActions(project)}`;
+}
+
+// The enums of the project, only if it has them
+function buildEnums(project: Project) {
+    const enums = getBB3ModuleCEnums(project);
+    if (enums.length == 0) {
+        return "";
+    }
+
+    return `// The enums of the project (Variables): the values of the fields that hold
+// one, the same values the flows of the project use.
+
+${enums
+    .map(
+        enumObject => `typedef enum {
+${enumObject.members
+    .map(
+        member =>
+            `${TAB}${getBB3ModuleEnumMemberName(enumObject, member)} = ${
+                member.value
+            }`
+    )
+    .join(",\n")}
+} ${getBB3ModuleEnumTypeName(enumObject)};`
+    )
+    .join("\n\n")}
+
+`;
 }
 
 // The ids of the module actions, only if the project has them

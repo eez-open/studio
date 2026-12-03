@@ -9,7 +9,10 @@ import type {
     ScpiParameterType,
     ScpiResponseType
 } from "project-editor/features/scpi/scpi";
-import type { ScpiEnum } from "project-editor/features/scpi/enum";
+import type {
+    ScpiEnum,
+    ScpiEnumMember
+} from "project-editor/features/scpi/enum";
 import type { Project } from "project-editor/project/project";
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -128,18 +131,51 @@ export const BB3_RUNTIME_COMMAND_HEADERS = [
     "*RST"
 ];
 
-// The short forms of a header without the suffixes: without and with the
-// optional mnemonics, e.g. "SYST:EVEN?" and "SYST:EVEN:NEXT?" for
-// "SYSTem:EVENt[:NEXT]?".
-function getScpiShortForms(header: string) {
-    const shortForm = (text: string) =>
-        text
-            .replace(/<n>|#/g, "")
-            .replace(/[a-z0-9]/g, "")
-            .toUpperCase();
+// The header with each choice of its optional parts, e.g. "SYSTem:EVENt?" and
+// "SYSTem:EVENt:NEXT?" for "SYSTem:EVENt[:NEXT]?".
+function expandScpiOptionalParts(header: string): string[] {
+    const open = header.indexOf("[");
+    if (open == -1) {
+        return [header];
+    }
+
+    let close = -1;
+    let depth = 0;
+    for (let i = open; i < header.length; i++) {
+        if (header[i] == "[") {
+            depth++;
+        } else if (header[i] == "]" && --depth == 0) {
+            close = i;
+            break;
+        }
+    }
+    if (close == -1) {
+        return [header.replace(/\[/g, "")];
+    }
+
+    const before = header.substring(0, open);
+    const inside = header.substring(open + 1, close);
+    const after = header.substring(close + 1);
     return [
-        shortForm(header.replace(/\[[^\]]*\]/g, "")),
-        shortForm(header.replace(/[\[\]]/g, ""))
+        ...expandScpiOptionalParts(before + after),
+        ...expandScpiOptionalParts(before + inside + after)
+    ];
+}
+
+// The short forms of a header without the suffixes, one for each choice of
+// its optional parts, e.g. "SYST:EVEN?" and "SYST:EVEN:NEXT?" for
+// "SYSTem:EVENt[:NEXT]?".
+export function getScpiShortForms(header: string) {
+    return [
+        ...new Set(
+            expandScpiOptionalParts(header.trim()).map(form =>
+                form
+                    .replace(/<n>|#/g, "")
+                    .replace(/[a-z0-9]/g, "")
+                    .replace(/^:/, "")
+                    .toUpperCase()
+            )
+        )
     ];
 }
 
@@ -148,6 +184,91 @@ export function findBB3RuntimeCommandHeader(header: string) {
     const forms = getScpiShortForms(header);
     return BB3_RUNTIME_COMMAND_HEADERS.find(runtimeHeader =>
         getScpiShortForms(runtimeHeader).some(form => forms.includes(form))
+    );
+}
+
+// The enums of the commands BB3+ itself sends (its trigger settings, its
+// function generator and its list editor). BB3+ knows a member by the short
+// form of its name (TRIGGER_MODE_MNEMONICS and TRIGGER_ON_LIST_STOP_MNEMONICS
+// in power_channels.h, WAVEFORM_MNEMONICS and SOURCE_FUNCTIONS in
+// function_generator.cpp of BB3+). The values of the members are the ones of
+// cType in bb3-protocol.h, which the module runtime uses; an enum without a
+// cType has the values the module chooses. The enum of a module has the
+// members the module supports. headers: the short forms of the commands, the
+// query is the same with '?'.
+export interface BB3StandardEnum {
+    cType?: string;
+    headers: string[];
+    members: { name: string; value?: number }[];
+}
+
+export const BB3_STANDARD_ENUMS: BB3StandardEnum[] = [
+    {
+        cType: "bb3_trigger_mode_t",
+        headers: ["VOLT:MODE", "CURR:MODE", "SOUR:DIG:MODE"],
+        members: [
+            { name: "FIX", value: 0 },
+            { name: "LIST", value: 1 },
+            { name: "STEP", value: 2 },
+            { name: "FUNC", value: 3 }
+        ]
+    },
+    {
+        cType: "bb3_list_stop_t",
+        headers: ["TRIG:EXIT:COND"],
+        members: [
+            { name: "OFF", value: 0 },
+            { name: "FIRS", value: 1 },
+            { name: "LAST", value: 2 },
+            { name: "STAN", value: 3 }
+        ]
+    },
+    {
+        cType: "bb3_waveform_shape_t",
+        headers: [
+            "VOLT:FUNC:SHAP",
+            "CURR:FUNC:SHAP",
+            "SOUR:DIG:FUNC:SHAP"
+        ],
+        members: [
+            { name: "NONE", value: 0 },
+            { name: "DC", value: 1 },
+            { name: "SIN", value: 2 },
+            { name: "HALF", value: 3 },
+            { name: "FULL", value: 4 },
+            { name: "TRI", value: 5 },
+            { name: "SQU", value: 6 },
+            { name: "PULS", value: 7 },
+            { name: "SAWT", value: 8 },
+            { name: "ARB", value: 9 }
+        ]
+    },
+    {
+        headers: ["SOUR:FUNC"],
+        members: [{ name: "VOLT" }, { name: "CURR" }]
+    }
+];
+
+// the standard enum of the command or of its query, undefined if none
+export function findBB3StandardEnum(header: string) {
+    const forms = getScpiShortForms(header.trim().replace(/\?$/, ""));
+    return BB3_STANDARD_ENUMS.find(standardEnum =>
+        standardEnum.headers.some(standardHeader =>
+            forms.includes(standardHeader)
+        )
+    );
+}
+
+// the member of the standard enum BB3+ takes the member of a module enum for
+// (its short or its long form, as BB3+ matches a mnemonic), undefined if none
+export function findBB3StandardEnumMember(
+    standardEnum: BB3StandardEnum,
+    memberName: string
+) {
+    const longForm = memberName.trim().toUpperCase();
+    const shortForm = memberName.trim().replace(/[a-z]/g, "");
+    return standardEnum.members.find(
+        member => member.name == shortForm || member.name == longForm
     );
 }
 
@@ -423,4 +544,54 @@ export function getBB3ModuleScpiCommands(project: Project) {
 
 export function getBB3ModuleScpiEnums(project: Project): ScpiEnum[] {
     return project.scpi ? project.scpi.enums : [];
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// The names of the SCPI enums in the generated C (build/bb3-module-scpi.ts).
+
+// The words of a project name as the words of a C name in lower case, e.g.
+// "digital_range" for "DigitalRange" and "current_0_5_a" for
+// "Current [0 - 5 A]".
+export function getBB3ModuleCWords(name: string) {
+    return name
+        .trim()
+        .replace(/([a-z\d])([A-Z])/g, "$1_$2")
+        .replace(/[^A-Za-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .toLowerCase();
+}
+
+// an enum: scpi_<enum>_t
+export function getBB3ModuleScpiEnumTypeName(scpiEnum: ScpiEnum) {
+    return `scpi_${getBB3ModuleCWords(scpiEnum.name)}_t`;
+}
+
+// A member: SCPI_<ENUM>_<MEMBER>, with the long form of the member, e.g.
+// SCPI_DIGITAL_RANGE_HIGH and SCPI_TRIGGER_MODE_FUNCGEN ("FUNCgen").
+export function getBB3ModuleScpiEnumMemberName(
+    scpiEnum: ScpiEnum,
+    member: ScpiEnumMember
+) {
+    return `SCPI_${getBB3ModuleCWords(scpiEnum.name)}_${(member.name || "")
+        .trim()
+        .replace(/[^A-Za-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "")}`.toUpperCase();
+}
+
+// the value of a member, undefined if it is not an integer
+export function getBB3ModuleScpiEnumMemberValue(member: ScpiEnumMember) {
+    const text = (member.value || "").trim();
+    return /^[+-]?\d+$/.test(text) ? parseInt(text, 10) : undefined;
+}
+
+// The enums the generated C declares: the ones with members that all have an
+// integer value (the project check reports the others where they are used).
+export function getBB3ModuleScpiCEnums(project: Project) {
+    return getBB3ModuleScpiEnums(project).filter(
+        scpiEnum =>
+            scpiEnum.members.length > 0 &&
+            scpiEnum.members.every(
+                member => getBB3ModuleScpiEnumMemberValue(member) != undefined
+            )
+    );
 }

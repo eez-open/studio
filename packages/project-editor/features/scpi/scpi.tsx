@@ -62,6 +62,7 @@ import {
     getWireTypeMask,
     parseSpecialValues
 } from "project-editor/features/scpi/scpi-wire";
+import { getBB3ModuleScpiCommandContractMessages } from "project-editor/features/bb3-module-metadata/bb3-module-contract";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -1250,6 +1251,17 @@ export class ScpiCommand extends EezObject {
                     propertyInvalidValueMessage(command, "timeoutMs")
                 );
             }
+
+            messages.push(
+                ...getBB3ModuleScpiCommandContractMessages(
+                    project,
+                    command,
+                    getChildOfObject(
+                        command,
+                        command.isQuery ? "response" : "parameters"
+                    )
+                )
+            );
 
             if (getScpiAddressing(command).kind == "bb3") {
                 messages.push(

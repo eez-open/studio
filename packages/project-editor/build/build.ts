@@ -43,6 +43,7 @@ import { generateSourceCodeForEezFramework } from "project-editor/lvgl/build";
 import { cleanupSourceFile } from "project-editor/build/cleanup-c-source-files";
 import { generateSourceCodeForEezGuiLite } from "project-editor/eez-gui-lite/build";
 import { getIdErrors } from "project-editor/project/ids";
+import { getBB3ModuleContractMessages } from "project-editor/features/bb3-module-metadata/bb3-module-contract";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -563,6 +564,25 @@ async function buildOne(
             throw new BuildException(
                 "The project can't be built until the IDs are fixed"
             );
+        }
+
+        // a module that breaks what BB3+ takes for granted would be misread
+        // by BB3+ without an error: no build
+        if (project.bb3ModuleMetadata) {
+            const contractMessages = getBB3ModuleContractMessages(project);
+            if (contractMessages.length > 0) {
+                for (const message of contractMessages) {
+                    OutputSections.write(
+                        Section.OUTPUT,
+                        MessageType.ERROR,
+                        message.text,
+                        message.object
+                    );
+                }
+                throw new BuildException(
+                    "The module can't be built until it has what BB3+ expects"
+                );
+            }
         }
 
         let sectionNames: string[] | undefined = undefined;

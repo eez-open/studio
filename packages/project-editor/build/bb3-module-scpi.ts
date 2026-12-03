@@ -1,5 +1,6 @@
 // Generates the SCPI commands of a module (no libscpi needed):
-//   BB3_MODULE_SCPI_DECL - handler prototypes
+//   BB3_MODULE_SCPI_DECL - the enums of the SCPI section and the handler
+//                          prototypes
 //   BB3_MODULE_SCPI_DEF  - command ids and the dispatch (parameter checks)
 // The runtime (request reassembly, decoding, response encoding) is in
 // bb3-module.c. The module implements one handler per command, BB3+ does all
@@ -19,7 +20,12 @@ import {
     SCPI_WIRE_TYPE_RAW,
     SCPI_WIRE_TYPE_STRING,
     ScpiAddressingInfo,
+    getBB3ModuleScpiCEnums,
     getBB3ModuleScpiCommands,
+    getBB3ModuleScpiEnumMemberName,
+    getBB3ModuleScpiEnumMemberValue,
+    getBB3ModuleScpiEnumTypeName,
+    getEnumeration,
     getScpiAddressing,
     getScpiCommandNumSuffixes,
     getScpiCommandPattern,
@@ -148,6 +154,8 @@ interface ParamInfo {
     // C name, undefined if not passed to the handler
     cName?: string;
     wireTypes: number[];
+    // the C type of the enum of a CHOICE, undefined if the enum is not declared
+    enumTypeName?: string;
     // not always sent to the module
     isOptional: boolean;
     isList: boolean;
@@ -168,7 +176,11 @@ interface CommandInfo {
     params: ParamInfo[];
 }
 
-function getCommandInfo(command: ScpiCommand, id: number): CommandInfo {
+function getCommandInfo(
+    command: ScpiCommand,
+    id: number,
+    enumTypeNames: Map<string, string>
+): CommandInfo {
     const addressing = getScpiAddressing(command);
     const used = new Set<string>();
 
@@ -193,6 +205,9 @@ function getCommandInfo(command: ScpiCommand, id: number): CommandInfo {
                     : toCIdentifier(parameter.name, used),
             wireTypes: getWireTypes(
                 getWireTypeMask(parameter.type, specialMask != 0)
+            ),
+            enumTypeName: enumTypeNames.get(
+                getEnumeration(parameter.type) ?? ""
             ),
             isOptional: !!parameter.isOptional && !addressingChannelList,
             isList: parameter.repeat == "list",
@@ -257,7 +272,11 @@ function getHandlerComment(info: CommandInfo) {
             continue;
         }
         const types = param.wireTypes
-            .map(wireType => WIRE_TYPES[wireType].name)
+            .map(wireType =>
+                wireType == SCPI_WIRE_TYPE_CHOICE && param.enumTypeName
+                    ? `${WIRE_TYPES[wireType].name} (${param.enumTypeName})`
+                    : WIRE_TYPES[wireType].name
+            )
             .join(" | ");
         let description = types;
         if (param.isList) {
@@ -279,6 +298,36 @@ function getHandlerComment(info: CommandInfo) {
 
 ////////////////////////////////////////////////////////////////////////////////
 
+// The enums of the SCPI section: the values a handler gets for a CHOICE
+// parameter and gives to bb3_scpi_result_choice.
+function buildEnums(project: Project) {
+    const enums = getBB3ModuleScpiCEnums(project);
+    if (enums.length == 0) {
+        return "";
+    }
+
+    return `// The enums of the SCPI section of the project: a handler gets a CHOICE
+// parameter as the value of the member, and a query gives the value of the
+// member to bb3_scpi_result_choice.
+${enums
+    .map(
+        scpiEnum => `typedef enum {
+${scpiEnum.members
+    .map(
+        member =>
+            `    ${getBB3ModuleScpiEnumMemberName(
+                scpiEnum,
+                member
+            )} = ${getBB3ModuleScpiEnumMemberValue(member)}`
+    )
+    .join(",\n")}
+} ${getBB3ModuleScpiEnumTypeName(scpiEnum)};`
+    )
+    .join("\n\n")}
+
+`;
+}
+
 function buildDecl(project: Project, infos: CommandInfo[]) {
     const maxMessageSize =
         (project.bb3ModuleMetadata &&
@@ -287,7 +336,7 @@ function buildDecl(project: Project, infos: CommandInfo[]) {
 
     return `#define MODULE_SCPI_MAX_MESSAGE_SIZE ${maxMessageSize}
 
-// Called by bb3_tick (bb3-module.c) for a received command: reads its
+${buildEnums(project)}// Called by bb3_tick (bb3-module.c) for a received command: reads its
 // parameters and calls its handler.
 int module_scpi_dispatch(bb3_scpi_req_t *req, bb3_scpi_command_t *command);
 
@@ -407,8 +456,15 @@ export function buildBB3ModuleScpi(project: Project, sectionNames: string[] | un
         return result;
     }
 
+    const enumTypeNames = new Map(
+        getBB3ModuleScpiCEnums(project).map(scpiEnum => [
+            scpiEnum.name,
+            getBB3ModuleScpiEnumTypeName(scpiEnum)
+        ])
+    );
+
     const infos = getBB3ModuleScpiCommands(project).map((command, id) =>
-        getCommandInfo(command, id)
+        getCommandInfo(command, id, enumTypeNames)
     );
 
     if (wantDecl) {
