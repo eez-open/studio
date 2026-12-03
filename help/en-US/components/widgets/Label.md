@@ -14,6 +14,10 @@ Text to be displayed.
 
 Here we can choose whether the `Text` property will be calculated from the Expression.
 
+## Use static text
+
+This property is shown only when `Text type` is `Literal` and `Long mode` is not `DOT`. If checked (default), the generated source code sets the text with `lv_label_set_text_static`: LVGL uses the text where it is in the program memory instead of making a copy of it in RAM. Uncheck it when LVGL has to process the text, e.g. when `LV_USE_ARABIC_PERSIAN_CHARS` is enabled in `lv_conf.h`, because Arabic and Persian characters are processed only in a copied text.
+
 ## Preview value
 
 This is optional property. If specified then the content of the Label in the project editor will be this value not the expression entered in Text property.

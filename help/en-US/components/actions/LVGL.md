@@ -284,6 +284,8 @@ List of actions to be executed. The following actions are available:
   - *Relative*: Determines whether `Start` and `End` values are relative to the current value or are absolute values.
   - *Instant*: If checked apply the start value immediately, otherwise apply the start value after a delay when the animation really starts
   - *Path*: The animation path
+  - *Repeat count*: How many times to repeat the animation after the first run: 0 = play once, -1 = repeat forever
+  - *Playback*: If checked the animation plays in reverse when the forward run finishes (ping-pong), using the same duration
 
 - **Anim Y**: Animate the y coordinate of the object
   - *Object*: The object to animate
@@ -294,6 +296,8 @@ List of actions to be executed. The following actions are available:
   - *Relative*: Determines whether `Start` and `End` values are relative to the current value or are absolute values.
   - *Instant*: If checked apply the start value immediately, otherwise apply the start value after a delay when the animation really starts
   - *Path*: The animation path
+  - *Repeat count*: How many times to repeat the animation after the first run: 0 = play once, -1 = repeat forever
+  - *Playback*: If checked the animation plays in reverse when the forward run finishes (ping-pong), using the same duration
 
 - **Anim Width**: Animate the width of the object
   - *Object*: The object to animate
@@ -304,6 +308,8 @@ List of actions to be executed. The following actions are available:
   - *Relative*: Determines whether `Start` and `End` values are relative to the current value or are absolute values.
   - *Instant*: If checked apply the start value immediately, otherwise apply the start value after a delay when the animation really starts
   - *Path*: The animation path
+  - *Repeat count*: How many times to repeat the animation after the first run: 0 = play once, -1 = repeat forever
+  - *Playback*: If checked the animation plays in reverse when the forward run finishes (ping-pong), using the same duration
 
 - **Anim Height**: Animate the height of the object
   - *Object*: The object to animate
@@ -314,6 +320,8 @@ List of actions to be executed. The following actions are available:
   - *Relative*: Determines whether `Start` and `End` values are relative to the current value or are absolute values.
   - *Instant*: If checked apply the start value immediately, otherwise apply the start value after a delay when the animation really starts
   - *Path*: The animation path
+  - *Repeat count*: How many times to repeat the animation after the first run: 0 = play once, -1 = repeat forever
+  - *Playback*: If checked the animation plays in reverse when the forward run finishes (ping-pong), using the same duration
 
 - **Anim Opacity**: Animate the opacity of the object
   - *Object*: The object to animate
@@ -324,6 +332,8 @@ List of actions to be executed. The following actions are available:
   - *Relative*: Determines whether `Start` and `End` values are relative to the current value or are absolute values.
   - *Instant*: If checked apply the start value immediately, otherwise apply the start value after a delay when the animation really starts
   - *Path*: The animation path
+  - *Repeat count*: How many times to repeat the animation after the first run: 0 = play once, -1 = repeat forever
+  - *Playback*: If checked the animation plays in reverse when the forward run finishes (ping-pong), using the same duration
 
 - **Anim Image Zoom**: Animate the zoom of the image
   - *Object*: The object to animate
@@ -334,6 +344,8 @@ List of actions to be executed. The following actions are available:
   - *Relative*: Determines whether `Start` and `End` values are relative to the current value or are absolute values.
   - *Instant*: If checked apply the start value immediately, otherwise apply the start value after a delay when the animation really starts
   - *Path*: The animation path
+  - *Repeat count*: How many times to repeat the animation after the first run: 0 = play once, -1 = repeat forever
+  - *Playback*: If checked the animation plays in reverse when the forward run finishes (ping-pong), using the same duration
 
 - **Anim Image Angle**: Animate the angle of the image
   - *Object*: The object to animate
@@ -344,6 +356,8 @@ List of actions to be executed. The following actions are available:
   - *Relative*: Determines whether `Start` and `End` values are relative to the current value or are absolute values.
   - *Instant*: If checked apply the start value immediately, otherwise apply the start value after a delay when the animation really starts
   - *Path*: The animation path
+  - *Repeat count*: How many times to repeat the animation after the first run: 0 = play once, -1 = repeat forever
+  - *Playback*: If checked the animation plays in reverse when the forward run finishes (ping-pong), using the same duration
 
 
 # INPUTS

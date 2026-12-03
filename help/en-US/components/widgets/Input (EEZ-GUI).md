@@ -24,6 +24,10 @@ If `Input type` is set to `Number` then this number represents the minimum numbe
 
 If `Input type` is set to `Number` then this number represents the maximum number that needs to be entered, and if it is set to `Text` then this property represents the maximum number of characters that need to be entered.
 
+## Default value
+
+If `Input type` is set to `Number` then this property defines the default number, in `Unit` like `Min` and `Max`. The firmware can offer it when the number is entered, e.g. the number keypad of BB3+ sets it with its default key.
+
 ## Precision
 
 If `Input type` is set to `Number` then this property defines the precision of the entered number. If a number with higher precision (more decimal places) is entered, then the number will be rounded to this precision. For example if we set it to `0.01` then the number will be rounded to two decimal places.
@@ -32,9 +36,48 @@ If `Input type` is set to `Number` then this property defines the precision of t
 
 If `Input type` is set to `Number` then this property defines the unit that will be used, i.e. printed to the right of the numerical value.
 
+## Display unit
+
+If `Input type` is set to `Number` then this property defines the unit in which the number is shown in the Widget, as an expression with the name of a unit, e.g. `"mA"`. The number is shown with the decimals of `Precision` in that unit, and it is not scaled to another unit, e.g. with `Unit` set to `A`, `Precision` to `0.001` and `Display unit` to `"mA"`, the number `0.123` is shown as `123 mA`. If not set, the number is shown in `Unit`. The number is still entered in `Unit`.
+
+## Info
+
+If `Input type` is set to `Number` then this property is a text (an expression) that describes the number, e.g. `"Output voltage"`. The firmware can show it while the number is entered, e.g. the number keypad of BB3+ shows it in its info line, before the range `[Min - Max]`.
+
 ## Password
 
 If `Input type` is set to `Text` and a password is entered, then this property should be enabled so that `*` is displayed instead of characters when entering the password.
+
+## Label
+
+A text (an expression) drawn above the value, or left of it (see `Label position`), in `Label style`, e.g. the name of the value.
+
+## Label position
+
+Where `Label` is drawn:
+
+-   `Top` – above the value (default). The label is aligned horizontally by `Label style`.
+-   `Left` – at the left of the Widget, and the value in the rest of the Widget. The label and the value are centered on each other vertically. A value that doesn't fit is cut, so it is never drawn over the label.
+
+## Icon
+
+A text (an expression) drawn at the left of the Widget, before the label and the value, in the font and the color of `Icon style`, usually a glyph of an icon font. The icon is centered in a square of the height of its font. An empty text means no icon.
+
+## Trailing icon
+
+Like `Icon`, but drawn at the right of the Widget, after the value, in `Trailing icon style`.
+
+## Label style
+
+Style used to render `Label`: its font, its color and its padding, and with `Label position` set to `Top` also its horizontal alignment. The bottom padding is the gap between the label and the top of the digits of the value. If not set, the label is drawn in the font and the color of the `Default style`.
+
+## Icon style
+
+Style used to render `Icon`: its font and its color, and its left and right padding as the space around the icon (the gap to the next part of the Widget). The style is added when `Icon` is set. If not set, the `Default style` is used.
+
+## Trailing icon style
+
+Style used to render `Trailing icon`: its font and its color, and its left and right padding as the space around the icon. The style is added when `Trailing icon` is set. If not set, the `Default style` is used.
 
 # INPUTS [EMPTY]
 

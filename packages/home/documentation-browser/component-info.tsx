@@ -4,6 +4,7 @@ import { makeObservable, observable, runInAction } from "mobx";
 import {
     IObjectClassInfo,
     PropertyInfo,
+    isPropertyDisabled,
     setParent
 } from "project-editor/core/object";
 
@@ -25,6 +26,8 @@ export class ParentComponentInfo {
     markdown?: MarkdownData;
 
     constructor(
+        // "Widget", "LVGLWidget", "ActionComponent" or "Component"
+        public className: string,
         public properties: IComponentInfoProperty[],
         public parent: ParentComponentInfo | undefined
     ) {
@@ -67,6 +70,10 @@ export class ComponentInfo {
 
     componentClass: IObjectClassInfo;
 
+    // the component made in the template project of each project type of
+    // the component
+    componentObjects: Component[];
+
     constructor() {}
 
     makeObservable() {
@@ -89,12 +96,36 @@ export class ComponentInfo {
         return name;
     }
 
+    // A property of the Widget class that is disabled in every project type
+    // of the component (e.g. Variant: only in the EEZ-GUI projects, Output
+    // widget handle: only in the Dashboard projects) is not documented for
+    // it. Only the Widget class: a property of the Component class can also
+    // be disabled by a setting of the template project (Inputs, Outputs and
+    // Catch error without flow support).
+    isParentPropertyDocumented(
+        parentComponentInfo: ParentComponentInfo,
+        property: IComponentInfoProperty
+    ) {
+        return (
+            parentComponentInfo.className != "Widget" ||
+            this.componentObjects.some(
+                componentObject =>
+                    !isPropertyDisabled(componentObject, property.metaInfo)
+            )
+        );
+    }
+
     get allProperties() {
         const getParentProperties = (
             parentComponentInfo: ParentComponentInfo
         ): IComponentInfoProperty[] => {
             return [
-                ...parentComponentInfo.properties,
+                ...parentComponentInfo.properties.filter(property =>
+                    this.isParentPropertyDocumented(
+                        parentComponentInfo,
+                        property
+                    )
+                ),
                 ...(parentComponentInfo.parent
                     ? getParentProperties(parentComponentInfo.parent)
                     : [])

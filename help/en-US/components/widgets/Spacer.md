@@ -6,6 +6,9 @@ It has no style. Use the `Rectangle` Widget for a place filled with a color and 
 
 # PROPERTIES [EMPTY]
 
+## Style [EMPTY]
+
+
 # INPUTS [EMPTY]
 
 # OUTPUTS [EMPTY]

@@ -414,7 +414,11 @@ class Model {
                     }
                 }
             } else {
-                parentInfo = new ParentComponentInfo(properties, parent);
+                parentInfo = new ParentComponentInfo(
+                    className,
+                    properties,
+                    parent
+                );
 
                 this.parentInfoMap.set(className, parentInfo);
             }
@@ -488,6 +492,7 @@ class Model {
                     componentInfo.outputs = [];
 
                     componentInfo.componentClass = componentClass;
+                    componentInfo.componentObjects = [];
                 }
 
                 return componentInfo;
@@ -579,6 +584,8 @@ class Model {
             const componentInfo = await getOrCreateComponentInfo();
 
             function register(componentObject: Component) {
+                componentInfo.componentObjects.push(componentObject);
+
                 componentInfo.properties.push(
                     ...getClassProperties(
                         componentClass.objectClass.classInfo,

@@ -210,6 +210,8 @@ const resizingProperty: PropertyInfo = {
     propertyGridGroup: geometryGroup,
     propertyGridRowComponent: ResizingProperty,
     skipSearch: true,
+    // the LVGL pages have no "Scale to fit"
+    disabled: (widget: Widget) => isLVGLProject(widget),
     hideInPropertyGrid: (widget: Widget) =>
         hasCompactGeometry(widget) || isResizingHidden(widget)
 };
@@ -3332,6 +3334,8 @@ export class Widget extends Component {
                 displayName: "Grow",
                 type: PropertyType.Boolean,
                 propertyGridGroup: geometryGroup,
+                // rows and columns are only in the EEZ-GUI projects
+                disabled: (widget: Widget) => !isEezGuiProject(widget),
                 hideInPropertyGrid: (widget: Widget) =>
                     !getLayoutParent(widget)
             },
@@ -3348,6 +3352,7 @@ export class Widget extends Component {
                     { id: "baseline", label: "Baseline" }
                 ],
                 propertyGridGroup: geometryGroup,
+                disabled: (widget: Widget) => !isEezGuiProject(widget),
                 hideInPropertyGrid: (widget: Widget) =>
                     !getLayoutParent(widget)
             },
@@ -3489,6 +3494,9 @@ export class Widget extends Component {
                     name: "tabTitle",
                     type: PropertyType.MultilineText,
                     propertyGridGroup: layoutGroup,
+                    // the Docking Manager layout is only in the Dashboard
+                    // projects
+                    disabled: isNotDashboardProject,
                     hideInPropertyGrid: (widget: Widget) => {
                         const projectStore =
                             ProjectEditor.getProjectStore(widget);
