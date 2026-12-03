@@ -1668,7 +1668,7 @@ export async function generateSourceCodeForEezGuiLite(project: Project, destinat
     );
     await writeTextFile(
         destinationFolderPath + "/eez-gui-lite.c",
-        addGeneratedFileNote(project, "eez-gui-lite.c", eezGuiLiteC)
+        addGeneratedFileNote(project, "eez-gui-lite.c", eezGuiLiteC, false)
     );
 
     const eezGuiLiteH = await fs.promises.readFile(
@@ -1677,6 +1677,6 @@ export async function generateSourceCodeForEezGuiLite(project: Project, destinat
     );
     await writeTextFile(
         destinationFolderPath + "/eez-gui-lite.h",
-        addGeneratedFileNote(project, "eez-gui-lite.h", eezGuiLiteH)
+        addGeneratedFileNote(project, "eez-gui-lite.h", eezGuiLiteH, false)
     );
 }
