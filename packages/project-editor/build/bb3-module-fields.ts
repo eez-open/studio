@@ -1,8 +1,9 @@
 // Generates the BB3 module fields of a BB3 module: the global variables of the
-// project with the "Module field" switch on, exchanged with BB3+ as module fields (tag
-// BB3_MODULE_FIELD_TAG_START + index). A variable whose type is a BB3 field
-// structure or an array (a group) is many fields, one per scalar in it, with
-// consecutive indices (features/variable/bb3-module-field-groups.ts). The
+// project with the "Module field" switch on, exchanged with BB3+ as module
+// fields (the record tag BB3_RECORD_TAG_MODULE_FIELD_START + index). A variable
+// whose type is a BB3 field structure or an array (a group) is many fields, one
+// per scalar in it, with consecutive indices
+// (features/variable/bb3-module-field-groups.ts). The
 // module firmware passes these definitions to the generic runtime bb3-module.c
 // (eez-bb3plus-cm5-firmware/modules/interface) in bb3_config_t, see
 // BB3_FIELDS_CONFIG and BB3_FIRMWARE_INFO_INIT in bb3-module.h.
@@ -318,7 +319,7 @@ function buildDecl(project: Project, variables: Variable[]) {
 
 ${buildIdentity(project)}
 
-// index of each field, its tag on the wire is BB3_MODULE_FIELD_TAG(index)${
+// index of each field, its tag on the wire is BB3_RECORD_TAG_MODULE_FIELD(index)${
         groups.length > 0 ? `; the fields of a group are\n// in the comments, see the index macro of the group` : ""
     }
 ${

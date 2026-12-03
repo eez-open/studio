@@ -82,10 +82,10 @@ function buildBB3ModuleFieldTags(assets: Assets) {
         }
         fieldTags.push(
             `${TAB}${getName(
-                "BB3_MODULE_FIELD_TAG_",
+                "BB3_RECORD_TAG_MODULE_FIELD_",
                 variables[i],
                 NamingConvention.UnderscoreUpperCase
-            )} = BB3_MODULE_FIELD_TAG_START + ${fieldIndex++}`
+            )} = BB3_RECORD_TAG_MODULE_FIELD_START + ${fieldIndex++}`
         );
     }
 

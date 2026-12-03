@@ -609,15 +609,15 @@ export function makeBB3ModuleFieldProperties(): PropertyInfo[] {
             disabled: disabled("bb3ModuleFieldTrackingRole")
         },
         {
-            name: "bb3ModuleFieldLink",
-            displayName: "Link (copied to the coupled module)",
+            name: "bb3ModuleFieldCoupling",
+            displayName: "Coupling (copied to the coupled module)",
             type: PropertyType.Enum,
             enumItems: [
                 { id: "leader", label: "Written by the leader" },
                 { id: "follower", label: "Written by the follower" }
             ],
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: disabled("bb3ModuleFieldLink")
+            disabled: disabled("bb3ModuleFieldCoupling")
         }
     ];
 }
@@ -952,7 +952,7 @@ export class BB3ModuleFieldValue extends EezObject {
     bb3ModuleFieldBits: number | undefined;
     bb3ModuleFieldChannel: number | undefined;
     bb3ModuleFieldTrackingRole: string | undefined;
-    bb3ModuleFieldLink: string | undefined;
+    bb3ModuleFieldCoupling: string | undefined;
 
     static classInfo: ClassInfo = {
         properties: [
@@ -972,7 +972,7 @@ export class BB3ModuleFieldValue extends EezObject {
                         : name == "bb3ModuleFieldDirection" ||
                           name == "bb3ModuleFieldUnit" ||
                           name == "bb3ModuleFieldTrackingRole" ||
-                          name == "bb3ModuleFieldLink"
+                          name == "bb3ModuleFieldCoupling"
                         ? PropertyType.Enum
                         : PropertyType.Number,
                 isOptional: true
@@ -1001,7 +1001,7 @@ export class BB3ModuleFieldValue extends EezObject {
             bb3ModuleFieldBits: observable,
             bb3ModuleFieldChannel: observable,
             bb3ModuleFieldTrackingRole: observable,
-            bb3ModuleFieldLink: observable
+            bb3ModuleFieldCoupling: observable
         });
     }
 }
@@ -1060,8 +1060,8 @@ export class Variable extends EezObject {
     // an input-output field that BB3+ copies, while the modules are the
     // leader and the follower of a coupling (series, parallel), from the
     // module with this role ("leader" or "follower") to the field with the
-    // same name in the other one (BB3_FIELD_FLAG_LINK_FROM_...)
-    bb3ModuleFieldLink: string | undefined;
+    // same name in the other one (BB3_FIELD_FLAG_COUPLING_FROM_...)
+    bb3ModuleFieldCoupling: string | undefined;
     // a group: the module field properties set per field (the others come
     // from the members of the structure, for an array of a scalar from the
     // variable)
@@ -1115,7 +1115,7 @@ export class Variable extends EezObject {
             bb3ModuleFieldMin: observable,
             bb3ModuleFieldMax: observable,
             bb3ModuleFieldUpdatePeriod: observable,
-            bb3ModuleFieldLink: observable,
+            bb3ModuleFieldCoupling: observable,
             bb3ModuleFieldValues: observable,
             bb3ScriptLabel: observable,
             bb3ScriptUnit: observable,
@@ -2208,7 +2208,7 @@ export class StructureField extends EezObject implements IStructureField {
     bb3ModuleFieldMin: number | undefined;
     bb3ModuleFieldMax: number | undefined;
     bb3ModuleFieldUpdatePeriod: number | undefined;
-    bb3ModuleFieldLink: string | undefined;
+    bb3ModuleFieldCoupling: string | undefined;
 
     static classInfo: ClassInfo = {
         properties: [
@@ -2390,7 +2390,7 @@ export class StructureField extends EezObject implements IStructureField {
             bb3ModuleFieldMin: observable,
             bb3ModuleFieldMax: observable,
             bb3ModuleFieldUpdatePeriod: observable,
-            bb3ModuleFieldLink: observable
+            bb3ModuleFieldCoupling: observable
         });
     }
 }

@@ -115,7 +115,7 @@ function computeSummary(record: LogRecord): string {
         if (record.type == "frame") {
             return `${text(json.dir)} ${text(json.len)} B: ${text(json.data)}`;
         }
-        if (record.type == "field") {
+        if (record.type == "record") {
             let name = text(json.name) || `tag ${text(json.tag)}`;
             if (typeof json.ch == "number") {
                 name += `[${json.ch}]`;

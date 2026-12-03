@@ -49,7 +49,7 @@ export const BB3_MODULE_FIELD_ELEMENT_PROPERTIES = [
     "bb3ModuleFieldBits",
     "bb3ModuleFieldChannel",
     "bb3ModuleFieldTrackingRole",
-    "bb3ModuleFieldLink"
+    "bb3ModuleFieldCoupling"
 ] as const;
 
 export type BB3ModuleFieldElementProperty =
@@ -77,7 +77,7 @@ export interface BB3ModuleField {
     bb3ModuleFieldMin: number | undefined;
     bb3ModuleFieldMax: number | undefined;
     bb3ModuleFieldUpdatePeriod: number | undefined;
-    bb3ModuleFieldLink: string | undefined;
+    bb3ModuleFieldCoupling: string | undefined;
     // a field of a group: the group variable, undefined for a variable outside
     // a group (the field is the variable)
     group?: Variable;
@@ -140,7 +140,7 @@ export function isBB3ModuleFieldPropertyUnused(
             );
         case "bb3ModuleFieldTrackingRole":
             return field.bb3ModuleFieldDirection == "output";
-        case "bb3ModuleFieldLink":
+        case "bb3ModuleFieldCoupling":
             return field.bb3ModuleFieldDirection != "input-output";
         default:
             return false;
