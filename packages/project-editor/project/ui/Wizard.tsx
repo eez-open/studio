@@ -2238,9 +2238,14 @@ const ProjectTypeComponent = observer(
                         </div>
                         {projectType.keywords && (
                             <div className="EezStudio_NewProjectWizard_ProjectType_Details_Keywords">
-                                {projectType.keywords
-                                    .split(" ")
-                                    .map(keyword => (
+                                {[
+                                    // keywords are used as keys, so without duplicates
+                                    ...new Set(
+                                        projectType.keywords
+                                            .split(" ")
+                                            .filter(keyword => keyword)
+                                    )
+                                ].map(keyword => (
                                         <span
                                             key={keyword}
                                             className="badge bg-info"
