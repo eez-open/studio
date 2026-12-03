@@ -138,14 +138,22 @@ function isAddressingParam(addressing: ScpiAddressingInfo, index: number) {
     return addressing.kind == "power-channel-param" && addressing.index == index;
 }
 
+function isAddressingChannelList(addressing: ScpiAddressingInfo, index: number) {
+    return addressing.kind == "channel-list-param" && addressing.index == index;
+}
+
 interface ParamInfo {
     // index of the parameter on the wire
     index: number;
     // C name, undefined if not passed to the handler
     cName?: string;
     wireTypes: number[];
+    // not always sent to the module
     isOptional: boolean;
     isList: boolean;
+    // the addressing channel list the user may leave out: BB3+ sends the
+    // selected channel then, so the module always gets it
+    selectedIfNotGiven: boolean;
 }
 
 interface CommandInfo {
@@ -174,6 +182,7 @@ function getCommandInfo(command: ScpiCommand, id: number): CommandInfo {
 
     const params = (command.parameters || []).map((parameter, index) => {
         const specialMask = getSpecialValuesMask(parameter.specialValues);
+        const addressingChannelList = isAddressingChannelList(addressing, index);
         return {
             index,
             // the calibration password is checked by BB3+ and not sent
@@ -185,8 +194,9 @@ function getCommandInfo(command: ScpiCommand, id: number): CommandInfo {
             wireTypes: getWireTypes(
                 getWireTypeMask(parameter.type, specialMask != 0)
             ),
-            isOptional: !!parameter.isOptional,
-            isList: parameter.repeat == "list"
+            isOptional: !!parameter.isOptional && !addressingChannelList,
+            isList: parameter.repeat == "list",
+            selectedIfNotGiven: !!parameter.isOptional && addressingChannelList
         };
     });
 
@@ -259,6 +269,8 @@ function getHandlerComment(info: CommandInfo) {
             description += param.isList
                 ? ", optional (count 0 if not given)"
                 : ", optional (NULL if not given)";
+        } else if (param.selectedIfNotGiven) {
+            description += ", the selected channel if not given";
         }
         lines.push(`//   ${param.cName}: ${description}`);
     }
