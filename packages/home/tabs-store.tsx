@@ -387,6 +387,10 @@ export class InstrumentTab implements IHomeTab {
         this.tabs.removeTab(this);
         if (this.editor) {
             this.editor.onTerminate();
+            // the closed tab can stay in the props React keeps on a DOM
+            // element of the tabs view (updated only when other props
+            // change): without the app store it is only this object
+            this.editor = undefined;
         }
     }
 

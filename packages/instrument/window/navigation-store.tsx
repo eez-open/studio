@@ -53,7 +53,6 @@ export class NavigationStore {
             | "_selectedScriptId"
         >(this, {
             _mainNavigationSelectedItem: observable.ref,
-            startPageNavigationItem: computed({ keepAlive: true }),
             navigationItems: computed,
             mainNavigationSelectedItem: computed,
             navigateToHistory: action.bound,
@@ -163,33 +162,39 @@ export class NavigationStore {
         });
     }
 
-    get startPageNavigationItem() {
-        if (this.appStore.instrument.isBB3) {
-            return {
-                id: "start-page",
-                icon: "material:dashboard",
-                title: "Start Page",
-                renderContent: () => {
-                    const { render } =
-                        require("instrument/bb3") as typeof Bb3Module;
-                    return render(this.appStore);
-                },
-                renderToolbarButtons: () => {
-                    const { toolbarButtonsRender } =
-                        require("instrument/bb3") as typeof Bb3Module;
-                    return toolbarButtonsRender(this.appStore);
-                }
-            };
-        }
+    // The start page item (BB3) and the BB3+ items are made once (the kind of
+    // the instrument doesn't change) and kept in plain fields: the selected
+    // item is found among them by identity. Not keepAlive computed values:
+    // they stay subscribed to the instrument, which lives as long as Studio,
+    // so they kept the navigation store and the app store of every closed
+    // instrument tab.
 
-        return undefined;
+    // undefined: not made yet, null: not a BB3
+    private _startPageNavigationItem: INavigationItem | null | undefined;
+
+    get startPageNavigationItem() {
+        if (this._startPageNavigationItem === undefined) {
+            this._startPageNavigationItem = this.appStore.instrument.isBB3
+                ? {
+                      id: "start-page",
+                      icon: "material:dashboard",
+                      title: "Start Page",
+                      renderContent: () => {
+                          const { render } =
+                              require("instrument/bb3") as typeof Bb3Module;
+                          return render(this.appStore);
+                      },
+                      renderToolbarButtons: () => {
+                          const { toolbarButtonsRender } =
+                              require("instrument/bb3") as typeof Bb3Module;
+                          return toolbarButtonsRender(this.appStore);
+                      }
+                  }
+                : null;
+        }
+        return this._startPageNavigationItem ?? undefined;
     }
 
-    // The BB3+ items, made once (the kind of the instrument doesn't change)
-    // and kept in a plain field: the selected item is found among them by
-    // identity. Not a keepAlive computed value: it stays subscribed to the
-    // instrument, which lives as long as Studio, so it kept the items (they
-    // hold the app store) of every closed instrument tab.
     private _bb3PlusNavigationItems:
         | {
               aboveTerminal: INavigationItem[];
@@ -381,12 +386,5 @@ export class NavigationStore {
         }
 
         this.mainHistoryView = undefined;
-
-        // WORKAROUND: for some reason garbage collector doesn't collect this object unless we delete all the properties here
-        for (const propertyName in this) {
-            try {
-                delete this[propertyName];
-            } catch (err) {}
-        }
     }
 }
