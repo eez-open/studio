@@ -16,6 +16,21 @@ export interface INavigationItem {
     renderToolbarButtons: () => JSX.Element;
 }
 
+// A panel docked on the right of the window, beside the sections, or not:
+// the button at the right of the header docks and undocks it.
+export interface IDockablePanel {
+    id: string;
+    // in the button: "Dock <name>", "Undock <name>"
+    name: string;
+    icon: JSX.Element;
+    // observable
+    docked: boolean;
+    setDocked(docked: boolean): void;
+    // not shown while this item is selected: it shows the same
+    hiddenWith?: INavigationItem;
+    renderContent: () => JSX.Element;
+}
+
 export const NavigationItem = observer(
     class NavigationItem extends React.Component<
         {

@@ -1256,6 +1256,44 @@
     gap: 10px;
 }
 
+// docks and undocks the panel on the right of the window (the BB3+
+// display), the color of the icon tray; highlighted while docked
+.EezStudio_ConnectionBar_DockButton {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 12px 0 10px;
+    border: 0;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--bs-body-color);
+    background-color: var(--eez-header-tray);
+    cursor: pointer;
+
+    svg {
+        flex-shrink: 0;
+        width: 18px;
+        height: 18px;
+    }
+
+    &:hover {
+        background-image: linear-gradient(
+            var(--eez-header-tray-hover),
+            var(--eez-header-tray-hover)
+        );
+    }
+
+    &.docked {
+        color: var(--bs-primary-text-emphasis);
+        background-color: var(--bs-primary-bg-subtle);
+    }
+}
+
 .EezStudio_ConnectionBar .EezStudio_InstrumentTools {
     min-height: 0;
     gap: 2px;

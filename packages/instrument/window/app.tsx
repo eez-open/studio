@@ -290,6 +290,32 @@ export const AppBar = observer(
             );
         }
 
+        // docks and undocks the panel on the right of the window
+        renderDockButton() {
+            const panel = this.props.appStore.navigationStore.dockablePanel;
+            if (!panel) {
+                return null;
+            }
+            const docked = panel.docked;
+            return (
+                <button
+                    className={classNames(
+                        "EezStudio_ConnectionBar_DockButton",
+                        { docked }
+                    )}
+                    onClick={() => panel.setDocked(!docked)}
+                    title={
+                        docked
+                            ? `Show the ${panel.name} only in its section`
+                            : `Show the ${panel.name} on the right of the window, beside the other sections`
+                    }
+                >
+                    {panel.icon}
+                    {docked ? `Undock ${panel.name}` : `Dock ${panel.name}`}
+                </button>
+            );
+        }
+
         render() {
             let sendFile;
             if (
@@ -375,6 +401,8 @@ export const AppBar = observer(
                         <Toolbar className="EezStudio_InstrumentTools">
                             {toolbarButtons}
                         </Toolbar>
+
+                        {this.renderDockButton()}
                     </div>
                 </Header>
             );
@@ -450,6 +478,8 @@ export const App = observer(
                 this.props.appStore.navigationStore.navigationItems;
             const selectedItem =
                 this.props.appStore.navigationStore.mainNavigationSelectedItem;
+            const dockablePanel =
+                this.props.appStore.navigationStore.dockablePanel;
             const appBar = this.appBar;
 
             return (
@@ -477,6 +507,20 @@ export const App = observer(
                                               )}
                                     </Body>
                                 ))}
+                                {dockablePanel?.docked && (
+                                    <div
+                                        key={dockablePanel.id}
+                                        className="EezStudio_App_DockedPanel"
+                                        style={
+                                            dockablePanel.hiddenWith ===
+                                            selectedItem
+                                                ? { display: "none" }
+                                                : undefined
+                                        }
+                                    >
+                                        {dockablePanel.renderContent()}
+                                    </div>
+                                )}
                             </HorizontalHeaderWithBody>
                         </Body>
                     </VerticalHeaderWithBody>

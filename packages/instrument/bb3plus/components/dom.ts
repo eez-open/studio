@@ -119,6 +119,7 @@ export const ICONS = {
     trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
     close: "M6 6l12 12M18 6L6 18",
     sidePanel: "M3.5 5h17v14h-17zM15 5v14",
+    dockRight: "M3.5 5h17v14h-17zM15 5v14M6.5 12h5M9.5 9.5L12 12l-2.5 2.5",
     help: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 16.8h.01",
     risingEdge: "M3 18h6l6-12h6",
     fallingEdge: "M3 6h6l6 12h6",
@@ -315,6 +316,13 @@ export function showModal(
     return () => modal.hide();
 }
 
+// What a view asks of the instrument window (index.tsx)
+export interface BB3PlusViewHost {
+    // the display docked on the right of the window, beside the other
+    // sections, or only in the Display section
+    dockDisplay(docked: boolean): void;
+}
+
 // The base of the views: the element shown and the listeners removed by
 // destroy. Studio keeps the views of the sections visited, hidden: while
 // hidden a view isn't updated, the listeners of the changes run when it is
@@ -390,6 +398,23 @@ export class BB3PlusView {
 }
 
 // the state of the push port connection, empty while it is connected
+export function getPushStatus(bb3PlusInstrument: BB3PlusInstrument) {
+    let text = "";
+    let error = false;
+    if (!bb3PlusInstrument.instrumentConnected) {
+        text = "Not connected.";
+    } else if (!bb3PlusInstrument.pushAddress) {
+        text = "Connect over Ethernet (SCPI port 5025) to use the push port.";
+    } else if (bb3PlusInstrument.pushState == "connecting") {
+        text = `Connecting to the push port ${bb3PlusInstrument.pushAddress.port}...`;
+    } else if (bb3PlusInstrument.pushState == "error") {
+        text = `${bb3PlusInstrument.pushError}, trying again...`;
+        error = true;
+    }
+    return { text, error };
+}
+
+// the state of the push port connection, hidden while it is connected
 export class PushStatus {
     element = h("span", { className: "EezStudio_BB3Plus_Status" });
 
@@ -398,20 +423,7 @@ export class PushStatus {
     }
 
     update() {
-        const bb3PlusInstrument = this.bb3PlusInstrument;
-        let text = "";
-        let error = false;
-        if (!bb3PlusInstrument.instrumentConnected) {
-            text = "Not connected.";
-        } else if (!bb3PlusInstrument.pushAddress) {
-            text =
-                "Connect over Ethernet (SCPI port 5025) to use the push port.";
-        } else if (bb3PlusInstrument.pushState == "connecting") {
-            text = `Connecting to the push port ${bb3PlusInstrument.pushAddress.port}...`;
-        } else if (bb3PlusInstrument.pushState == "error") {
-            text = `${bb3PlusInstrument.pushError}, trying again...`;
-            error = true;
-        }
+        const { text, error } = getPushStatus(this.bb3PlusInstrument);
         setText(this.element, text);
         setClass(this.element, "text-danger", error);
         setVisible(this.element, text != "");

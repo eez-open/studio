@@ -23,7 +23,10 @@ import {
 
 import type * as ListsModule from "instrument/window/lists/lists";
 
-import type { INavigationItem } from "instrument/window/navigation";
+import type {
+    INavigationItem,
+    IDockablePanel
+} from "instrument/window/navigation";
 
 import type * as Bb3Module from "instrument/bb3";
 import type * as Bb3PlusModule from "instrument/bb3plus";
@@ -40,6 +43,7 @@ export class NavigationStore {
     listsNavigationItem: INavigationItem;
 
     private _mainNavigationSelectedItem: INavigationItem;
+    private _previousMainNavigationSelectedItem: INavigationItem | undefined;
 
     mainHistoryView: HistoryViewComponent | undefined;
 
@@ -49,10 +53,12 @@ export class NavigationStore {
         makeObservable<
             NavigationStore,
             | "_mainNavigationSelectedItem"
+            | "_previousMainNavigationSelectedItem"
             | "_selectedListId"
             | "_selectedScriptId"
         >(this, {
             _mainNavigationSelectedItem: observable.ref,
+            _previousMainNavigationSelectedItem: observable.ref,
             navigationItems: computed,
             mainNavigationSelectedItem: computed,
             navigateToHistory: action.bound,
@@ -200,6 +206,7 @@ export class NavigationStore {
               aboveTerminal: INavigationItem[];
               belowTerminal: INavigationItem[];
               defaultItem: INavigationItem | undefined;
+              dockablePanel: IDockablePanel | undefined;
           }
         | undefined;
 
@@ -215,7 +222,8 @@ export class NavigationStore {
                 this._bb3PlusNavigationItems = {
                     aboveTerminal: [],
                     belowTerminal: [],
-                    defaultItem: undefined
+                    defaultItem: undefined,
+                    dockablePanel: undefined
                 };
             }
         }
@@ -294,9 +302,26 @@ export class NavigationStore {
         return this.terminalNavigationItem;
     }
 
+    // the item selected before the one selected now
+    get previousMainNavigationSelectedItem() {
+        const item = this._previousMainNavigationSelectedItem;
+        return item && this.navigationItems.indexOf(item) != -1
+            ? item
+            : undefined;
+    }
+
+    // the panel that can be docked on the right of the window
+    get dockablePanel() {
+        return this.bb3PlusNavigationItems.dockablePanel;
+    }
+
     async changeMainNavigationSelectedItem(value: INavigationItem) {
         if (await this.appStore.undoManager.confirmSave()) {
             runInAction(() => {
+                const previous = this.mainNavigationSelectedItem;
+                if (previous != value) {
+                    this._previousMainNavigationSelectedItem = previous;
+                }
                 this._mainNavigationSelectedItem = value;
             });
             return true;

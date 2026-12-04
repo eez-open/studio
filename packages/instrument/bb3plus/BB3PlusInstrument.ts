@@ -412,6 +412,10 @@ interface Settings {
     displayZoom: DisplayZoom;
     // the Display view doesn't send the input to BB3+
     displayViewOnly: boolean;
+    // the display docked on the right of the window, beside the other
+    // sections, and the width of it there
+    displayDocked: boolean;
+    displayDockWidth: number;
     // the Files view: the folder shown, the order of the list, the width of
     // the folder tree (0: hidden)
     filesFolder: string;
@@ -419,6 +423,10 @@ interface Settings {
     filesSortDescending: boolean;
     filesTreeWidth: number;
 }
+
+export const DISPLAY_DOCK_DEFAULT_WIDTH = 440;
+export const DISPLAY_DOCK_MIN_WIDTH = 260;
+export const DISPLAY_DOCK_MAX_WIDTH = 1200;
 
 export const FILES_TREE_DEFAULT_WIDTH = 240;
 export const FILES_TREE_MIN_WIDTH = 140;
@@ -766,6 +774,12 @@ export class BB3PlusInstrument {
                 ? saved.displayZoom
                 : "fit",
             displayViewOnly: saved.displayViewOnly === true,
+            displayDocked: saved.displayDocked === true,
+            displayDockWidth:
+                saved.displayDockWidth >= DISPLAY_DOCK_MIN_WIDTH &&
+                saved.displayDockWidth <= DISPLAY_DOCK_MAX_WIDTH
+                    ? saved.displayDockWidth
+                    : DISPLAY_DOCK_DEFAULT_WIDTH,
             filesFolder:
                 typeof saved.filesFolder == "string" &&
                 saved.filesFolder.startsWith("/")
@@ -1176,6 +1190,15 @@ export class BB3PlusInstrument {
         this.settings.displayViewOnly = viewOnly;
         this.settingsChanged();
         this.emit("display");
+    }
+
+    // the settings of the docked display (index.tsx, DockedDisplayView),
+    // they show the change themselves
+    setDisplayDock(
+        settings: Partial<Pick<Settings, "displayDocked" | "displayDockWidth">>
+    ) {
+        Object.assign(this.settings, settings);
+        this.settingsChanged();
     }
 
     // SUBScribe:DISPlay with the fps of the settings while a Display view is

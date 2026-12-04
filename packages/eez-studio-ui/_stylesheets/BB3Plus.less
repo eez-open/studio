@@ -3,6 +3,11 @@
 .EezStudio_BB3Plus_Host {
     width: 100%;
     height: 100%;
+
+    // in the docked panel of the window: the view has its width
+    &.docked {
+        width: auto;
+    }
 }
 
 .EezStudio_BB3Plus_View {
@@ -1712,35 +1717,34 @@
 .EezStudio_BB3Plus_DisplayPanel {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 20px;
     margin: auto;
     padding: 20px;
 
-    // as big as the view, the display as big as fits in its cell
+    // as big as the view, the display as big as fits in it
     &.fit {
         width: 100%;
         height: 100%;
         min-width: 0;
         min-height: 0;
-    }
-}
-
-.EezStudio_BB3Plus_DisplayScreenCell {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    .fit > & {
-        flex: 1;
-        align-self: stretch;
-        min-width: 0;
-        min-height: 0;
         overflow: hidden;
+    }
+
+    // the user switches above the display, the encoder under it
+    &.narrow {
+        flex-direction: column;
+
+        & > .EezStudio_BB3Plus_DisplaySwitches,
+        & > .EezStudio_BB3Plus_DisplayEncoder {
+            flex-direction: row;
+        }
     }
 }
 
 .EezStudio_BB3Plus_DisplayScreen {
     position: relative;
+    flex-shrink: 0;
     line-height: 0;
     background-color: #000;
     border: 1px solid var(--bb3plus-strong-border);
@@ -1870,6 +1874,108 @@
         transform-box: view-box;
         transform-origin: 32px 32px;
     }
+}
+
+// Display docked on the right of the window: a card as high as the dock, the
+// display and the controls in the middle under its header, smaller
+// controls, a splitter at the left edge changes the width
+
+.EezStudio_BB3Plus_DockedDisplay {
+    position: relative;
+    flex-shrink: 0;
+    padding-left: 18px;
+
+    .EezStudio_BB3Plus_DisplayPanel {
+        gap: 10px;
+        padding: 10px;
+    }
+
+    .EezStudio_BB3Plus_DisplaySwitches {
+        gap: 10px;
+    }
+
+    .EezStudio_BB3Plus_UserSwitch {
+        width: 40px;
+        height: 30px;
+    }
+
+    .EezStudio_BB3Plus_DisplayEncoder {
+        gap: 10px;
+    }
+
+    .EezStudio_BB3Plus_Knob {
+        width: 48px;
+        height: 48px;
+
+        svg {
+            width: 100%;
+            height: 100%;
+        }
+    }
+
+    .EezStudio_BB3Plus_EncoderSwitch {
+        height: 26px;
+        padding: 0 12px;
+    }
+}
+
+// as the thumb of a horizontal Splitter (.EezStudio_SplitterThumbDiv: the
+// fill and the grip), also while it is dragged; the borders in the color
+// the Splitter sets inline, theme().borderColor of eez-studio-ui/theme.ts
+.EezStudio_BB3Plus_DockedDisplayResizer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 8px;
+    box-sizing: border-box;
+    border-left: 1px solid #e0e0e0;
+    border-right: 1px solid #e0e0e0;
+    cursor: col-resize;
+
+    [data-bs-theme="dark"] & {
+        border-color: #444444;
+    }
+
+    &.active {
+        background-color: @borderColor;
+    }
+}
+
+.EezStudio_BB3Plus_DockedDisplayCard {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+
+    & > .EezStudio_BB3Plus_DisplayPanel {
+        flex: 1 1 0;
+        min-height: 0;
+        margin: 0;
+        overflow: hidden;
+    }
+}
+
+.EezStudio_BB3Plus_DockedDisplayHeader {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 4px 4px 12px;
+    border-bottom: 1px solid var(--bb3plus-border);
+    color: var(--bb3plus-muted);
+
+    .title {
+        flex: 1;
+        font-weight: 600;
+        color: var(--bs-body-color);
+    }
+}
+
+.EezStudio_BB3Plus_DockedDisplayErrors > span {
+    display: block;
+    padding: 0 10px 8px;
+    font-size: 12px;
 }
 
 // Files: the folder tree, the list of the folder, the operations
