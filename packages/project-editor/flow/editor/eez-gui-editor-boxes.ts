@@ -3,17 +3,32 @@
 // shows the children of rows and columns there (ContainerWidget.render), so
 // the editor and the device use one layout (eez-framework gui/layout.h).
 
-import { observable, runInAction } from "mobx";
+import { observable, runInAction, type IObservableValue } from "mobx";
 
 import type { IEezObject } from "project-editor/core/object";
 import type { Rect } from "eez-studio-shared/geometry";
 import { getAncestorOfType } from "project-editor/store";
 import { ProjectEditor } from "project-editor/project-editor-interface";
 
-const pageBoxes = observable.map<IEezObject, Map<IEezObject, Rect>>(
-    undefined,
-    { deep: false }
-);
+// A box per page in a WeakMap, not a module-level observable map: the map
+// never dropped its pages, so every drawn page kept its project (and its
+// ProjectStore) alive after the project was closed.
+const pageBoxes = new WeakMap<
+    IEezObject,
+    IObservableValue<Map<IEezObject, Rect> | undefined>
+>();
+
+function getPageBoxes(page: IEezObject) {
+    let boxes = pageBoxes.get(page);
+    if (!boxes) {
+        boxes = observable.box<Map<IEezObject, Rect> | undefined>(
+            undefined,
+            { deep: false }
+        );
+        pageBoxes.set(page, boxes);
+    }
+    return boxes;
+}
 
 function isSameBoxes(a: Map<IEezObject, Rect>, b: Map<IEezObject, Rect>) {
     if (a.size != b.size) {
@@ -40,16 +55,17 @@ export function setEditorWidgetBoxes(
     page: IEezObject,
     boxes: Map<IEezObject, Rect>
 ) {
-    const previous = pageBoxes.get(page);
+    const drawnBoxes = getPageBoxes(page);
+    const previous = drawnBoxes.get();
     if (previous && isSameBoxes(previous, boxes)) {
         return;
     }
-    runInAction(() => pageBoxes.set(page, boxes));
+    runInAction(() => drawnBoxes.set(boxes));
 }
 
 export function getEditorWidgetBox(widget: IEezObject) {
     const page = getAncestorOfType(widget, ProjectEditor.PageClass.classInfo);
-    return page ? pageBoxes.get(page)?.get(widget) : undefined;
+    return page ? getPageBoxes(page).get()?.get(widget) : undefined;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
