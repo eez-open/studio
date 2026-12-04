@@ -5,18 +5,23 @@
 // per scalar in it, with consecutive indices
 // (features/variable/bb3-module-field-groups.ts). The
 // module firmware passes these definitions to the generic runtime bb3-module.c
-// (eez-bb3plus-cm5-firmware/modules/interface) in bb3_config_t, see
-// BB3_FIELDS_CONFIG and BB3_FIRMWARE_INFO_INIT in bb3-module.h.
-//   BB3_MODULE_FIELDS_DECL - identity of the module (for the description of the
+// (eez-bb3plus-cm5-firmware/modules/interface) in bb3_config_t with
+// MODULE_PROJECT_CONFIG, see BB3_FIELDS_CONFIG and BB3_FIRMWARE_INFO_INIT in
+// bb3-module.h.
+//   BB3_MODULE_FIELDS_DECL - identity of the module and the declaration of
+//                     module_firmware_info (the description of the
 //                     firmware), index enum, the structures and the index
 //                     macros of the groups, the enums of the project,
 //                     module_fields_t (one member per
 //                     variable), the declarations of module_fields and
-//                     module_field_defs, and the ids of the module actions
-//                     (features/action/bb3-module-action.ts)
-//   BB3_MODULE_FIELDS_DEF  - module_fields with the default values of the fields
-//                     and module_field_defs (type, direction, flags, offset,
-//                     update period, min, max of each field)
+//                     module_field_defs, the ids of the module actions
+//                     (features/action/bb3-module-action.ts), and
+//                     MODULE_PROJECT_CONFIG (the members of bb3_config_t for
+//                     all the generated files)
+//   BB3_MODULE_FIELDS_DEF  - module_firmware_info, module_fields with the
+//                     default values of the fields and module_field_defs
+//                     (type, direction, flags, offset, update period, min, max
+//                     of each field)
 
 import type { Project } from "project-editor/project/project";
 import type {
@@ -155,7 +160,10 @@ function buildIdentity(project: Project) {
 #define MODULE_INFO_FIRMWARE_VERSION ${getHex16(metadata.firmwareVersionNum)}
 #define MODULE_INFO_METADATA_VERSION ${BB3_MODULE_METADATA_VERSION}
 #define MODULE_INFO_NAME ${getCString(metadata.moduleName, FIRMWARE_INFO_NAME_MAX_LENGTH)}
-#define MODULE_INFO_BRAND ${getCString(metadata.moduleBrand, FIRMWARE_INFO_NAME_MAX_LENGTH)}`;
+#define MODULE_INFO_BRAND ${getCString(metadata.moduleBrand, FIRMWARE_INFO_NAME_MAX_LENGTH)}
+
+// The description of the firmware, from the identity (BB3_FIRMWARE_INFO_INIT).
+extern const bb3_firmware_info_t module_firmware_info;`;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -374,7 +382,9 @@ extern module_fields_t module_fields;
 
 // type, direction, flags, size, offset, update period, min and max of each
 // field, for the runtime
-extern const bb3_field_def_t module_field_defs[MODULE_NUM_FIELDS];${buildActions(project)}`;
+extern const bb3_field_def_t module_field_defs[MODULE_NUM_FIELDS];${buildActions(
+        project
+    )}${buildProjectConfig(project)}`;
 }
 
 // The enums of the project, only if it has them
@@ -426,6 +436,57 @@ ${actions
 };
 
 #define MODULE_NUM_ACTIONS ${actions.length}`;
+}
+
+// module_scpi.h and module_scpi.c are generated: the project has the SCPI
+// feature and its build files have their sections
+function hasModuleScpi(project: Project) {
+    if (!project.scpi) {
+        return false;
+    }
+    const templates = project.settings.build.files
+        .map(buildFile => buildFile.template)
+        .join("\n");
+    return (
+        templates.includes("BB3_MODULE_SCPI_DECL") &&
+        templates.includes("BB3_MODULE_SCPI_DEF")
+    );
+}
+
+// The members of bb3_config_t for all the generated files
+function buildProjectConfig(project: Project) {
+    const scpi = hasModuleScpi(project);
+
+    const members = [
+        ".firmware_info = &module_firmware_info",
+        ".assets = assets",
+        ".assets_size = sizeof(assets)",
+        "BB3_FIELDS_CONFIG(fields_storage)"
+    ];
+    if (scpi) {
+        members.push(
+            ".scpi_dispatch = module_scpi_dispatch",
+            ".scpi_max_message_size = MODULE_SCPI_MAX_MESSAGE_SIZE"
+        );
+    }
+
+    const what = scpi
+        ? `// the firmware description, the assets (module_assets.h), the fields with the
+// storage of the runtime (BB3_FIELDS_STORAGE) and the SCPI commands
+// (module_scpi.h).`
+        : `// the firmware description, the assets (module_assets.h) and the fields with
+// the storage of the runtime (BB3_FIELDS_STORAGE). The project has no SCPI
+// commands: the module sets scpi_max_message_size, see
+// BB3_SCPI_RUNTIME_MESSAGE_SIZE.`;
+
+    return `
+
+////////////////////////////////////////////////////////////////////////////////
+// The members of bb3_config_t for what EEZ Studio generates from the project:
+${what}
+//   const bb3_config_t config = { ..., MODULE_PROJECT_CONFIG(fields_storage) };
+#define MODULE_PROJECT_CONFIG(fields_storage) \\
+${members.map(member => `${TAB}${member}`).join(", \\\n")}`;
 }
 
 function buildDef(project: Project, fields: BB3ModuleField[]) {
@@ -488,7 +549,11 @@ function buildDef(project: Project, fields: BB3ModuleField[]) {
     });
 
     return `////////////////////////////////////////////////////////////////////////////////
-// Module fields, generated by EEZ Studio (see the declarations)
+// Generated by EEZ Studio (see the declarations)
+
+// In the CMake build of the firmware (stm32-firmware.cmake) this file gets
+// BB3_FIRMWARE_BUILD from git.
+const bb3_firmware_info_t module_firmware_info = BB3_FIRMWARE_INFO_INIT();
 
 module_fields_t module_fields = {
 ${values.join("\n")}
