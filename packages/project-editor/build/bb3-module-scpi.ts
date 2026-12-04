@@ -257,7 +257,7 @@ function getHandlerPrototype(info: CommandInfo) {
             );
         }
     }
-    return `int ${info.funcName}(${args.join(", ")})`;
+    return `bb3_scpi_result_t ${info.funcName}(${args.join(", ")})`;
 }
 
 function getHandlerComment(info: CommandInfo) {
@@ -338,11 +338,12 @@ function buildDecl(project: Project, infos: CommandInfo[]) {
 
 ${buildEnums(project)}// Called by bb3_tick (bb3-module.c) for a received command: reads its
 // parameters and calls its handler.
-int module_scpi_dispatch(bb3_scpi_req_t *req, bb3_scpi_command_t *command);
+bb3_scpi_result_t module_scpi_dispatch(bb3_scpi_req_t *req, bb3_scpi_command_t *command);
 
-// Command handlers, implemented by the module. Return BB3_SCPI_OK or
-// BB3_SCPI_ERR (after bb3_scpi_error_push). Query handlers write the response
-// with bb3_scpi_result_..., in the order of the response items.
+// Command handlers, implemented by the module, see "SCPI handlers" in
+// bb3-module.h. They return BB3_SCPI_RESULT_OK, or BB3_SCPI_RESULT_ERROR after
+// they pushed the error. A query handler puts the items of its response with
+// bb3_scpi_result_..., in order.
 ${infos
     .map(info => `${getHandlerComment(info)}\n${getHandlerPrototype(info)};`)
     .join("\n\n")}
@@ -356,7 +357,7 @@ function buildDispatchCase(info: CommandInfo) {
     lines.push(`    case ${info.idName}: {`);
     lines.push(`        // ${info.pattern}`);
     lines.push(`        if (command->num_suffixes != ${info.numWireSuffixes}) {`);
-    lines.push(`            return BB3_SCPI_DECODE_ERROR;`);
+    lines.push(`            return BB3_SCPI_RESULT_DECODE_ERROR;`);
     lines.push(`        }`);
 
     const args = ["req"];
@@ -372,7 +373,7 @@ function buildDispatchCase(info: CommandInfo) {
         lines.push(
             `        if (command->num_params > ${param.index} && !bb3_scpi_read_param(&command->params, &${v}, ${param.isList ? "true" : "false"})) {`
         );
-        lines.push(`            return BB3_SCPI_DECODE_ERROR;`);
+        lines.push(`            return BB3_SCPI_RESULT_DECODE_ERROR;`);
         lines.push(`        }`);
 
         if (!param.cName) {
@@ -393,7 +394,7 @@ function buildDispatchCase(info: CommandInfo) {
             } else {
                 lines.push(`        if (${v}.type != BB3_SCPI_WIRE_TYPE_LIST) {`);
             }
-            lines.push(`            return BB3_SCPI_DECODE_ERROR;`);
+            lines.push(`            return BB3_SCPI_RESULT_DECODE_ERROR;`);
             lines.push(`        }`);
             args.push(`${v}.value.list`);
             continue;
@@ -408,7 +409,7 @@ function buildDispatchCase(info: CommandInfo) {
         } else {
             lines.push(`        if (${typeCheck}) {`);
         }
-        lines.push(`            return BB3_SCPI_DECODE_ERROR;`);
+        lines.push(`            return BB3_SCPI_RESULT_DECODE_ERROR;`);
         lines.push(`        }`);
 
         if (param.wireTypes.length != 1) {
@@ -434,11 +435,11 @@ ${infos.map(info => `    ${info.idName} = ${info.id}, // ${info.pattern}`).join(
     MODULE_SCPI_NUM_COMMANDS = ${infos.length}
 };
 
-int module_scpi_dispatch(bb3_scpi_req_t *req, bb3_scpi_command_t *command) {
+bb3_scpi_result_t module_scpi_dispatch(bb3_scpi_req_t *req, bb3_scpi_command_t *command) {
     switch (command->id) {
 ${cases ? cases + "\n" : ""}    }
     (void)req;
-    return BB3_SCPI_UNKNOWN_COMMAND;
+    return BB3_SCPI_RESULT_UNKNOWN_COMMAND;
 }
 `;
 }
