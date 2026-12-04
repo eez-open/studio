@@ -54,7 +54,6 @@ export class NavigationStore {
         >(this, {
             _mainNavigationSelectedItem: observable.ref,
             startPageNavigationItem: computed({ keepAlive: true }),
-            bb3PlusNavigationItems: computed({ keepAlive: true }),
             navigationItems: computed,
             mainNavigationSelectedItem: computed,
             navigateToHistory: action.bound,
@@ -186,21 +185,36 @@ export class NavigationStore {
         return undefined;
     }
 
-    get bb3PlusNavigationItems(): {
-        aboveTerminal: INavigationItem[];
-        belowTerminal: INavigationItem[];
-        defaultItem: INavigationItem | undefined;
-    } {
-        if (!this.appStore.instrument.isBB3Plus) {
-            return {
-                aboveTerminal: [],
-                belowTerminal: [],
-                defaultItem: undefined
-            };
+    // The BB3+ items, made once (the kind of the instrument doesn't change)
+    // and kept in a plain field: the selected item is found among them by
+    // identity. Not a keepAlive computed value: it stays subscribed to the
+    // instrument, which lives as long as Studio, so it kept the items (they
+    // hold the app store) of every closed instrument tab.
+    private _bb3PlusNavigationItems:
+        | {
+              aboveTerminal: INavigationItem[];
+              belowTerminal: INavigationItem[];
+              defaultItem: INavigationItem | undefined;
+          }
+        | undefined;
+
+    get bb3PlusNavigationItems() {
+        if (!this._bb3PlusNavigationItems) {
+            if (this.appStore.instrument.isBB3Plus) {
+                const { createNavigationItems } =
+                    require("instrument/bb3plus") as typeof Bb3PlusModule;
+                this._bb3PlusNavigationItems = createNavigationItems(
+                    this.appStore
+                );
+            } else {
+                this._bb3PlusNavigationItems = {
+                    aboveTerminal: [],
+                    belowTerminal: [],
+                    defaultItem: undefined
+                };
+            }
         }
-        const { createNavigationItems } =
-            require("instrument/bb3plus") as typeof Bb3PlusModule;
-        return createNavigationItems(this.appStore);
+        return this._bb3PlusNavigationItems;
     }
 
     get dashboardNavigationItems() {
