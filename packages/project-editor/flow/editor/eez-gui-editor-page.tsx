@@ -282,14 +282,9 @@ export const EezGuiEditorPage = observer(
 
                 // the positions of the containers of this page scrolled in
                 // the editor
-                const scrollPositions: number[] = [];
-                for (const [widget, position] of getEditorScrollPositions()) {
-                    const offset = offsetOfWidget.get(widget);
-                    if (offset != undefined) {
-                        scrollPositions.push(offset, position);
-                    }
-                }
-                editorWasm.setScrollPositions(scrollPositions);
+                editorWasm.setScrollPositions(
+                    getEditorScrollPositions(offsetOfWidget)
+                );
 
                 const { left, top, width, height } = this.pageRect;
                 const imageData = editorWasm.renderPage(

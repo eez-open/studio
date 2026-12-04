@@ -74,9 +74,13 @@ export function getEditorWidgetBox(widget: IEezObject) {
 // the scrollable LVGL widgets: Alt + mouse wheel or Alt + drag with the right
 // or the middle button over the container (flow/editor/editor.tsx). Kept only
 // in the editor, not in the project. In px from the top of the content.
-const editorScrollPositions = observable.map<IEezObject, number>(undefined, {
-    deep: false
-});
+//
+// In a WeakMap, with an observable count of the changes for the page editor
+// drawing, not in a module-level observable map: the map never dropped its
+// containers, so a container scrolled in the editor kept its project (and its
+// ProjectStore) alive after the project was closed.
+const editorScrollPositions = new WeakMap<IEezObject, number>();
+const editorScrollPositionsChanges = observable.box(0);
 
 // the position the framework drew and the largest one (it clamps the position)
 const drawnScrollPositions = new WeakMap<
@@ -93,9 +97,21 @@ export function isScrollableInEditor(object: IEezObject) {
     );
 }
 
-// the positions set in the editor (observed by the page editor drawing)
-export function getEditorScrollPositions() {
-    return editorScrollPositions;
+// the positions set in the editor of the widgets of an editor build, as pairs
+// of the offset of the widget and its position (observed by the page editor
+// drawing)
+export function getEditorScrollPositions(
+    offsetOfWidget: Map<IEezObject, number>
+) {
+    editorScrollPositionsChanges.get();
+    const pairs: number[] = [];
+    for (const [widget, offset] of offsetOfWidget) {
+        const position = editorScrollPositions.get(widget);
+        if (position != undefined) {
+            pairs.push(offset, position);
+        }
+    }
+    return pairs;
 }
 
 // scrolls the widget by delta px (down if positive) from the position it was
@@ -110,7 +126,12 @@ export function scrollInEditor(widget: IEezObject, delta: number) {
         position = Math.min(position, drawn.maxPosition);
     }
     if (position != editorScrollPositions.get(widget)) {
-        runInAction(() => editorScrollPositions.set(widget, position));
+        editorScrollPositions.set(widget, position);
+        runInAction(() =>
+            editorScrollPositionsChanges.set(
+                editorScrollPositionsChanges.get() + 1
+            )
+        );
     }
 }
 
