@@ -1,7 +1,8 @@
 // Generates the SCPI commands of a module (no libscpi needed):
 //   BB3_MODULE_SCPI_DECL - the enums of the SCPI section and the handler
 //                          prototypes
-//   BB3_MODULE_SCPI_DEF  - command ids and the dispatch (parameter checks)
+//   BB3_MODULE_SCPI_DEF  - command ids, the tables of their suffixes and
+//                          parameters, and the dispatch
 // The runtime (request reassembly, decoding, response encoding) is in
 // bb3-module.c. The module implements one handler per command, BB3+ does all
 // the SCPI text parsing and formatting. Wire format is described in
@@ -352,93 +353,159 @@ ${infos
 
 ////////////////////////////////////////////////////////////////////////////////
 
-function buildDispatchCase(info: CommandInfo) {
-    const lines: string[] = [];
-    lines.push(`    case ${info.idName}: {`);
-    lines.push(`        // ${info.pattern}`);
-    lines.push(`        if (command->num_suffixes != ${info.numWireSuffixes}) {`);
-    lines.push(`            return BB3_SCPI_RESULT_DECODE_ERROR;`);
-    lines.push(`        }`);
+// The BB3_SCPI_PARAM bits of a parameter: the wire types it may have.
+function getParamTypes(param: ParamInfo) {
+    const bits: string[] = [];
+    if (!param.cName) {
+        // the channel of the command or the calibration password, BB3+
+        // checks it
+        bits.push("BB3_SCPI_PARAM_ANY");
+    } else if (!param.isList) {
+        for (const wireType of param.wireTypes) {
+            bits.push(`BB3_SCPI_PARAM(${WIRE_TYPES[wireType].name})`);
+        }
+    }
+    if (param.isList) {
+        bits.push("BB3_SCPI_PARAM(LIST)");
+    }
+    if (param.isOptional) {
+        bits.push("BB3_SCPI_PARAM_OPTIONAL");
+    }
+    return bits.join(" | ");
+}
 
+// The argument of the handler for a parameter, from v (bb3_scpi_read_params).
+function getParamArg(param: ParamInfo) {
+    const v = `v[${param.index}]`;
+    if (param.isList) {
+        // an optional list that is not given is empty
+        return `${v}.value.list`;
+    }
+    if (param.wireTypes.length != 1) {
+        return param.isOptional
+            ? `${v}.type != BB3_SCPI_WIRE_TYPE_NONE ? &${v} : NULL`
+            : `&${v}`;
+    }
+    const field = WIRE_TYPES[param.wireTypes[0]].field;
+    return param.isOptional
+        ? `BB3_SCPI_OPTIONAL(${v}, ${field})`
+        : `${v}.value.${field}`;
+}
+
+// Puts the parameter types of a command into the table, where they are not
+// in it yet. Returns the index of the first one.
+function addParamTypes(table: string[], types: string[]) {
+    if (types.length == 0) {
+        return 0;
+    }
+    for (let i = 0; i + types.length <= table.length; i++) {
+        if (types.every((type, j) => table[i + j] == type)) {
+            return i;
+        }
+    }
+    // the end of the table is the start of types
+    for (
+        let overlap = Math.min(types.length - 1, table.length);
+        overlap > 0;
+        overlap--
+    ) {
+        const first = table.length - overlap;
+        if (types.slice(0, overlap).every((type, j) => table[first + j] == type)) {
+            table.push(...types.slice(overlap));
+            return first;
+        }
+    }
+    const first = table.length;
+    table.push(...types);
+    return first;
+}
+
+function buildDispatchCase(info: CommandInfo) {
     const args = ["req"];
     if (hasChannelArg(info.addressing)) {
         args.push("command->channel");
     }
     info.suffixes.forEach((suffix, i) => args.push(`command->suffixes[${i}]`));
-
     for (const param of info.params) {
-        const v = `v${param.index}`;
-        lines.push(``);
-        lines.push(`        bb3_scpi_value_t ${v} = { BB3_SCPI_WIRE_TYPE_NONE };`);
-        lines.push(
-            `        if (command->num_params > ${param.index} && !bb3_scpi_read_param(&command->params, &${v}, ${param.isList ? "true" : "false"})) {`
-        );
-        lines.push(`            return BB3_SCPI_RESULT_DECODE_ERROR;`);
-        lines.push(`        }`);
-
-        if (!param.cName) {
-            // addressing parameter or calibration password, BB3+ sends it
-            // as NONE
-            continue;
-        }
-
-        const isNone = `${v}.type == BB3_SCPI_WIRE_TYPE_NONE`;
-
-        if (param.isList) {
-            if (param.isOptional) {
-                lines.push(`        if (${isNone}) {`);
-                lines.push(`            ${v}.value.list.data = 0;`);
-                lines.push(`            ${v}.value.list.length = 0;`);
-                lines.push(`            ${v}.value.list.count = 0;`);
-                lines.push(`        } else if (${v}.type != BB3_SCPI_WIRE_TYPE_LIST) {`);
-            } else {
-                lines.push(`        if (${v}.type != BB3_SCPI_WIRE_TYPE_LIST) {`);
-            }
-            lines.push(`            return BB3_SCPI_RESULT_DECODE_ERROR;`);
-            lines.push(`        }`);
-            args.push(`${v}.value.list`);
-            continue;
-        }
-
-        const typeCheck = param.wireTypes
-            .map(wireType => `${v}.type != BB3_SCPI_WIRE_TYPE_${WIRE_TYPES[wireType].name}`)
-            .join(" && ");
-
-        if (param.isOptional) {
-            lines.push(`        if (!(${isNone}) && ${typeCheck}) {`);
-        } else {
-            lines.push(`        if (${typeCheck}) {`);
-        }
-        lines.push(`            return BB3_SCPI_RESULT_DECODE_ERROR;`);
-        lines.push(`        }`);
-
-        if (param.wireTypes.length != 1) {
-            args.push(param.isOptional ? `${isNone} ? 0 : &${v}` : `&${v}`);
-        } else {
-            const field = `${v}.value.${WIRE_TYPES[param.wireTypes[0]].field}`;
-            args.push(param.isOptional ? `${isNone} ? 0 : &${field}` : field);
+        if (param.cName) {
+            args.push(getParamArg(param));
         }
     }
-
-    lines.push(``);
-    lines.push(`        return ${info.funcName}(${args.join(", ")});`);
-    lines.push(`    }`);
-
-    return lines.join("\n");
+    return `    case ${info.idName}:
+        return ${info.funcName}(${args.join(", ")});`;
 }
 
 function buildDef(infos: CommandInfo[]) {
-    const cases = infos.map(buildDispatchCase).join("\n\n");
-
-    return `enum ModuleScpiCommandId {
+    const commandIds = `enum ModuleScpiCommandId {
 ${infos.map(info => `    ${info.idName} = ${info.id}, // ${info.pattern}`).join("\n")}
     MODULE_SCPI_NUM_COMMANDS = ${infos.length}
 };
+`;
+
+    if (infos.length == 0) {
+        return `${commandIds}
+bb3_scpi_result_t module_scpi_dispatch(bb3_scpi_req_t *req, bb3_scpi_command_t *command) {
+    (void)req;
+    (void)command;
+    return BB3_SCPI_RESULT_UNKNOWN_COMMAND;
+}
+`;
+    }
+
+    // the commands with more parameters first, the shorter ones are often in
+    // them
+    const paramTypes: string[] = [];
+    const firstParams = new Map<CommandInfo, number>();
+    [...infos]
+        .sort((a, b) => b.params.length - a.params.length)
+        .forEach(info =>
+            firstParams.set(
+                info,
+                addParamTypes(paramTypes, info.params.map(getParamTypes))
+            )
+        );
+
+    const maxParams = Math.max(1, ...infos.map(info => info.params.length));
+
+    return `${commandIds}
+// The parameter types of the commands, see bb3_scpi_command_def_t.
+static const uint16_t module_scpi_param_types[] = {
+${
+    paramTypes.length > 0
+        ? paramTypes.map((types, i) => `    ${types}, // ${i}`).join("\n")
+        : "    0 // no command has parameters"
+}
+};
+
+// By command id: the number of suffixes, the number of parameters, the index
+// of the first in module_scpi_param_types.
+static const bb3_scpi_command_def_t module_scpi_command_defs[MODULE_SCPI_NUM_COMMANDS] = {
+${infos
+    .map(
+        info =>
+            `    { ${info.numWireSuffixes}, ${info.params.length}, ${firstParams.get(
+                info
+            )} }, // ${info.pattern}`
+    )
+    .join("\n")}
+};
+
+// The most parameters of a command
+#define MODULE_SCPI_MAX_PARAMS ${maxParams}
 
 bb3_scpi_result_t module_scpi_dispatch(bb3_scpi_req_t *req, bb3_scpi_command_t *command) {
+    if (command->id >= MODULE_SCPI_NUM_COMMANDS) {
+        return BB3_SCPI_RESULT_UNKNOWN_COMMAND;
+    }
+
+    bb3_scpi_value_t v[MODULE_SCPI_MAX_PARAMS];
+    if (!bb3_scpi_read_params(command, &module_scpi_command_defs[command->id], module_scpi_param_types, v)) {
+        return BB3_SCPI_RESULT_DECODE_ERROR;
+    }
+
     switch (command->id) {
-${cases ? cases + "\n" : ""}    }
-    (void)req;
+${infos.map(buildDispatchCase).join("\n")}
+    }
     return BB3_SCPI_RESULT_UNKNOWN_COMMAND;
 }
 `;
