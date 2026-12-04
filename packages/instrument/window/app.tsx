@@ -294,7 +294,9 @@ export const AppBar = observer(
             let sendFile;
             if (
                 this.instrument.sendFileToInstrumentHandler &&
-                this.instrument.connection.isConnected
+                this.instrument.connection.isConnected &&
+                // BB3+ has the Files section for that
+                !this.instrument.isBB3Plus
             ) {
                 if (this.props.appStore.history.sendFileStatus) {
                     if (

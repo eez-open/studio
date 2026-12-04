@@ -6,7 +6,8 @@ import {
     session,
     ipcMain,
     powerSaveBlocker,
-    BrowserWindow
+    BrowserWindow,
+    nativeImage
 } from "electron";
 import { configure } from "mobx";
 
@@ -204,6 +205,21 @@ ipcMain.on("on-build-project-message", function (event, message) {
         app.quit();
     }
 });
+
+// A native drag of local files out of a window, the files are all there (the
+// Files view of BB3+ downloads them first); the icon is a PNG data URL.
+ipcMain.on(
+    "bb3plus-files-start-drag",
+    function (event, files: string[], icon: string) {
+        if (Array.isArray(files) && files.length > 0) {
+            event.sender.startDrag({
+                file: files[0],
+                files,
+                icon: nativeImage.createFromDataURL(icon)
+            });
+        }
+    }
+);
 
 let powerSaveBlockerId: number | undefined = undefined;
 ipcMain.on("preventAppSuspension", (event: any, on: boolean) => {

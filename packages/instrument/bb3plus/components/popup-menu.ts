@@ -1,7 +1,7 @@
-// A popup menu under a button, plain DOM in the document body (it follows the
-// Bootstrap theme): items with an icon or a color swatch, a description, a
-// detail text, a key shortcut, a check mark, a submenu; separators, section
-// headers and custom elements.
+// A popup menu under a button or at a point (a context menu), plain DOM in
+// the document body (it follows the Bootstrap theme): items with an icon or a
+// color swatch, a description, a detail text, a key shortcut, a check mark, a
+// submenu; separators, section headers and custom elements.
 // One menu is open at a time; a click outside, Esc, a resize or the window
 // losing the focus close it.
 
@@ -81,6 +81,19 @@ export class PopupMenu {
         return menu;
     }
 
+    // Opens the menu at the point (a context menu), inside the window.
+    static showAt(x: number, y: number, build: MenuBuilder) {
+        openMenu?.close();
+        const menu = new PopupMenu(build, undefined, undefined);
+        openMenu = menu;
+        menu.place(new DOMRect(x, y, 0, 0), "left", false, 0);
+        document.addEventListener("pointerdown", onDocumentPointerDown, true);
+        document.addEventListener("keydown", onDocumentKeyDown, true);
+        window.addEventListener("resize", closeOpenMenu);
+        window.addEventListener("blur", closeOpenMenu);
+        return menu;
+    }
+
     // the items made again, in place
     refresh() {
         this.closeSubmenu();
@@ -151,27 +164,32 @@ export class PopupMenu {
     }
 
     // at the rect: under it (a submenu: right of it), inside the window
-    private place(rect: DOMRect, align: "left" | "right", side: boolean) {
+    private place(
+        rect: DOMRect,
+        align: "left" | "right",
+        side: boolean,
+        gap: number = GAP
+    ) {
         const element = this.element;
         const width = element.offsetWidth;
         const height = element.offsetHeight;
         let left: number;
         let top: number;
         if (side) {
-            left = rect.right + GAP;
+            left = rect.right + gap;
             if (left + width > window.innerWidth - MARGIN) {
-                left = rect.left - GAP - width;
+                left = rect.left - gap - width;
             }
             // the first item next to the item of the submenu
             top = rect.top - 6;
         } else {
             left = align == "left" ? rect.left : rect.right - width;
-            top = rect.bottom + GAP;
+            top = rect.bottom + gap;
             if (
                 top + height > window.innerHeight - MARGIN &&
-                rect.top - GAP - height >= MARGIN
+                rect.top - gap - height >= MARGIN
             ) {
-                top = rect.top - GAP - height;
+                top = rect.top - gap - height;
             }
         }
         left = Math.max(

@@ -1,7 +1,8 @@
 // EEZ BB3+ in the instrument window: the views of the data BB3+ sends over
 // its push port (eez-bb3plus-cm5-firmware/src/bb3/push/push_protocol.h): the
 // display with the front panel input (Display), the samples of the sampled
-// module fields (Scope), the module fields and the debug log.
+// module fields (Scope), the files of the storage (Files), the module fields
+// and the debug log.
 //
 // React and mobx only where the views meet the rest of Studio (the
 // navigation items, the instrument connection), the views are plain DOM.
@@ -18,6 +19,7 @@ import { ScopeView } from "instrument/bb3plus/components/ScopeView";
 import { FieldsView } from "instrument/bb3plus/components/FieldsView";
 import { DebugLogView } from "instrument/bb3plus/components/DebugLogView";
 import { DisplayView } from "instrument/bb3plus/components/DisplayView";
+import { FilesView } from "instrument/bb3plus/components/FilesView";
 
 const bb3PlusInstruments = new Map<string, BB3PlusInstrument>();
 
@@ -141,6 +143,13 @@ export function createNavigationItems(appStore: InstrumentAppStore): {
             ICONS.scope,
             "Scope",
             ScopeView
+        ),
+        createNavigationItem(
+            appStore,
+            "bb3plus-files",
+            ICONS.folder,
+            "Files",
+            FilesView
         )
     ];
     const belowTerminal = [

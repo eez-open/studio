@@ -136,7 +136,33 @@ export const ICONS = {
     expandAll: "M7 5.5l5 5l5-5M7 13.5l5 5l5-5",
     collapseAll: "M7 10.5l5-5l5 5M7 18.5l5-5l5 5",
     edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
-    // the navigation items
+    folder: "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z",
+    folderPlus:
+        "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5zM12 10.5v6M9 13.5h6",
+    file: "M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5",
+    fileText:
+        "M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M8.5 13h7M8.5 16.5h7",
+    fileCode:
+        "M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M10 12.5l-2 2.25l2 2.25M14 12.5l2 2.25l-2 2.25",
+    fileChart:
+        "M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M8 17.5l2.5-3l2 1.5l3.5-4",
+    fileList:
+        "M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M10.5 12.5h5M10.5 16h5M8 12.5h.01M8 16h.01",
+    fileSettings:
+        "M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M8 13h8M8 17h8M10.5 11.5v3M13.5 15.5v3",
+    image: "M4 5h16v14H4zM4 16l4.5-4.5l3.5 3.5l2.5-2.5L20 17.5M15.5 9h.01",
+    upload: "M12 15V4M7.5 8.5L12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4",
+    download:
+        "M12 4v11M7.5 10.5L12 15l4.5-4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4",
+    arrowLeft: "M19 12H5M11 6l-6 6l6 6",
+    arrowRight: "M5 12h14M13 6l6 6l-6 6",
+    arrowUp: "M12 19V5M6 11l6-6l6 6",
+    lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
+    cut: "M6 4.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M6 14.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M8.2 8.2L20 19M8.2 15.8L20 5",
+    paste: "M9 3.5h6v3H9zM9 5H6.5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1H15",
+    storage:
+        "M3.5 13.5h17v5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1zM3.5 13.5l2.5-8h12l2.5 8M16.5 16.5h.01",
+    // the navigation items (and folder for Files)
     display: "M3 4.5h18v12H3zM8 20.5h8M12 16.5v4",
     scope: "M3 5h18v14H3zM5.5 13l2.5-4 3 7 3-9 2.5 6 2-2.5",
     fields: "M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10",
@@ -225,13 +251,14 @@ export function setSelectValue(
 
 // A Bootstrap modal with the title and the body (a "modal-body" element),
 // removed when it is closed; it follows the theme of Studio.
-// footerButtons: the buttons of the footer instead of Close; the returned
-// function closes the dialog
+// footerButtons: the buttons of the footer instead of Close; onHidden: after
+// it is closed; the returned function closes the dialog
 export function showModal(
     title: string,
     body: HTMLElement,
     dialogClassName: string = "modal-lg modal-dialog-scrollable",
-    footerButtons?: HTMLElement[]
+    footerButtons?: HTMLElement[],
+    onHidden?: () => void
 ) {
     const dialog = h(
         "div",
@@ -272,11 +299,17 @@ export function showModal(
             )
         )
     );
+    // the keyboard back where it was, e.g. in the list of the Files view
+    const focused = document.activeElement as HTMLElement | null;
     document.body.append(dialog);
     const modal = new bootstrap.Modal(dialog);
     dialog.addEventListener("hidden.bs.modal", () => {
         modal.dispose();
         dialog.remove();
+        if (focused?.isConnected) {
+            focused.focus({ preventScroll: true });
+        }
+        onHidden?.();
     });
     modal.show();
     return () => modal.hide();

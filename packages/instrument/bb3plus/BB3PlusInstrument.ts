@@ -70,6 +70,8 @@ import {
     SPECTRUM_AVERAGES
 } from "instrument/bb3plus/spectrum-average";
 import { LimitClass, LIMIT_CLASSES } from "instrument/bb3plus/spectrum-limits";
+import { BB3PlusFiles } from "instrument/bb3plus/files";
+import { FileSortColumn, countLineFeeds } from "instrument/bb3plus/files-model";
 
 // samples per second asked for: BB3+ sends the averages of the module
 // readings at this rate, every reading if the module doesn't read faster (the
@@ -132,12 +134,32 @@ export type PushState = "idle" | "connecting" | "connected" | "error";
 //     log     the records, the log settings
 //     scope   the traces, run/stop, the scope settings
 //     display a display frame, the display settings and errors
-export type BB3PlusChange = "status" | "fields" | "log" | "scope" | "display";
+//     files   the files of the storage (BB3PlusFiles), the transfers
+export type BB3PlusChange =
+    | "status"
+    | "fields"
+    | "log"
+    | "scope"
+    | "display"
+    | "files";
+
+// the output and the errors of the input sent with sendData; closed: the
+// connection closed before all of it was executed
+export interface ScpiDataResult {
+    output: Buffer;
+    errors: number[];
+    closed: boolean;
+}
 
 interface PendingCommand {
-    command: string;
-    output: string;
-    resolve: (result: { output: string; errors: number[] }) => void;
+    // the FRAME_SCPI_DONE frames still to come: BB3+ executes the input line
+    // by line, one frame for each line feed sent
+    lines: number;
+    output: Buffer[];
+    errors: number[];
+    // the output goes here instead of into output
+    onOutput: ((chunk: Buffer) => void) | undefined;
+    resolve: (result: ScpiDataResult) => void;
 }
 
 // a trace of the scope: its field, hidden (not drawn, it still gets the
@@ -390,7 +412,17 @@ interface Settings {
     displayZoom: DisplayZoom;
     // the Display view doesn't send the input to BB3+
     displayViewOnly: boolean;
+    // the Files view: the folder shown, the order of the list, the width of
+    // the folder tree (0: hidden)
+    filesFolder: string;
+    filesSortColumn: FileSortColumn;
+    filesSortDescending: boolean;
+    filesTreeWidth: number;
 }
+
+export const FILES_TREE_DEFAULT_WIDTH = 240;
+export const FILES_TREE_MIN_WIDTH = 140;
+export const FILES_TREE_MAX_WIDTH = 600;
 
 // the name of a trace without a field in the catalog: "1: u.mon", "BB3+: din"
 function getTraceFallbackName(slot: number, fieldName: string) {
@@ -532,11 +564,15 @@ export class BB3PlusInstrument {
     // the Display views shown, the display is subscribed while there is one
     private displayViewers = 0;
 
+    // the files of the storage, for the Files view
+    files: BB3PlusFiles;
+
     private disposers: IReactionDisposer[] = [];
     private terminated = false;
 
     constructor(public instrument: InstrumentObject) {
         this.settings = this.loadSettings();
+        this.files = new BB3PlusFiles(this, () => this.emit("files"));
 
         for (const traceSettings of this.settings.scopeTraces) {
             this.createTrace(traceSettings);
@@ -584,6 +620,7 @@ export class BB3PlusInstrument {
             disposer();
         }
         this.disposers = [];
+        this.files.terminate();
         this.disconnectPush();
         if (this.updateTimer) {
             clearTimeout(this.updateTimer);
@@ -728,7 +765,24 @@ export class BB3PlusInstrument {
             )
                 ? saved.displayZoom
                 : "fit",
-            displayViewOnly: saved.displayViewOnly === true
+            displayViewOnly: saved.displayViewOnly === true,
+            filesFolder:
+                typeof saved.filesFolder == "string" &&
+                saved.filesFolder.startsWith("/")
+                    ? saved.filesFolder
+                    : "/",
+            filesSortColumn: ["name", "size", "type", "modified"].includes(
+                saved.filesSortColumn
+            )
+                ? saved.filesSortColumn
+                : "name",
+            filesSortDescending: saved.filesSortDescending === true,
+            filesTreeWidth:
+                saved.filesTreeWidth === 0 ||
+                (saved.filesTreeWidth >= FILES_TREE_MIN_WIDTH &&
+                    saved.filesTreeWidth <= FILES_TREE_MAX_WIDTH)
+                    ? saved.filesTreeWidth
+                    : FILES_TREE_DEFAULT_WIDTH
         };
     }
 
@@ -777,6 +831,22 @@ export class BB3PlusInstrument {
         this.emit("fields");
     }
 
+    // the settings of the Files view, it shows the change itself
+    setFilesSettings(
+        settings: Partial<
+            Pick<
+                Settings,
+                | "filesFolder"
+                | "filesSortColumn"
+                | "filesSortDescending"
+                | "filesTreeWidth"
+            >
+        >
+    ) {
+        Object.assign(this.settings, settings);
+        this.settingsChanged();
+    }
+
     ////////////////////////////////////////////////////////////////////////////
     // push port connection
 
@@ -823,6 +893,8 @@ export class BB3PlusInstrument {
         socket.connect(port, host, () => {
             if (socket == this.socket) {
                 socket.setNoDelay(true);
+                // the files can be different after a reconnect
+                this.files.allChanged();
                 this.setPushState("connected", undefined);
                 this.syncSubscriptions();
             }
@@ -871,7 +943,11 @@ export class BB3PlusInstrument {
     private resetConnectionState() {
         this.parser.clear();
         for (const command of this.pending) {
-            command.resolve({ output: "", errors: [] });
+            command.resolve({
+                output: Buffer.concat(command.output),
+                errors: command.errors,
+                closed: true
+            });
         }
         this.pending = [];
         this.subscribedLogLevel = 0;
@@ -886,14 +962,39 @@ export class BB3PlusInstrument {
     }
 
     // a SCPI command line over the push port, its output and errors
-    sendCommand(command: string) {
-        return new Promise<{ output: string; errors: number[] }>(resolve => {
+    async sendCommand(command: string) {
+        if (!this.socket || this.pushState != "connected") {
+            return { output: "", errors: [-1] };
+        }
+        const result = await this.sendData(Buffer.from(command + "\n"));
+        return {
+            output: result.output.toString("utf8"),
+            errors: result.errors
+        };
+    }
+
+    // The input (SCPI command lines, ending with a line feed; a binary block
+    // can have line feeds too) over the push port: its output (or each chunk
+    // of it to onOutput) and the errors of all its lines. Not connected: the
+    // result is closed with the error -1.
+    sendData(data: Buffer, onOutput?: (chunk: Buffer) => void) {
+        return new Promise<ScpiDataResult>(resolve => {
             if (!this.socket || this.pushState != "connected") {
-                resolve({ output: "", errors: [-1] });
+                resolve({
+                    output: Buffer.alloc(0),
+                    errors: [-1],
+                    closed: true
+                });
                 return;
             }
-            this.pending.push({ command, output: "", resolve });
-            this.socket.write(command + "\n");
+            this.pending.push({
+                lines: countLineFeeds(data),
+                output: [],
+                errors: [],
+                onOutput,
+                resolve
+            });
+            this.socket.write(data);
         });
     }
 
@@ -914,17 +1015,29 @@ export class BB3PlusInstrument {
 
     private onFrame(type: number, payload: Buffer) {
         if (type == FRAME_SCPI_OUTPUT) {
-            if (this.pending.length > 0) {
-                this.pending[0].output += payload.toString("utf8");
+            const command = this.pending[0];
+            if (command) {
+                if (command.onOutput) {
+                    command.onOutput(payload);
+                } else {
+                    command.output.push(payload);
+                }
             }
         } else if (type == FRAME_SCPI_DONE) {
             const done = parseScpiDone(payload);
-            const command = this.pending.shift();
+            const command = this.pending[0];
             if (command) {
-                command.resolve({
-                    output: command.output,
-                    errors: done ? done.errors : []
-                });
+                if (done) {
+                    command.errors.push(...done.errors);
+                }
+                if (--command.lines <= 0) {
+                    this.pending.shift();
+                    command.resolve({
+                        output: Buffer.concat(command.output),
+                        errors: command.errors,
+                        closed: false
+                    });
+                }
             }
         } else if (type == FRAME_LOG) {
             const record = parseLogRecord(
