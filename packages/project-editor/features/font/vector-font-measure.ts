@@ -3,43 +3,10 @@
 // at runtime with HarfBuzz; opentype.js gives the same advances and kerning
 // pairs, the OpenType features other than ligatures are not applied here.
 
-import fs from "fs";
-import { parse, Font as OpenTypeFont } from "opentype.js";
-
 import type { Font } from "project-editor/features/font/font";
 import { getProject } from "project-editor/project/project";
 import { getVectorFontSize } from "project-editor/build/fonts";
-
-const fontFiles = new Map<
-    string,
-    { mtimeMs: number; font: OpenTypeFont | undefined }
->();
-
-function getOpenTypeFont(filePath: string) {
-    try {
-        const stat = fs.statSync(filePath);
-        let cached = fontFiles.get(filePath);
-        if (!cached || cached.mtimeMs != stat.mtimeMs) {
-            let font: OpenTypeFont | undefined;
-            try {
-                const data = fs.readFileSync(filePath);
-                font = parse(
-                    data.buffer.slice(
-                        data.byteOffset,
-                        data.byteOffset + data.byteLength
-                    )
-                );
-            } catch (err) {
-                font = undefined;
-            }
-            cached = { mtimeMs: stat.mtimeMs, font };
-            fontFiles.set(filePath, cached);
-        }
-        return cached.font;
-    } catch (err) {
-        return undefined;
-    }
-}
+import { getOpenTypeFont } from "project-editor/features/font/vector-font-files";
 
 export function measureVectorText(font: Font, text: string) {
     if (!text || !font.source?.filePath) {
@@ -52,7 +19,7 @@ export function measureVectorText(font: Font, text: string) {
         project
     );
 
-    const otFont = getOpenTypeFont(filePath);
+    const otFont = getOpenTypeFont(project._store, filePath);
     if (!otFont) {
         return 0;
     }

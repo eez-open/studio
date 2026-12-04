@@ -1,4 +1,3 @@
-import fs from "fs";
 import { computed, IComputedValue } from "mobx";
 
 import type { Font } from "project-editor/features/font/font";
@@ -6,6 +5,7 @@ import type { Assets } from "project-editor/build/assets";
 import { DataBuffer } from "project-editor/build/data-buffer";
 import { TAB, NamingConvention, getName } from "project-editor/build/helper";
 import { getProject } from "project-editor/project/project";
+import { readVectorFontFile } from "project-editor/features/font/vector-font-files";
 import { Section } from "project-editor/store";
 import { MessageType } from "project-editor/core/object";
 
@@ -97,24 +97,6 @@ function buildFontData(font: Font, dataBuffer: DataBuffer) {
 const FONT_KIND_BITMAP = 0;
 const FONT_KIND_VECTOR = 1;
 
-// The font files of the vector fonts, read again only when they change.
-const fontFileCache = new Map<string, { mtimeMs: number; data: Buffer }>();
-
-function readFontFile(filePath: string) {
-    try {
-        const stat = fs.statSync(filePath);
-        const cached = fontFileCache.get(filePath);
-        if (cached && cached.mtimeMs == stat.mtimeMs) {
-            return cached.data;
-        }
-        const data = fs.readFileSync(filePath);
-        fontFileCache.set(filePath, { mtimeMs: stat.mtimeMs, data });
-        return data;
-    } catch (err) {
-        return undefined;
-    }
-}
-
 // The size of a font in 1/64 pixels per em: Studio's font size is in points at
 // 100 dpi (as the bitmap fonts are rendered).
 export function getVectorFontSize(font: Font) {
@@ -141,7 +123,9 @@ function buildVectorFontData(
               getProject(font)
           )
         : undefined;
-    const data = filePath ? readFontFile(filePath) : undefined;
+    const data = filePath
+        ? readVectorFontFile(getProject(font)._store, filePath)
+        : undefined;
     if (data) {
         dataBuffer.writeSharedObjectOffset("font-file:" + filePath, () => {
             dataBuffer.writeUint32(data.length);
