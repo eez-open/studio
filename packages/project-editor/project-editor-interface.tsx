@@ -105,7 +105,8 @@ import type {
     RectangleWidget,
     SpacerWidget,
     CheckboxWidget,
-    RadioWidget
+    RadioWidget,
+    DropDownListWidget
 } from "project-editor/flow/components/widgets/eez-gui";
 import type { ArrayProperty } from "project-editor/ui-components/PropertyGrid/ArrayElementProperty";
 import type { EmbeddedPropertyGrid } from "project-editor/ui-components/PropertyGrid/EmbeddedPropertyGrid";
@@ -200,6 +201,7 @@ export interface IProjectEditor {
     SpacerWidgetClass: typeof SpacerWidget;
     CheckboxWidgetClass: typeof CheckboxWidget;
     RadioWidgetClass: typeof RadioWidget;
+    DropDownListWidgetClass: typeof DropDownListWidget;
     OutputActionComponentClass: typeof OutputActionComponent;
     CallActionActionComponentClass: typeof CallActionActionComponent;
     VariableClass: typeof Variable;

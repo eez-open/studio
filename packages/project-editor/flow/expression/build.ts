@@ -14,10 +14,7 @@ import {
 } from "./operations";
 import { expressionParser } from "project-editor/flow/expression/parser";
 import {
-    FONT_END_CHAR,
-    FONT_START_CHAR,
-    FONT_START_EXTERNAL_CHAR,
-    FONT_TAG_REGEX,
+    replaceFontTags,
     supportsFontTags
 } from "project-editor/flow/expression/helper";
 import {
@@ -60,32 +57,13 @@ import {
 } from "project-editor/flow/expression/named-expression";
 
 function convertFontTags(assets: Assets, component: Component, text: string) {
-    if (text.indexOf("<") == -1 || !supportsFontTags(component)) {
+    if (!supportsFontTags(component)) {
         return text;
     }
 
-    return text.replace(
-        FONT_TAG_REGEX,
-        (tag: string, doubleQuoted?: string, singleQuoted?: string) => {
-            const fontName = doubleQuoted ?? singleQuoted;
-            if (fontName == undefined) {
-                return FONT_END_CHAR;
-            }
-
-            // in a project with a master project the fonts of the project
-            // have a negative font index
-            const fontIndex = assets.getFontIndexByName(
-                ProjectEditor.getProject(component),
-                fontName
-            );
-            if (!fontIndex) {
-                throw `Font '${fontName}' not found`;
-            }
-
-            return fontIndex > 0
-                ? FONT_START_CHAR + String.fromCodePoint(fontIndex)
-                : FONT_START_EXTERNAL_CHAR + String.fromCodePoint(-fontIndex);
-        }
+    const project = ProjectEditor.getProject(component);
+    return replaceFontTags(text, fontName =>
+        assets.getFontIndexByName(project, fontName)
     );
 }
 

@@ -10,6 +10,8 @@ import {
     ValueType
 } from "project-editor/features/variable/value-type";
 import { evalConstantExpression } from "project-editor/flow/expression";
+import { replaceFontTags } from "project-editor/flow/expression/helper";
+import { ProjectEditor } from "project-editor/project-editor-interface";
 import { Section } from "project-editor/store";
 import { MessageType } from "project-editor/core/object";
 import {
@@ -91,6 +93,51 @@ export function getValueType(valueType: ValueType) {
     }
 }
 
+// The font tags in the strings of the default value of a variable, also in the
+// elements of an array and the fields of a struct, as in the text of a Text
+// widget (see replaceFontTags): only in an EEZ-GUI project, whose runtime draws
+// them.
+function convertFontTagsOfValue(
+    assets: Assets,
+    variable: Variable | UserProperty,
+    value: any
+): any {
+    const projectTypeTraits = assets.projectStore.projectTypeTraits;
+    if (!projectTypeTraits.isFirmware || projectTypeTraits.isEezGuiLite) {
+        return value;
+    }
+
+    // in a project with a master project the fonts of the project have a
+    // negative font index
+    const project = ProjectEditor.getProject(variable);
+    const getFontIndex = (fontName: string) =>
+        assets.getFontIndexByName(project, fontName);
+
+    const convert = (value: any): any => {
+        if (typeof value == "string") {
+            return replaceFontTags(value, getFontIndex);
+        }
+        if (isArray(value)) {
+            return value.map(convert);
+        }
+        if (
+            value != null &&
+            typeof value == "object" &&
+            Object.getPrototypeOf(value) == Object.prototype
+        ) {
+            return Object.fromEntries(
+                Object.entries(value).map(([name, fieldValue]) => [
+                    name,
+                    convert(fieldValue)
+                ])
+            );
+        }
+        return value;
+    };
+
+    return convert(value);
+}
+
 function getVariableFlowValue(
     assets: Assets,
     variable: Variable | UserProperty
@@ -119,6 +166,8 @@ function getVariableFlowValue(
             if (value) {
                 value = assets.registerJSONValue(value);
             }
+        } else {
+            value = convertFontTagsOfValue(assets, variable, value);
         }
 
         return {

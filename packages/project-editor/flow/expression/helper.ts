@@ -132,12 +132,14 @@ export function supportsFontTags(component: Component) {
         component instanceof ProjectEditor.MultilineTextWidgetClass ||
         component instanceof ProjectEditor.ButtonWidgetClass ||
         component instanceof ProjectEditor.CheckboxWidgetClass ||
-        component instanceof ProjectEditor.RadioWidgetClass
+        component instanceof ProjectEditor.RadioWidgetClass ||
+        component instanceof ProjectEditor.DropDownListWidgetClass
     );
 }
 
-// Text of Text, MultilineText, Button, Checkbox and Radio widgets can contain
-// font tags:
+// The string literals in the expressions of Text, MultilineText, Button,
+// Checkbox, Radio and DropDownList widgets and the strings of the default
+// values of the variables of an EEZ-GUI project can contain font tags:
 //
 //   Default font. <font name="font2">This is font2.</font> Default font.
 //
@@ -150,3 +152,33 @@ export function supportsFontTags(component: Component) {
 export const FONT_START_CHAR = "\uE000";
 export const FONT_END_CHAR = "\uE001";
 export const FONT_START_EXTERNAL_CHAR = "\uE002";
+
+// Replaces the font tags of the text as described above. getFontIndex gives
+// the font index of a font name, 0 if there is no such font.
+export function replaceFontTags(
+    text: string,
+    getFontIndex: (fontName: string) => number
+) {
+    if (text.indexOf("<") == -1) {
+        return text;
+    }
+
+    return text.replace(
+        FONT_TAG_REGEX,
+        (tag: string, doubleQuoted?: string, singleQuoted?: string) => {
+            const fontName = doubleQuoted ?? singleQuoted;
+            if (fontName == undefined) {
+                return FONT_END_CHAR;
+            }
+
+            const fontIndex = getFontIndex(fontName);
+            if (!fontIndex) {
+                throw `Font '${fontName}' not found`;
+            }
+
+            return fontIndex > 0
+                ? FONT_START_CHAR + String.fromCodePoint(fontIndex)
+                : FONT_START_EXTERNAL_CHAR + String.fromCodePoint(-fontIndex);
+        }
+    );
+}

@@ -98,7 +98,8 @@ import {
     RectangleWidget,
     SpacerWidget,
     CheckboxWidget,
-    RadioWidget
+    RadioWidget,
+    DropDownListWidget
 } from "project-editor/flow/components/widgets/eez-gui";
 import {
     LVGLWidget,
@@ -243,6 +244,7 @@ export function createProjectEditor(
         SpacerWidgetClass: SpacerWidget,
         CheckboxWidgetClass: CheckboxWidget,
         RadioWidgetClass: RadioWidget,
+        DropDownListWidgetClass: DropDownListWidget,
         OutputActionComponentClass: OutputActionComponent,
         CallActionActionComponentClass: CallActionActionComponent,
         VariableClass: Variable,
