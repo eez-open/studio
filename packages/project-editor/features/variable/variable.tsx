@@ -1833,8 +1833,11 @@ export class DataContext implements IDataContext {
         if (this.project.variables) {
             this.project.allGlobalVariables.forEach(variable => {
                 try {
+                    // the default value is written in the project of the
+                    // variable (an imported or the master project has its
+                    // own enums)
                     const { value } = evalConstantExpression(
-                        this.project,
+                        ProjectEditor.getProject(variable),
                         variable.defaultValue
                     );
                     this.runtimeValues.set(variable.fullName, value);

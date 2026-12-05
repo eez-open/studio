@@ -157,8 +157,10 @@ function getVariableFlowValue(
     }
 
     try {
+        // the default value is written in the project of the variable (an
+        // imported project has its own enums)
         let { value } = evalConstantExpression(
-            assets.rootProject,
+            ProjectEditor.getProject(variable),
             variable.defaultValue
         );
 
