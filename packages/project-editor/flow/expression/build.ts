@@ -400,7 +400,18 @@ function buildExpressionNodeImpl(
         if (node.valueType == "string" && typeof value == "string") {
             value = convertFontTags(assets, component, value);
         }
-        return [makePushConstantInstruction(assets, value, node.valueType)];
+        // An integer literal above the int32 range is a uint32 constant up to
+        // 2^32 - 1 (the bitwise operators of the runtime take it as an int32,
+        // like JavaScript does) and an int64 constant above that, as the
+        // integer operations of the runtime give an int64 result when it
+        // doesn't fit into an int32. A number literal is never negative (-5 is
+        // the unary minus of 5) and findValueTypeInExpressionNode types it
+        // double from 2^63 up.
+        let valueType = node.valueType;
+        if (valueType == "integer" && value > 2147483647) {
+            valueType = value <= 4294967295 ? "uint32" : "int64";
+        }
+        return [makePushConstantInstruction(assets, value, valueType)];
     }
 
     if (node.type == "TextResource") {

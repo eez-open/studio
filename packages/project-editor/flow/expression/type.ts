@@ -52,8 +52,10 @@ function findValueTypeInExpressionNodeImpl(
         if (typeof node.value === "boolean") {
             node.valueType = "boolean";
         } else if (typeof node.value === "number") {
+            // an integer is at most an int64 in the runtime
             if (
                 Number.isInteger(node.value) &&
+                node.value < 2 ** 63 &&
                 (!node.location ||
                     (node.location.source as string)
                         .substring(
