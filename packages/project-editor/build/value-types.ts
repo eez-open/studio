@@ -30,7 +30,7 @@ export const FLOW_VALUE_TYPE_NATIVE_VARIABLE = 26;
 export const FLOW_VALUE_TYPE_ERROR = 27;
 export const FLOW_VALUE_TYPE_RANGE = 28;
 export const FLOW_VALUE_TYPE_POINTER = 29;
-export const FLOW_VALUE_TYPE_ENUM = 30;
+export const FLOW_VALUE_TYPE_RESERVED = 30;
 export const FLOW_VALUE_TYPE_IP_ADDRESS = 31;
 export const FLOW_VALUE_TYPE_TIME_ZONE = 32;
 export const FLOW_VALUE_TYPE_YT_DATA_GET_VALUE_FUNCTION_POINTER = 33;
@@ -73,7 +73,7 @@ export const basicFlowValueTypes: ValueType[] = [
     "_t6" as any, // FLOW_VALUE_TYPE_ERROR: 27
     "_t7" as any, // FLOW_VALUE_TYPE_POINTER: 28
     "_t8" as any, // FLOW_VALUE_TYPE_POINTER: 29
-    "_t9" as any, // FLOW_VALUE_TYPE_ENUM: 30
+    "_t9" as any, // FLOW_VALUE_TYPE_RESERVED: 30
     "_t10" as any, // FLOW_VALUE_TYPE_IP_ADDRESS: 31
     "_t11" as any, // FLOW_VALUE_TYPE_TIME_ZONE: 32
     "_t12" as any, // FLOW_VALUE_TYPE_YT_DATA_GET_VALUE_FUNCTION_POINTER: 33

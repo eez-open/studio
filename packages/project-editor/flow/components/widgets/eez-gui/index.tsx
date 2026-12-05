@@ -4658,6 +4658,10 @@ export class DropDownListWidget extends Widget {
     label?: string;
     labelStyle?: Style;
     boxWidth?: number;
+    // With an icon (an expression) the widget is only the icon, in the
+    // widget style, without the selected option, the arrow and the label
+    // (e.g. a button of a status bar that opens the list).
+    icon?: string;
 
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette: (projectType: ProjectType) =>
@@ -4682,6 +4686,7 @@ export class DropDownListWidget extends Widget {
                 propertyGridGroup: specificGroup,
                 disabled: (widget: DropDownListWidget) => !widget.label
             },
+            makeDataPropertyInfo("icon", {}, "string"),
             makeStylePropertyInfo("style", "Default style"),
             makeStylePropertyInfo("labelStyle", "Label style", {
                 isOptional: true
@@ -4739,7 +4744,8 @@ export class DropDownListWidget extends Widget {
             options: observable,
             label: observable,
             labelStyle: observable,
-            boxWidth: observable
+            boxWidth: observable,
+            icon: observable
         });
     }
 
@@ -4754,6 +4760,11 @@ export class DropDownListWidget extends Widget {
         );
         dataBuffer.writeInt16(getOptionalStyleIndex(assets, this, "labelStyle"));
         dataBuffer.writeInt16(this.label && this.boxWidth ? this.boxWidth : 0);
+
+        // icon (a flow expression, 0 if not set)
+        dataBuffer.writeInt16(
+            this.icon ? assets.getWidgetDataItemIndex(this, "icon") : 0
+        );
     }
 }
 
