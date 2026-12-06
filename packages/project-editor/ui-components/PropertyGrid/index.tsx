@@ -287,11 +287,12 @@ export const PropertyGrid = observer(
                 properties
             );
 
-            let withGroups = false;
+            const withGroups = groupPropertiesArray.some(
+                groupProperties => groupProperties.group.title
+            );
 
             const rows = groupPropertiesArray.map(groupProperties => {
                 if (groupProperties.group.title) {
-                    withGroups = true;
                     return (
                         <PropertiesGroup
                             group={groupProperties.group}
@@ -313,17 +314,30 @@ export const PropertyGrid = observer(
                         </PropertiesGroup>
                     );
                 } else {
-                    return (
+                    const properties = groupProperties.properties.map(
+                        property =>
+                            this.renderProperty(
+                                objects,
+                                property,
+                                readOnly,
+                                isPropertyMenuSupported,
+                                highlightedPropertyName
+                            )
+                    );
+
+                    // with the groups, the properties without a group are
+                    // padded as the body of a group (without the groups the
+                    // whole grid is padded)
+                    return withGroups ? (
+                        <div
+                            key={groupProperties.group.id}
+                            className="EezStudio_PropertyGrid_UngroupedProperties"
+                        >
+                            {properties}
+                        </div>
+                    ) : (
                         <React.Fragment key={groupProperties.group.id}>
-                            {groupProperties.properties.map(property =>
-                                this.renderProperty(
-                                    objects,
-                                    property,
-                                    readOnly,
-                                    isPropertyMenuSupported,
-                                    highlightedPropertyName
-                                )
-                            )}
+                            {properties}
                         </React.Fragment>
                     );
                 }
