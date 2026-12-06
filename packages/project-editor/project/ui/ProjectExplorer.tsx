@@ -42,6 +42,9 @@ export interface IProjectExplorerGroup {
     variablesSubNavigationItem?: string;
 
     title: string;
+    // the label in the navigation, on a single line (the title is its
+    // tooltip), if the title doesn't fit
+    shortTitle?: string;
     icon: React.ReactNode;
 
     menu?: ProjectExplorerMenuId;
@@ -123,6 +126,7 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
     {
         tabId: LayoutModels.COMPONENTS_PALETTE_TAB_ID,
         title: "Components Palette",
+        shortTitle: "Comp. Palette",
         icon: "svg:components",
         isAvailable: isNotIEXT,
         render: () => <ComponentsPalette />
@@ -132,6 +136,7 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         variablesSubNavigationItem:
             NavigationStore.VARIABLES_SUB_NAVIGATION_ITEM_GLOBAL,
         title: "Global Variables",
+        shortTitle: "Global Vars",
         menu: "variables",
         icon: PROJECT_EXPLORER_ICONS.globalVariables,
         isAvailable: isNotIEXT,
@@ -155,6 +160,7 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         variablesSubNavigationItem:
             NavigationStore.VARIABLES_SUB_NAVIGATION_ITEM_LOCAL,
         title: "Local Variables",
+        shortTitle: "Local Vars",
         menu: "variables",
         icon: PROJECT_EXPLORER_ICONS.localVariables,
         isAvailable: hasFlowSupport,
@@ -203,6 +209,7 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         variablesSubNavigationItem:
             NavigationStore.VARIABLES_SUB_NAVIGATION_ITEM_NAMED_EXPRESSIONS,
         title: "Named Expressions",
+        shortTitle: "Named Expr.",
         menu: "variables",
         get icon() {
             return NamedExpression.classInfo.icon;
@@ -466,7 +473,7 @@ const ProjectExplorerNavigation = observer(
                                 >
                                     <GroupIcon group={group} />
                                     <span className="EezStudio_ProjectExplorer_NavigationItemTitle">
-                                        {group.title}
+                                        {group.shortTitle ?? group.title}
                                     </span>
                                 </button>
                             </React.Fragment>
