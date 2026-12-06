@@ -1,8 +1,8 @@
 // The grey levels: one cool grey ramp, three surfaces, two borders and three
 // text levels, every grey of the app is one of these (the same names in
 // vars.less)
-@uiSurface0: #121418; // the backdrop: tab strips, canvas, status bar
-@uiHomeCanvas: @uiSurface0; // Home tabs page canvas
+@uiSurface0: #121418; // the backdrop: tab strips, status bar
+@uiHomeCanvas: @uiSurface0; // Home tabs page canvas, page and action editor canvas
 @uiSurface1: #1b1e23; // panels, toolbar, active tabs, menus
 @uiSurface2: #24282e; // hover rows, search field, section fills, scrollbar track
 @uiBorder: #2f343b; // panel dividers, splitters, tab outlines
@@ -42,7 +42,7 @@
 
 // the roles
 @uiChrome: @uiSurface0;
-@uiCanvas: @uiSurface0;
+@uiCanvas: @uiHomeCanvas;
 // the grid dots of the canvas: between the hover background and the border
 @uiCanvasDot: #2a2e34;
 // the groups of the components on the canvas
