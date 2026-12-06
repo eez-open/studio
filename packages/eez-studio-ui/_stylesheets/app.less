@@ -820,7 +820,7 @@ button.EezStudio_Action {
     }
 }
 
-@tabsPaddingTop: 7px;
+@tabsPaddingTop: 5px;
 @tabPaddingX: 14px;
 @tabCloseSize: 20px;
 
@@ -1590,8 +1590,10 @@ button.EezStudio_Action {
 }
 
 // the colors of flexlayout-react (its light.css and dark.css read these) in
-// the grey levels: the tab strips on the backdrop, the selected tab on the
-// panel color, the splitters in the border color
+// the grey levels: the tab strips of the tabsets and of the borders on the
+// panel color (as the toolbar), the selected tab of the borders and of the
+// focused tabset in the light selection colors (below), of the other tabsets
+// on the backdrop, the splitters in the border color
 :root {
     --flexlayout-color-text: @uiText;
     --flexlayout-color-background: @uiPanel;
@@ -1599,17 +1601,17 @@ button.EezStudio_Action {
     --flexlayout-color-6: @uiHover;
     --flexlayout-color-icon: @uiText2;
     --flexlayout-color-overflow: @uiText2;
-    --flexlayout-color-tabset-background: @uiChrome;
-    --flexlayout-color-tabset-background-selected: @uiChrome;
-    --flexlayout-color-tabset-background-maximized: @uiChrome;
+    --flexlayout-color-tabset-background: @uiPanel;
+    --flexlayout-color-tabset-background-selected: @uiPanel;
+    --flexlayout-color-tabset-background-maximized: @uiPanel;
     --flexlayout-color-tabset-divider-line: @uiBorder;
-    --flexlayout-color-border-background: @uiChrome;
+    --flexlayout-color-border-background: @uiPanel;
     --flexlayout-color-border-divider-line: @uiBorder;
     --flexlayout-color-tab-selected: @uiText;
-    --flexlayout-color-tab-selected-background: @uiPanel;
+    --flexlayout-color-tab-selected-background: @uiChrome;
     --flexlayout-color-tab-unselected: @uiText2;
-    --flexlayout-color-border-tab-selected: @uiText;
-    --flexlayout-color-border-tab-selected-background: @uiPanel;
+    --flexlayout-color-border-tab-selected: @uiAccentText;
+    --flexlayout-color-border-tab-selected-background: @uiSelectedRow;
     --flexlayout-color-border-tab-unselected: @uiText2;
     --flexlayout-color-border-tab-unselected-background: transparent;
     --flexlayout-color-splitter: @uiBorder;
@@ -1645,6 +1647,21 @@ button.EezStudio_Action {
     border-radius: 0;
 }
 
+// the hover of the tabs of the tabsets and of the borders: the hover
+// background, the text in its color (flexlayout-react colors it as the
+// selected tab)
+@media (hover: hover) {
+    .flexlayout__tab_button--unselected:hover {
+        background-color: @uiHover;
+        color: var(--color-tab-unselected);
+    }
+
+    .flexlayout__border_button--unselected:hover {
+        background-color: @uiHover;
+        color: var(--color-border-tab-unselected);
+    }
+}
+
 .flexlayout__layout .EezStudio_PanelHeader {
     background-color: @panelHeaderColorInsideFlexLayout;
 }
@@ -1653,23 +1670,13 @@ button.EezStudio_Action {
     background-color: var(--color-tabset-background);
 }
 
+// the selected tab of the focused tabset in the light selection colors (the
+// colors of flexlayout-react are defined on .flexlayout__layout, these win in
+// the tabset)
 .flexlayout__tabset-selected {
     background-image: none;
-
-    .flexlayout__tab_button--selected {
-        background-color: @selectionBackgroundColor;
-        color: @selectionColor;
-        .EezStudio_Icon {
-            color: @selectionColor!important;
-        }
-
-        .flexlayout__tab_button_trailing:not(:hover) {
-            path:nth-child(2) {
-                stroke: @selectionColor;
-                fill: none;
-            }
-        }
-    }
+    --color-tab-selected: @uiAccentText;
+    --color-tab-selected-background: @uiSelectedRow;
 }
 
 .flexlayout__tab {
@@ -1701,9 +1708,9 @@ button.EezStudio_Action {
     display: none !important;
 }
 
+// the icon in the color of the text of the tab, as in the tabs of the borders
 .flexlayout__tab_button_leading .EezStudio_Icon {
-    color: @textColor;
-    opacity: 0.9;
+    color: inherit;
 }
 
 .flexlayout__tab_toolbar {
