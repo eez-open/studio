@@ -558,17 +558,27 @@
     }
 
     // the folders, the templates or the examples and the project settings
+    // the list in the middle, under the search: the side columns are as wide
+    // as each other, at least as the settings (400px); in a narrower window
+    // the list gets narrower first (down to 480px), then the folders column
+    // gives up its free space (down to 180px)
     .EezStudio_NewProjectWizard_Body {
         flex: 1;
-        justify-content: center;
+        display: grid;
+        grid-template-columns:
+            minmax(~"clamp(180px, 100% - 912px, 400px)", 1fr)
+            minmax(0, 668px)
+            minmax(400px, 1fr);
+        grid-template-rows: minmax(0, 1fr);
         align-items: start;
-        display: flex;
         gap: 16px;
         padding: 16px 32px 32px;
         overflow: hidden;
         position: relative;
 
         .EezStudio_NewProjectWizard_NoProjects {
+            grid-column: 1 / -1;
+            justify-self: center;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -589,9 +599,10 @@
             display: none;
         }
 
-        // the folders
+        // the folders, next to the list
         .EezStudio_SimpleTree {
-            flex: 0 0 180px;
+            justify-self: end;
+            width: 180px;
             padding: 6px;
 
             height: fit-content !important;
@@ -652,7 +663,6 @@
 
         // the templates or the examples
         .EezStudio_NewProjectWizard_ProjectTypes {
-            flex: 0 1 668px;
             min-width: 0;
 
             display: flex;
@@ -756,9 +766,11 @@
             }
         }
 
-        // the project settings
+        // the platform description and the project settings, next to the
+        // list
         .EezStudio_NewProjectWizard_ProjectProperties {
-            flex: 0 0 300px;
+            justify-self: start;
+            width: 400px;
             min-height: 200px;
 
             &:has(> .EezStudio_HomeEmptyState) {
@@ -1344,17 +1356,27 @@
     }
 
     // the view filter, the extensions and the selected extension
+    // the list in the middle, under the search: the side columns are as wide
+    // as each other, at least 400px; in a narrower window the list gets
+    // narrower first (down to 440px), then the view filter column gives up
+    // its free space (down to 170px)
     .EezStudio_ExtensionsManager_Body {
         flex: 1;
-        justify-content: center;
+        display: grid;
+        grid-template-columns:
+            minmax(~"clamp(170px, 100% - 872px, 400px)", 1fr)
+            minmax(0, 560px)
+            minmax(400px, 1fr);
+        grid-template-rows: minmax(0, 1fr);
         align-items: start;
-        display: flex;
         gap: 16px;
         padding: 16px 32px 32px;
         overflow: hidden;
         position: relative;
 
         .EezStudio_ExtensionsManager_NoExtensions {
+            grid-column: 1 / -1;
+            justify-self: center;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -1371,8 +1393,10 @@
             max-height: 100%;
         }
 
+        // the view filter, next to the list
         .EezStudio_ExtensionsManager_SubNavigation {
-            flex: 0 0 170px;
+            justify-self: end;
+            width: 170px;
 
             padding: 6px;
             display: flex;
@@ -1485,9 +1509,7 @@
 
         // the extensions
         .EezStudio_ExtensionsManager_MasterView {
-            flex: 1 1 0;
             min-width: 0;
-            max-width: 560px;
             height: auto;
             padding: 0;
 
@@ -1581,9 +1603,10 @@
             }
         }
 
-        // the selected extension
+        // the selected extension, next to the list
         .EezStudio_ExtensionsManager_DetailsView {
-            flex: 1 1 0;
+            justify-self: start;
+            width: 100%;
             min-width: 0;
             max-width: 560px;
             min-height: 200px;
