@@ -3585,12 +3585,6 @@ export const SHOW_FILE_IN_FOLDER_ICON: any = (
     </svg>
 );
 
-export const PROJECT_EDITOR_SCRAPBOOK: any = (
-    <svg viewBox="0 0 24 24" fill="currentColor">
-        <path d="m19 23.3-.6-.5c-2-1.9-3.4-3.1-3.4-4.6 0-1.2 1-2.2 2.2-2.2.7 0 1.4.3 1.8.8.4-.5 1.1-.8 1.8-.8 1.2 0 2.2.9 2.2 2.2 0 1.5-1.4 2.7-3.4 4.6zM17 4v6l-2-2-2 2V4H9v16h4.08c.12.72.37 1.39.72 2H7c-1.05 0-2-.95-2-2v-1H3v-2h2v-4H3v-2h2V7H3V5h2V4a2 2 0 0 1 2-2h12c1.05 0 2 .95 2 2v9.34c-.63-.22-1.3-.34-2-.34V4zM5 19h2v-2H5zm0-6h2v-2H5zm0-6h2V5H5z" />
-    </svg>
-);
-
 export const RECORD_AUDIO_ICON: any = (
     <svg viewBox="-1 -1 18 18">
         <path d="M8 10v0c-1.7 0-3-1.3-3-3v-4c0-1.6 1.3-3 3-3v0c1.6 0 3 1.3 3 3v4c0 1.6-1.4 3-3 3z" />
@@ -4017,6 +4011,10 @@ export const LIST_DELETE_ICON = (
 // lines than the other outline icons
 const TOOLBAR_ICON_PROPS = { ...OUTLINE_ICON_PROPS, strokeWidth: 1.75 };
 
+// the scrapbook, everywhere: the button in the toolbar, the tab, the floating
+// window and the Scrapbook of the Terminal (24 x 24, stroked)
+export const SCRAPBOOK_ICON_PATH = "M7 3h10v18l-5-4-5 4z";
+
 export const TOOLBAR_ICONS = {
     save: (
         <svg {...TOOLBAR_ICON_PROPS}>
@@ -4058,7 +4056,7 @@ export const TOOLBAR_ICONS = {
     // a bookmark
     scrapbook: (
         <svg {...TOOLBAR_ICON_PROPS}>
-            <path d="M7 3h10v18l-5-4-5 4z" />
+            <path d={SCRAPBOOK_ICON_PATH} />
         </svg>
     ),
     check: (

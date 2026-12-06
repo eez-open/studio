@@ -64,7 +64,7 @@ import type {
 const ALL_TABS: SegmentedItem[] = [
     { key: "calendar", label: "Calendar", icon: "calendar" },
     { key: "sessions", label: "Sessions", icon: "layers" },
-    { key: "scrapbook", label: "Scrapbook", icon: "image" }
+    { key: "scrapbook", label: "Scrapbook", icon: "scrapbook" }
 ];
 
 export const SidePanel = observer(

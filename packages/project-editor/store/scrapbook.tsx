@@ -41,6 +41,7 @@ import { Loader } from "eez-studio-ui/loader";
 import { SCRAPBOOK_ITEM_FILE_PREFIX } from "project-editor/core/util";
 import {
     HOME_TAB_OPEN_ICON,
+    SCRAPBOOK_ICON_PATH,
     SHOW_FILE_IN_FOLDER_ICON
 } from "project-editor/ui-components/icons";
 import { showGenericDialog } from "eez-studio-ui/generic-dialog";
@@ -514,7 +515,8 @@ class ScrapbookManagerModel {
                             width: 1280,
                             height: 800,
                             modeless: true,
-                            headerLogo: `<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAAXNSR0IArs4c6QAAAQdJREFUSEvNVcERgzAMszZpNymbwCSwSekkZRQ2cSsu6YVcTJpQeuTDQRLLSLYMOXjh4PiSBFDVm4jcReRSmMAsIg0APpdlATxFhCA1awLQ5AA0jAxglYiqJvf99/B88qI/kLpA4PMCeFqsDHP7WYpyAaL9zlVZv0WpVUU5kVsAo9NjeNfAEGpjivztH1i1m6UoPmBV0XkBfkARreUCYNrVySX+UVVFfwNQVVLSO2N8OGC+k6KOrlrlRYFWW667uOpegFVDxtSx4XZpoKocSq2hyQigqx04nFqT04A0xZNvBnDdmmi8wOysqbZk5/yHZ0OQT3AToKQMIxDxmW82WimABwmHvY/xAi1e2RmDH2CoAAAAAElFTkSuQmCC"/>`,
+                            // the bookmark, white as the title
+                            headerLogo: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="display: block; margin-left: 6px"><path d="${SCRAPBOOK_ICON_PATH}"/></svg>`,
                             headerControls: {
                                 minimize: "remove",
                                 smallify: "remove",

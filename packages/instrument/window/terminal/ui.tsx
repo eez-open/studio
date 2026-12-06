@@ -7,6 +7,8 @@ import { createPortal } from "react-dom";
 import classNames from "classnames";
 import Quill from "quill";
 
+import { SCRAPBOOK_ICON_PATH } from "project-editor/ui-components/icons";
+
 ////////////////////////////////////////////////////////////////////////////////
 
 // 24 x 24, stroked with the text color
@@ -27,6 +29,7 @@ export const ICONS = {
     layers: "M12 3.5l8.5 4.5l-8.5 4.5l-8.5-4.5zM3.5 12.5l8.5 4.5l8.5-4.5",
     calendar:
         "M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM4 10h16M8.5 3v4M15.5 3v4",
+    scrapbook: SCRAPBOOK_ICON_PATH,
     image: "M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM9 8a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3M20 15l-4.5-4.5L6 20",
     wave: "M2.5 12q2.375-7 4.75 0t4.75 0t4.75 0t4.75 0",
     file: "M14 3H7a1.5 1.5 0 0 0-1.5 1.5v15A1.5 1.5 0 0 0 7 21h10a1.5 1.5 0 0 0 1.5-1.5V7.5zM14 3v4.5h4.5M9 13h6M9 17h6",
