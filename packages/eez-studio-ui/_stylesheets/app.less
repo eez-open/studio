@@ -50,6 +50,22 @@ body {
     --bs-border-color: @uiBorder2;
 }
 
+.form-control:focus,
+.form-select:focus {
+    border-color: @uiAccent;
+    box-shadow: 0 0 0 3px @uiAccentRing;
+}
+
+.form-check-input:checked {
+    background-color: @uiAccent;
+    border-color: @uiAccent;
+}
+
+.form-check-input:focus {
+    border-color: @uiAccent;
+    box-shadow: 0 0 0 3px @uiAccentRing;
+}
+
 /* make font-size a little bit smaller than bootstrap default of 1rem */
 body,
 .btn,

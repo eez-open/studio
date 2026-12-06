@@ -1,47 +1,50 @@
 // The grey levels: one cool grey ramp, three surfaces, two borders and three
 // text levels, every grey of the app is one of these (the same names in
 // vars-dark.less)
-@uiSurface0: #ebedf0; // the backdrop: tab strips, canvas, status bar
+@uiSurface0: #e8edf4; // the backdrop: tab strips, canvas, status bar
+@uiHomeCanvas: #f4f6f9; // Home tabs page canvas
 @uiSurface1: #ffffff; // panels, toolbar, active tabs, menus
-@uiSurface2: #f5f6f8; // hover rows, search field, section fills, scrollbar track
-@uiBorder: #dde0e5; // panel dividers, splitters, tab outlines
-@uiBorder2: #c4c9d1; // input borders, scrollbar thumb, checkbox outlines
-@uiTextFaint: #8a919c; // placeholder and disabled text only
-@uiText2: #59616c; // labels, secondary text, icons
-@uiText: #1f2328;
+@uiSurface2: #f8fafc; // hover rows, search field, section fills, scrollbar track
+@uiBorder: #e2e8f0; // panel dividers, splitters, tab outlines
+@uiBorder2: #cbd5e1; // input borders, scrollbar thumb, checkbox outlines
+@uiTextFaint: #94a3b8; // placeholder and disabled text only
+@uiText2: #64748b; // labels, secondary text, icons
+@uiText: #111827;
 
-// the accent blues
-@uiAccent: #2563eb;
-@uiAccentSoft: #e6eefd;
-@uiAccentText: #1d4ed8;
-@uiSelectedRow: #e6eefd;
+// the accent blues (Precision Cobalt)
+@uiAccent: #2b5ce6;
+@uiAccentSoft: #eef3ff;
+@uiAccentText: #1e49c6;
+@uiAccentRing: rgba(43, 92, 230, 0.16);
+@uiSelectedRow: #eef3ff;
 // the icon of the Check button
 @uiSuccess: #16a34a;
-@uiShadow: rgba(16, 24, 40, 0.1);
+@uiShadow: rgba(15, 23, 42, 0.06);
 
 // the Home tabs: the hover of the primary buttons, the status colors (the
 // Installed label, the Delete buttons, the warning box, the attention dot),
 // the background of the pictures and the colors of the JSON
-@uiAccentHover: #1d4ed8;
-@uiSuccessText: #15803d;
-@uiSuccessSoft: #e7f6ee;
+@uiAccentHover: #1e49c6;
+@uiSuccessText: #047857;
+@uiSuccessSoft: #ecfdf5;
+@uiSuccessBorder: #a7f3d0;
 @uiDanger: #b91c1c;
 @uiDangerSoft: #fdecec;
-@uiWarningBg: #fff7e0;
-@uiWarningBorder: #f2c94c;
-@uiWarningText: #6b4e00;
+@uiWarningBg: #fffbeb;
+@uiWarningBorder: #f59e0b;
+@uiWarningText: #92400e;
 @uiAttention: #d97706;
-@uiThumb: #e4e7eb;
-@uiCodeBg: #f5f6f8;
-@uiCodeKey: #1d4ed8;
+@uiThumb: #edf1f6;
+@uiCodeBg: #f8fafc;
+@uiCodeKey: #1e49c6;
 @uiCodeNumber: #b45309;
-@uiCodeString: #15803d;
+@uiCodeString: #047857;
 
 // the roles
 @uiChrome: @uiSurface0;
 @uiCanvas: @uiSurface0;
 // the grid dots of the canvas: between the border and the strong border
-@uiCanvasDot: #d0d4db;
+@uiCanvasDot: #d5dce6;
 // the groups of the components on the canvas
 @uiFlowGroup: @uiSurface1;
 // the background of the page in the Run mode of the project editor
@@ -54,17 +57,24 @@
 // Bootstrap in the grey levels: loaded before this stylesheet, so these win
 :root,
 [data-bs-theme="light"] {
-    --bs-body-color: #1f2328;
-    --bs-body-color-rgb: 31, 35, 40;
+    --bs-body-color: #111827;
+    --bs-body-color-rgb: 17, 24, 39;
     --bs-body-bg: #ffffff;
     --bs-body-bg-rgb: 255, 255, 255;
-    --bs-secondary-color: #59616c;
-    --bs-secondary-color-rgb: 89, 97, 108;
-    --bs-secondary-bg: #ebedf0;
-    --bs-secondary-bg-rgb: 235, 237, 240;
-    --bs-tertiary-bg: #f5f6f8;
-    --bs-tertiary-bg-rgb: 245, 246, 248;
-    --bs-border-color: #dde0e5;
+    --bs-secondary-color: #64748b;
+    --bs-secondary-color-rgb: 100, 116, 139;
+    --bs-secondary-bg: #f4f6f9;
+    --bs-secondary-bg-rgb: 244, 246, 249;
+    --bs-tertiary-bg: #f8fafc;
+    --bs-tertiary-bg-rgb: 248, 250, 252;
+    --bs-border-color: #e2e8f0;
+    --bs-primary: #2b5ce6;
+    --bs-primary-rgb: 43, 92, 230;
+    --bs-link-color: #2b5ce6;
+    --bs-link-color-rgb: 43, 92, 230;
+    --bs-link-hover-color: #1e49c6;
+    --bs-link-hover-color-rgb: 30, 73, 198;
+    --bs-focus-ring-color: rgba(43, 92, 230, 0.16);
 }
 
 // Cool grey ramp (hue 220) and primary blue ramp (hue 207) — every neutral

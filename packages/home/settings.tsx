@@ -1012,24 +1012,20 @@ const Databases = observer(
 
         render() {
             return (
-                <tr>
-                    <td colSpan={2}>
-                        <div
-                            className="EezStudio_Settings_Databases"
-                            style={
-                                this.height > 0
-                                    ? // the borders of the card are 1px
-                                      { height: this.height + 2 }
-                                    : undefined
-                            }
-                        >
-                            <FlexLayoutContainer
-                                model={homeLayoutModels.databaseSettings}
-                                factory={this.factory}
-                            />
-                        </div>
-                    </td>
-                </tr>
+                <div
+                    className="EezStudio_Settings_Databases"
+                    style={
+                        this.height > 0
+                            ? // the borders of the card are 1px
+                              { height: this.height + 2 }
+                            : undefined
+                    }
+                >
+                    <FlexLayoutContainer
+                        model={homeLayoutModels.databaseSettings}
+                        factory={this.factory}
+                    />
+                </div>
             );
         }
     }
@@ -1244,16 +1240,23 @@ const TemplateSettings = observer(
 
 ////////////////////////////////////////////////////////////////////////////////
 
-const SettingsSectionHeader = ({
-    title
+const SettingsSection = ({
+    title,
+    children,
+    asCard = true
 }: {
     title: string;
+    children: React.ReactNode;
+    asCard?: boolean;
 }) => (
-    <tr className="EezStudio_SettingsSectionHeader">
-        <td colSpan={2}>
-            <h5>{title}</h5>
-        </td>
-    </tr>
+    <section
+        className={classNames("EezStudio_SettingsSection", {
+            EezStudio_SettingsSection_Card: asCard
+        })}
+    >
+        <h5>{title}</h5>
+        {children}
+    </section>
 );
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1266,94 +1269,107 @@ export const Settings = observer(
                 // under them
                 <div className="EezStudio_HomeSettings">
                     <div className="EezStudio_HomeSettingsBody">
-                        <PropertyList>
-                            <SettingsSectionHeader title="Appearance" />
-                            <BooleanProperty
-                                name={`Dark theme`}
-                                value={settingsController.isDarkTheme}
-                                onChange={settingsController.switchTheme}
-                                checkboxStyleSwitch={true}
-                            />
+                        <div className="EezStudio_HomeSettingsSections">
+                            <SettingsSection title="Appearance">
+                                <PropertyList>
+                                    <BooleanProperty
+                                        name={`Dark theme`}
+                                        value={settingsController.isDarkTheme}
+                                        onChange={settingsController.switchTheme}
+                                        checkboxStyleSwitch={true}
+                                    />
+                                </PropertyList>
+                            </SettingsSection>
 
-                            <SettingsSectionHeader title="Localization" />
-                            <SelectProperty
-                                name="Locale"
-                                value={settingsController.locale}
-                                onChange={settingsController.onLocaleChange}
-                            >
-                                {Object.keys(LOCALES)
-                                    .slice()
-                                    .sort((a, b) =>
-                                        stringCompare(
-                                            (LOCALES as any)[a],
-                                            (LOCALES as any)[b]
-                                        )
-                                    )
-                                    .map(locale => (
-                                        <option key={locale} value={locale}>
-                                            {(LOCALES as any)[locale]}
+                            <SettingsSection title="Localization">
+                                <PropertyList>
+                                    <SelectProperty
+                                        name="Locale"
+                                        value={settingsController.locale}
+                                        onChange={settingsController.onLocaleChange}
+                                    >
+                                        {Object.keys(LOCALES)
+                                            .slice()
+                                            .sort((a, b) =>
+                                                stringCompare(
+                                                    (LOCALES as any)[a],
+                                                    (LOCALES as any)[b]
+                                                )
+                                            )
+                                            .map(locale => (
+                                                <option key={locale} value={locale}>
+                                                    {(LOCALES as any)[locale]}
+                                                </option>
+                                            ))}
+                                    </SelectProperty>
+                                    <SelectProperty
+                                        name="Date format"
+                                        value={settingsController.dateFormat}
+                                        onChange={settingsController.onDateFormatChanged}
+                                    >
+                                        {DATE_FORMATS.map(dateFormat => (
+                                            <option
+                                                key={dateFormat.format}
+                                                value={dateFormat.format}
+                                            >
+                                                {formatDateWithLocaleAndFormat(new Date(), settingsController.locale, dateFormat.format)}
+                                            </option>
+                                        ))}
+                                    </SelectProperty>
+                                    <SelectProperty
+                                        name="Time format"
+                                        value={settingsController.timeFormat}
+                                        onChange={settingsController.onTimeFormatChanged}
+                                    >
+                                        {TIME_FORMATS.map(timeFormat => (
+                                            <option
+                                                key={timeFormat.format}
+                                                value={timeFormat.format}
+                                            >
+                                                {formatDateWithLocaleAndFormat(new Date(), settingsController.locale, timeFormat.format)}
+                                            </option>
+                                        ))}
+                                    </SelectProperty>
+                                </PropertyList>
+                            </SettingsSection>
+
+                            <SettingsSection title="Project Editor">
+                                <PropertyList>
+                                    <SelectProperty
+                                        name="Project editor layout"
+                                        value={settingsController.projectEditorLayout}
+                                        onChange={settingsController.setProjectEditorLayout}
+                                    >
+                                        <option value="classic">Classic</option>
+                                        <option value="project-explorer">
+                                            Project Explorer
                                         </option>
-                                    ))}
-                            </SelectProperty>
-                            <SelectProperty
-                                name="Date format"
-                                value={settingsController.dateFormat}
-                                onChange={settingsController.onDateFormatChanged}
-                            >
-                                {DATE_FORMATS.map(dateFormat => (
-                                    <option
-                                        key={dateFormat.format}
-                                        value={dateFormat.format}
+                                    </SelectProperty>
+                                    <SelectProperty
+                                        name="Properties editor"
+                                        value={settingsController.propertiesEditor}
+                                        onChange={settingsController.setPropertiesEditor}
                                     >
-                                        {formatDateWithLocaleAndFormat(new Date(), settingsController.locale, dateFormat.format)}
-                                    </option>
-                                ))}
-                            </SelectProperty>
-                            <SelectProperty
-                                name="Time format"
-                                value={settingsController.timeFormat}
-                                onChange={settingsController.onTimeFormatChanged}
-                            >
-                                {TIME_FORMATS.map(timeFormat => (
-                                    <option
-                                        key={timeFormat.format}
-                                        value={timeFormat.format}
-                                    >
-                                        {formatDateWithLocaleAndFormat(new Date(), settingsController.locale, timeFormat.format)}
-                                    </option>
-                                ))}
-                            </SelectProperty>
+                                        <option value="panel">
+                                            Docked
+                                        </option>
+                                        <option value="dialog">Floating</option>
+                                    </SelectProperty>
+                                    <EditorCanvasSettings />
+                                    <TemplateSettings />
+                                </PropertyList>
+                            </SettingsSection>
 
-                            <SettingsSectionHeader title="Project Editor" />
-                            <SelectProperty
-                                name="Project editor layout"
-                                value={settingsController.projectEditorLayout}
-                                onChange={settingsController.setProjectEditorLayout}
-                            >
-                                <option value="classic">Classic</option>
-                                <option value="project-explorer">
-                                    Project Explorer
-                                </option>
-                            </SelectProperty>
-                            <SelectProperty
-                                name="Properties editor"
-                                value={settingsController.propertiesEditor}
-                                onChange={settingsController.setPropertiesEditor}
-                            >
-                                <option value="panel">
-                                    Docked
-                                </option>
-                                <option value="dialog">Floating</option>
-                            </SelectProperty>
-                            <EditorCanvasSettings />
-                            <TemplateSettings />
+                            <SettingsSection title="Databases" asCard={false}>
+                                <Databases />
+                            </SettingsSection>
 
-                            <SettingsSectionHeader title="Databases" />
-                            <Databases />
-
-                            <SettingsSectionHeader title="External Tools" />
-                            <PythonSettings />
-                        </PropertyList>
+                            <SettingsSection title="External Tools">
+                                <PropertyList>
+                                    <PythonSettings />
+                                </PropertyList>
+                            </SettingsSection>
+                        </div>
                     </div>
                     {settingsController.restartRequired && (
                         <Header className="EezStudio_HomeSettingsBar EezStudio_PanelHeader">

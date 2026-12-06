@@ -8,7 +8,7 @@
     background-color: @uiSurface1;
     border: 1px solid @uiBorder;
     border-radius: 10px;
-    box-shadow: 0 1px 2px @uiShadow;
+    box-shadow: 0 1px 3px @uiShadow;
 }
 
 // the selected row of a list
@@ -46,9 +46,11 @@
     background-color: @uiSurface1;
     color: @uiTextFaint;
     font-size: 12.5px;
+    transition: border-color 120ms ease, box-shadow 120ms ease;
 
     &:focus-within {
         border-color: @uiAccent;
+        box-shadow: 0 0 0 3px @uiAccentRing;
     }
 
     .EezStudio_SearchInput_Icon {
@@ -182,6 +184,7 @@
     color: @uiText2;
     font-size: 11px;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     line-height: 1;
 }
 
@@ -225,7 +228,7 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background-color: @uiSurface0;
+    background-color: @uiHomeCanvas;
 
     .EezStudio_HomeTab_Header {
         display: flex;
@@ -246,9 +249,12 @@
             flex: 1;
 
             display: flex;
+            align-items: center;
             justify-content: center;
             gap: 6px;
             height: 64px;
+            padding: 6px 0;
+            box-sizing: border-box;
 
             .EezStudio_HomeTab_NavigationItem {
                 position: relative;
@@ -258,11 +264,14 @@
                 justify-content: center;
                 gap: 4px;
                 min-width: 96px;
-                padding: 0 10px;
+                height: 50px;
+                padding: 0 12px;
+                border-radius: 8px;
                 color: @uiText2;
                 font-size: 12.5px;
                 font-weight: 500;
                 letter-spacing: 0.02em;
+                transition: background-color 120ms ease, color 120ms ease;
 
                 &:not(.selected) {
                     cursor: pointer;
@@ -277,17 +286,12 @@
                 }
 
                 &.selected {
+                    background-color: @uiAccentSoft;
                     color: @uiAccentText;
+                    font-weight: 600;
 
-                    &::after {
-                        content: "";
-                        position: absolute;
-                        left: 18px;
-                        right: 18px;
-                        bottom: 0;
-                        height: 2px;
-                        border-radius: 2px;
-                        background-color: @uiAccent;
+                    .EezStudio_AttentionDiv {
+                        box-shadow: 0 0 0 2px @uiAccentSoft;
                     }
                 }
 
@@ -512,7 +516,7 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    background-color: @uiSurface0;
+    background-color: @uiHomeCanvas;
 
     a {
         color: @uiAccentText;
@@ -691,6 +695,10 @@
                 &.selected {
                     .homeSelectedRow();
 
+                    .EezStudio_NewProjectWizard_Tag {
+                        background-color: @uiSurface1;
+                    }
+
                     .EezStudio_NewProjectWizard_ProjectType_Image.imageZoomEnabled {
                         > img,
                         & > svg {
@@ -756,6 +764,7 @@
                     .EezStudio_NewProjectWizard_ProjectType_Details_InfoList {
                         color: @uiText2;
                         font-size: 12px;
+                        font-variant-numeric: tabular-nums;
 
                         .bolder {
                             color: @uiText;
@@ -822,14 +831,14 @@
         }
     }
 
-    // the keywords of the examples: neutral outlined labels
+    // the keywords of the examples: soft neutral pills
     .EezStudio_NewProjectWizard_Tag {
         display: inline-flex;
         align-items: center;
-        height: 19px;
-        padding: 0 7px;
-        border: 1px solid @uiBorder;
-        border-radius: 4px;
+        height: 20px;
+        padding: 0 8px;
+        border: none;
+        border-radius: 999px;
         background-color: @uiSurface2;
         color: @uiText2;
         font-size: 11px;
@@ -847,7 +856,7 @@
         width: 100%;
         height: 100%;
 
-        background-color: @uiSurface0;
+        background-color: @uiHomeCanvas;
 
         display: flex;
         flex-direction: column;
@@ -958,7 +967,7 @@
     flex-grow: 1;
     display: flex;
     flex-direction: column;
-    background-color: @uiSurface0;
+    background-color: @uiHomeCanvas;
 
     .EezStudio_HomeTab_Instruments_Header {
         .EezStudio_SearchInput_Container {
@@ -1082,6 +1091,7 @@
                 border-radius: 10px;
                 background-color: @uiSurface1;
                 cursor: pointer;
+                transition: border-color 120ms ease, box-shadow 120ms ease;
 
                 &:hover {
                     border-color: @uiBorder2;
@@ -1090,7 +1100,16 @@
 
                 &.selected {
                     border-color: @uiAccent;
-                    box-shadow: 0 0 0 2px @uiAccent;
+                    box-shadow: 0 0 0 3px @uiAccentRing;
+                    background: linear-gradient(
+                        180deg,
+                        @uiSurface1 60%,
+                        @uiAccentSoft 100%
+                    );
+
+                    .EezStudio_InstrumentConnectionState:has(.EezStudio_InstrumentConnectionState_Dot.new) {
+                        background-color: @uiSurface1;
+                    }
                 }
 
                 .EezStudio_InstrumentContent {
@@ -1125,15 +1144,30 @@
                     // a grey dot (nothing is wrong when disconnected), a
                     // blue ring when newly added, a green dot when connected
                     .EezStudio_InstrumentConnectionState {
+                        display: inline-flex;
+                        align-items: center;
                         gap: 6px;
                         max-width: 100%;
+                        padding: 2px 9px;
+                        border-radius: 999px;
+                        background-color: @uiSurface2;
                         color: @uiText2;
-                        font-size: 12px;
+                        font-size: 11.5px;
+
+                        &:has(.EezStudio_InstrumentConnectionState_Dot.connected) {
+                            background-color: @uiSuccessSoft;
+                            color: @uiSuccessText;
+                        }
+
+                        &:has(.EezStudio_InstrumentConnectionState_Dot.new) {
+                            background-color: @uiAccentSoft;
+                            color: @uiAccentText;
+                        }
 
                         .EezStudio_InstrumentConnectionState_Dot {
                             flex-shrink: 0;
-                            width: 8px;
-                            height: 8px;
+                            width: 7px;
+                            height: 7px;
                             margin: 0;
                             border-radius: 50%;
                             background-color: @uiTextFaint;
@@ -1302,7 +1336,7 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    background-color: @uiSurface0;
+    background-color: @uiHomeCanvas;
 
     .EezStudio_SearchInput_Container {
         .homeSearch();
@@ -1533,6 +1567,10 @@
 
                 &.EezStudio_Selected {
                     .homeSelectedRow();
+
+                    .EezStudio_ExtensionBadge:not(.installed) {
+                        background-color: @uiSurface1;
+                    }
                 }
             }
 
@@ -1576,12 +1614,34 @@
                 font-weight: 600;
             }
 
+            .EezStudio_ExtensionBadge {
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+                flex-shrink: 0;
+                height: 19px;
+                padding: 0 8px;
+                border-radius: 999px;
+                background-color: @uiSurface2;
+                color: @uiText2;
+                font-size: 11px;
+                font-weight: 500;
+                line-height: 1;
+
+                &.installed {
+                    border: 1px solid @uiSuccessBorder;
+                    background-color: @uiSuccessSoft;
+                    color: @uiSuccessText;
+                }
+            }
+
             .EezStudio_ExtensionsManager_Item_Version {
                 flex-shrink: 0;
                 margin-left: auto;
                 color: @uiTextFaint;
                 font-family: "EEZ Studio Font Monospace";
                 font-size: 11px;
+                font-variant-numeric: tabular-nums;
             }
 
             .EezStudio_ExtensionsManager_Item_Description {
@@ -1813,31 +1873,65 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    background-color: @uiSurface0;
+    background-color: @uiHomeCanvas;
 }
 
 .EezStudio_HomeSettingsBody {
     flex: 1;
     min-height: 0;
-    padding: 32px 32px 48px;
+    padding: 24px 32px 48px;
     overflow: auto;
 
-    & > .EezStudio_PropertyList {
-        margin: auto;
+    .EezStudio_HomeSettingsSections {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        margin: 0 auto;
         max-width: 680px;
+    }
 
-        // the labels in a 130px column
-        & > tbody > tr > td:first-child:not([colspan]) {
-            width: 130px;
-            padding: 10px 12px 4px 0;
-            color: @uiText2;
-            font-size: 12.5px;
-            vertical-align: top;
+    .EezStudio_SettingsSection {
+        h5 {
+            margin: 0 0 12px;
+            color: @uiText;
+            font-size: 14.5px;
+            font-weight: 600;
         }
 
-        & > tbody > tr > td:not(:first-child) {
-            padding-top: 4px;
-            padding-bottom: 4px;
+        &.EezStudio_SettingsSection_Card {
+            .homeCard();
+            padding: 16px 20px;
+
+            h5 {
+                padding-bottom: 10px;
+                border-bottom: 1px solid @uiBorder;
+            }
+        }
+
+        &:not(.EezStudio_SettingsSection_Card) {
+            h5 {
+                margin-top: 8px;
+                margin-bottom: 10px;
+                padding-left: 2px;
+            }
+        }
+
+        & > .EezStudio_PropertyList {
+            width: 100%;
+
+            // the labels in a 130px column
+            & > tbody > tr > td:first-child:not([colspan]) {
+                width: 130px;
+                padding: 10px 12px 4px 0;
+                color: @uiText2;
+                font-size: 12.5px;
+                vertical-align: top;
+            }
+
+            & > tbody > tr > td:not(:first-child) {
+                padding-top: 4px;
+                padding-bottom: 4px;
+            }
         }
     }
 
@@ -1860,34 +1954,6 @@
             font-size: 11.5px;
             line-height: 1.5;
             word-break: break-all;
-        }
-    }
-
-    // the section titles: in the text color, a thin line under them
-    .EezStudio_SettingsSectionHeader {
-        td {
-            padding: 32px 0 8px;
-            border-bottom: 1px solid @uiBorder;
-
-            h5 {
-                margin: 0;
-                color: @uiText;
-                font-size: 16px;
-                font-weight: 600;
-            }
-        }
-
-        &:first-child td {
-            padding-top: 0;
-        }
-
-        // the first row 14px under the line
-        & + tr > td {
-            padding-top: 14px !important;
-        }
-
-        & + tr > td:first-child:not([colspan]) {
-            padding-top: 20px !important;
         }
     }
 }
@@ -2023,11 +2089,12 @@
         }
     }
 
-    // the active database: a green tag after the name
+    // the active database: a green pill after the name
     .EezStudio_Settings_Databases_ActiveTag {
         margin-left: 8px;
-        padding: 1px 5px;
-        border-radius: 4px;
+        padding: 1px 7px;
+        border: 1px solid @uiSuccessBorder;
+        border-radius: 999px;
         background-color: @uiSuccessSoft;
         color: @uiSuccessText;
         font-size: 10px;
