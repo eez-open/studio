@@ -35,7 +35,7 @@ import type {
 
 ////////////////////////////////////////////////////////////////////////////////
 
-const INSTRUMENT_NO_IMAGE = "../instrument/_images/instrument-no-image.png";
+const INSTRUMENT_NO_IMAGE = "../instrument/_images/instrument-no-image.svg";
 
 export const EMPTY_INSTRUMENT_PROPERTIES: IInstrumentExtensionProperties = {
     properties: {}

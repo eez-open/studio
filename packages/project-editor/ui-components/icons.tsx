@@ -4258,3 +4258,96 @@ export const PROJECT_EXPLORER_ICONS = {
         </svg>
     )
 };
+
+////////////////////////////////////////////////////////////////////////////////
+
+// Icons of the Home tabs: outlined as the icons of the project editor toolbar
+export const HOME_ICONS = {
+    // the navigation of the Home tab
+    open: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7l-4 9z" />
+            <path d="M3 19l4-9h15l-4 9z" />
+        </svg>
+    ),
+    create: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M14 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9" />
+            <path d="M18 2v6M15 5h6" />
+        </svg>
+    ),
+    examples: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <rect x="3" y="4" width="16" height="12" rx="1.5" />
+            <path d="M8 20h8M12 16v4M14 2l6 4-6 4z" />
+        </svg>
+    ),
+    instruments: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M3 3v18h18" />
+            <path d="M7 15l3-6 3 5 3-8 3 6" />
+        </svg>
+    ),
+    extensions: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M10 3h4v3a2 2 0 1 0 4 0V5h3v5h-1a2 2 0 1 0 0 4h1v7h-6v-1a2 2 0 1 0-4 0v1H4v-7h1a2 2 0 1 0 0-4H4V5h6z" />
+        </svg>
+    ),
+    settings: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 2v3M12 19v3M4.9 4.9L7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1" />
+        </svg>
+    ),
+
+    // the buttons
+    folder: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+        </svg>
+    ),
+    add: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M12 5v14M5 12h14" />
+        </svg>
+    ),
+    delete: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+        </svg>
+    ),
+    edit: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M4 20h4L19 9l-4-4L4 16z" />
+        </svg>
+    ),
+    run: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M7 4l13 8-13 8z" />
+        </svg>
+    ),
+    copy: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <rect x="8" y="8" width="12" height="12" rx="2" />
+            <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+        </svg>
+    ),
+    remove: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+    ),
+
+    // the Installed label of the extensions and the warning box
+    check: (
+        <svg {...TOOLBAR_ICON_PROPS} strokeWidth={2.5}>
+            <path d="M20 6L9 17l-5-5" />
+        </svg>
+    ),
+    warning: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M12 3l10 18H2z" />
+            <path d="M12 10v5M12 18v.5" />
+        </svg>
+    )
+};

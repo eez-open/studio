@@ -634,18 +634,22 @@ export class InstrumentObject {
     get connectionState(): {
         color: string;
         label: string;
+        // for the dot before the label in the Instruments tab
+        status: "new" | "connected" | "disconnected";
         error?: string;
     } {
         if (!this.lastConnection) {
             return {
                 color: "#666",
-                label: "Newly added"
+                label: "Newly added",
+                status: "new"
             };
         } else {
             if (this.connection.isConnected) {
                 return {
                     color: "green",
-                    label: "Connected"
+                    label: "Connected",
+                    status: "connected"
                 };
             } else {
                 if (
@@ -653,7 +657,8 @@ export class InstrumentObject {
                 ) {
                     return {
                         color: "#ccc",
-                        label: "Not found"
+                        label: "Not found",
+                        status: "disconnected"
                     };
                 } else if (
                     this.connection.errorCode !== ConnectionErrorCode.NONE
@@ -661,6 +666,7 @@ export class InstrumentObject {
                     return {
                         color: "#ccc",
                         label: "Disconnected",
+                        status: "disconnected",
                         error: this.connection.error
                     };
                 } else {
@@ -668,7 +674,8 @@ export class InstrumentObject {
                         color: this.connection.isTransitionState
                             ? "loader"
                             : "red",
-                        label: "Disconnected"
+                        label: "Disconnected",
+                        status: "disconnected"
                     };
                 }
             }

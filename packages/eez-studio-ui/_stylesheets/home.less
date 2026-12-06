@@ -1,12 +1,237 @@
+// The Home tabs: the panels are cards on the backdrop, the selected rows of
+// all the lists are tinted blue with a blue edge, the buttons are outlined
+// (the main action solid blue, Delete outlined red) and the counts and the
+// labels are soft pills
+
+// a panel on the backdrop
+.homeCard() {
+    background-color: @uiSurface1;
+    border: 1px solid @uiBorder;
+    border-radius: 10px;
+    box-shadow: 0 1px 2px @uiShadow;
+}
+
+// the selected row of a list
+.homeSelectedRow() {
+    background-color: @uiAccentSoft;
+    color: @uiText;
+    box-shadow: inset 3px 0 0 @uiAccent;
+}
+
+// the uppercase grey heading of a section of a card
+.homeSectionHeading() {
+    margin: 0;
+    padding: 0;
+    background-color: transparent;
+    color: @uiText2;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+// the search box above the lists
+.homeSearch() {
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    width: 340px;
+    height: 32px;
+    margin: 14px auto 0;
+    padding: 0 6px 0 12px;
+    box-sizing: border-box;
+    border: 1px solid @uiBorder2;
+    border-radius: 8px;
+    box-shadow: none;
+    background-color: @uiSurface1;
+    color: @uiTextFaint;
+    font-size: 12.5px;
+
+    &:focus-within {
+        border-color: @uiAccent;
+    }
+
+    .EezStudio_SearchInput_Icon {
+        flex-shrink: 0;
+        width: 14px;
+        height: 14px;
+    }
+
+    .EezStudio_SearchInput {
+        padding: 0;
+        outline: none;
+        background-color: transparent;
+        color: @uiText;
+        font-size: 12.5px;
+
+        &::placeholder {
+            color: @uiTextFaint;
+            opacity: 1;
+        }
+    }
+
+    .EezStudio_SearchInput_Clear {
+        display: flex;
+        background-color: transparent;
+        color: @uiText2;
+
+        &:hover {
+            color: @uiText;
+        }
+
+        i {
+            font-size: 16px !important;
+        }
+    }
+}
+
+// the buttons: outlined, the main actions (btn-primary) solid blue, Delete
+// (btn-danger) outlined red, red tinted on hover
+.homeButtons() {
+    .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 30px;
+        padding: 0 12px;
+        border-radius: 6px;
+        font-size: 12.5px;
+        font-weight: 500;
+        white-space: nowrap;
+
+        svg.EezStudio_Icon {
+            width: 15px;
+            height: 15px;
+        }
+
+        i.EezStudio_Icon {
+            font-size: 16px !important;
+        }
+    }
+
+    .btn-primary,
+    .btn-success {
+        --bs-btn-color: #ffffff;
+        --bs-btn-bg: @uiAccent;
+        --bs-btn-border-color: @uiAccent;
+        --bs-btn-hover-color: #ffffff;
+        --bs-btn-hover-bg: @uiAccentHover;
+        --bs-btn-hover-border-color: @uiAccentHover;
+        --bs-btn-active-color: #ffffff;
+        --bs-btn-active-bg: @uiAccentHover;
+        --bs-btn-active-border-color: @uiAccentHover;
+        --bs-btn-disabled-color: #ffffff;
+        --bs-btn-disabled-bg: @uiAccent;
+        --bs-btn-disabled-border-color: @uiAccent;
+        font-weight: 600;
+    }
+
+    .btn-secondary {
+        --bs-btn-color: @uiText;
+        --bs-btn-bg: @uiSurface1;
+        --bs-btn-border-color: @uiBorder2;
+        --bs-btn-hover-color: @uiText;
+        --bs-btn-hover-bg: @uiSurface2;
+        --bs-btn-hover-border-color: @uiBorder2;
+        --bs-btn-active-color: @uiText;
+        --bs-btn-active-bg: @uiSurface2;
+        --bs-btn-active-border-color: @uiBorder2;
+        --bs-btn-disabled-color: @uiTextFaint;
+        --bs-btn-disabled-bg: @uiSurface1;
+        --bs-btn-disabled-border-color: @uiBorder;
+    }
+
+    .btn-danger {
+        --bs-btn-color: @uiDanger;
+        --bs-btn-bg: @uiSurface1;
+        --bs-btn-border-color: @uiBorder2;
+        --bs-btn-hover-color: @uiDanger;
+        --bs-btn-hover-bg: @uiDangerSoft;
+        --bs-btn-hover-border-color: @uiDanger;
+        --bs-btn-active-color: @uiDanger;
+        --bs-btn-active-bg: @uiDangerSoft;
+        --bs-btn-active-border-color: @uiDanger;
+        --bs-btn-disabled-color: @uiDanger;
+        --bs-btn-disabled-bg: @uiSurface1;
+        --bs-btn-disabled-border-color: @uiBorder;
+    }
+}
+
+.EezStudio_HomeTab_Projects,
+.EezStudio_NewProjectWizard,
+.EezStudio_HomeTab_Instruments,
+.EezStudio_ExtensionsManager,
+.EezStudio_HomeSettingsBody {
+    .homeButtons();
+}
+
+// a count after a label: the folders of the templates and the examples, the
+// view filters and the sections of the extensions
+.EezStudio_HomeCount {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: 22px;
+    height: 18px;
+    margin-left: 6px;
+    padding: 0 6px;
+    box-sizing: border-box;
+    border-radius: 9px;
+    background-color: @uiSurface2;
+    color: @uiText2;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+}
+
+// an empty list or a panel when nothing is selected: a short title and a hint,
+// centered in the free space
+.EezStudio_HomeEmptyState {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 160px;
+    padding: 24px;
+    box-sizing: border-box;
+    color: @uiTextFaint;
+    font-size: 12.5px;
+    line-height: 1.45;
+    text-align: center;
+
+    .EezStudio_HomeEmptyState_Title {
+        color: @uiText2;
+        font-size: 13.5px;
+        font-weight: 600;
+    }
+}
+
+// the attention dot: amber, it only says something needs attention
+.EezStudio_HomeTab,
+.EezStudio_ExtensionsManager {
+    .EezStudio_AttentionDiv {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background-color: @uiAttention;
+        box-shadow: 0 0 0 2px @uiSurface1;
+    }
+}
+
 .EezStudio_HomeTab {
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    background-color: @uiSurface0;
 
     .EezStudio_HomeTab_Header {
         display: flex;
         justify-content: space-between;
-        border-bottom: 1px solid @borderColor;
+        background-color: @uiSurface1;
+        border-bottom: 1px solid @uiBorder;
 
         .EezStudio_HomeTab_Tabs {
             display: flex;
@@ -22,43 +247,61 @@
 
             display: flex;
             justify-content: center;
-            padding: 10px;
+            gap: 6px;
+            height: 64px;
 
             .EezStudio_HomeTab_NavigationItem {
-                display: inline-flex;
+                position: relative;
+                display: flex;
                 flex-direction: column;
                 align-items: center;
+                justify-content: center;
+                gap: 4px;
+                min-width: 96px;
+                padding: 0 10px;
+                color: @uiText2;
+                font-size: 12.5px;
+                font-weight: 500;
+                letter-spacing: 0.02em;
 
                 &:not(.selected) {
                     cursor: pointer;
                     &:hover {
-                        border-bottom: 4px solid @borderColor;
+                        color: @uiText;
+                        background-color: @uiSurface2;
+
+                        .EezStudio_AttentionDiv {
+                            box-shadow: 0 0 0 2px @uiSurface2;
+                        }
                     }
                 }
-                text-transform: uppercase;
-                font-size: 150%;
-                margin: 0 30px;
-                padding: 0px 10px;
+
                 &.selected {
-                    border-bottom: 4px solid @selectionBackgroundColor;
-                }
+                    color: @uiAccentText;
 
-                .badge {
-                    margin-left: 10px;
-                    transform: translateY(-2px);
-                }
-
-                .EezStudio_AttentionDiv {
-                    bottom: 12px;
-                    right: -4px;
+                    &::after {
+                        content: "";
+                        position: absolute;
+                        left: 18px;
+                        right: 18px;
+                        bottom: 0;
+                        height: 2px;
+                        border-radius: 2px;
+                        background-color: @uiAccent;
+                    }
                 }
 
                 .EezStudio_AttentionContainer {
-                    width: 32px;
-                    height: 32px;
-                    .EezStudio_AttentionDiv {
-                        bottom: 2px;
-                    }
+                    display: block;
+                    width: 22px;
+                    height: 22px;
+                }
+
+                // at the top right corner of the icon
+                .EezStudio_AttentionDiv {
+                    top: 1px;
+                    right: -3px;
+                    bottom: auto;
                 }
             }
         }
@@ -81,133 +324,179 @@
     display: flex;
     flex-direction: column;
 
-    .sort-button {
-        padding: 5px;
-        background-color: field;
-    }
-
     .EezStudio_HomeTab_Projects_Header {
         display: flex;
-        align-items: center;
-        width: 720px;
-        margin: 0 auto;
 
         .EezStudio_SearchInput_Container {
-            margin: 10px auto;
-            max-width: 360px;
-            border: 1px solid @borderColor;
-            border-radius: 18px;
-            padding: 5px 10px;
-            font-size: 120%;
-            box-shadow: @shadowElevation1;
-            transition: box-shadow 0.15s ease-out;
-            &:hover {
-                box-shadow: @shadowElevation2;
-            }
+            .homeSearch();
         }
     }
 
+    // the Open Project button, the list (with the sort button above it) and
+    // the buttons of the selected project, the list in the middle
     .EezStudio_HomeTab_Projects_Body {
         flex: 1;
-        justify-content: center;
-        align-items: start;
         display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        gap: 32px;
+        padding: 16px 32px 32px;
         overflow: hidden;
         position: relative;
 
-        margin-bottom: 10px;
-
-        & > div {
-            margin: 0 10px;
-            box-sizing: border-box;
-            border: 1px solid @borderColor;
-            border-radius: 10px;
-            padding: 10px;
-            overflow-y: auto;
-            overflow-x: hidden;
-            max-height: 100%;
-        }
-
         .EezStudio_HomeTab_Projects_Space {
-            flex: 1;
-            max-width: 240px;
-            margin: 0;
-            border: none;
+            display: none;
         }
 
         .EezStudio_HomeTab_Projects_Actions {
-            flex: 1;
-            max-width: 240px;
+            flex: 0 0 180px;
+            display: flex;
+            justify-content: flex-end;
+            padding-top: 8px;
+        }
 
-            border: none;
+        .EezStudio_HomeTab_Projects_List {
+            flex: 0 1 640px;
+            min-width: 0;
+            max-height: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
 
-            height: fit-content !important;
+        .EezStudio_HomeTab_Projects_ListToolbar {
+            display: flex;
+            justify-content: flex-end;
+        }
+
+        .EezStudio_HomeTab_Projects_SortButton {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 30px;
+            height: 30px;
+            padding: 0;
+            border: 1px solid @uiBorder2;
+            border-radius: 6px;
+            background-color: @uiSurface1;
+            color: @uiText;
+
+            &:hover {
+                background-color: @uiSurface2;
+                color: @uiText;
+            }
+
+            .EezStudio_Icon {
+                width: 15px;
+                height: 15px;
+            }
+        }
+
+        .EezStudio_HomeTab_Projects_Empty {
+            .homeCard();
         }
 
         .EezStudio_ListContainer {
-            flex: 3;
-            max-width: 720px;
-
+            .homeCard();
+            flex: 0 1 auto;
+            min-height: 0;
+            max-height: none;
             padding: 0;
-
-            box-shadow: @shadowElevation1;
+            overflow-y: auto;
+            overflow-x: hidden;
 
             .EezStudio_List {
-                padding: 10px;
+                padding: 0;
 
-                .EezStudio_ListItem {
-                    margin-bottom: 10px;
-                    position: relative;
-                    padding: 2px 2px 2px 3px;
+                > div {
+                    padding: 8px 14px;
+                    border-bottom: 1px solid @uiBorder;
 
-                    img {
-                        background-color: white;
-                        border-radius: 6px;
+                    &:last-child {
+                        border-bottom: none;
                     }
 
-                    .EezStudio_HomeTab_ProjectItem {
-                        display: flex;
-                        flex-direction: column;
+                    &:hover,
+                    &.EezStudio_Focused {
+                        background-color: @uiSurface2;
+                        color: @uiText;
+                    }
 
-                        div.project-name {
-                            font-size: 110%;
-                            overflow: hidden;
-                            white-space: nowrap;
-                            text-overflow: ellipsis;
-                        }
-
-                        div.project-folder {
-                            white-space: normal;
-                            font-size: 90%;
-                        }
+                    &.EezStudio_Selected {
+                        .homeSelectedRow();
                     }
                 }
 
-                .EezStudio_ListItem:last-child {
-                    margin-bottom: 0;
+                .EezStudio_ListItem {
+                    & > div:nth-child(1) {
+                        padding-right: 12px;
+                    }
+
+                    & > div:nth-child(2) {
+                        min-width: 0;
+                    }
+                }
+
+                .EezStudio_HomeTab_ProjectItem_Icon {
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 8px;
+                    background-color: @uiThumb;
+                    overflow: hidden;
+                }
+
+                .EezStudio_HomeTab_ProjectItem {
+                    display: flex;
+                    flex-direction: column;
+
+                    div.project-name {
+                        overflow: hidden;
+                        white-space: nowrap;
+                        text-overflow: ellipsis;
+                        color: @uiText;
+                        font-size: 13.5px;
+
+                        .project-base-name {
+                            font-weight: 600;
+                        }
+
+                        .project-extension {
+                            color: @uiTextFaint;
+                        }
+                    }
+
+                    div.project-folder {
+                        overflow: hidden;
+                        white-space: nowrap;
+                        text-overflow: ellipsis;
+                        color: @uiText2;
+                        font-family: "EEZ Studio Font Monospace";
+                        font-size: 11px;
+                    }
                 }
             }
         }
 
+        // the buttons of the selected project
         .EezStudio_HomeTab_Projects_ProjectInfo {
-            flex: 2;
-            max-width: 480px;
-            min-height: 200px;
-
+            flex: 0 0 180px;
+            max-height: 100%;
+            padding-top: 38px;
             overflow-y: auto;
             overflow-x: hidden;
-
-            border: none;
 
             .EezStudio_HomeTab_Projects_ProjectInfo_Actions {
                 display: flex;
                 flex-direction: column;
                 align-items: flex-start;
-                margin-left: 80px;
+                gap: 8px;
 
                 & > button {
+                    justify-content: flex-start;
                     min-width: 160px;
-                    margin-bottom: 10px;
                 }
             }
         }
@@ -223,134 +512,175 @@
     flex: 1;
     display: flex;
     flex-direction: column;
+    background-color: @uiSurface0;
 
     a {
-        color: @textColor;
-    }
-    .selected {
-        a {
-            color: @selectionColor;
-        }
+        color: @uiAccentText;
     }
 
     &.disabled {
         pointer-events: none;
     }
 
+    // the read-only project path: grey, monospace, wraps on any character
     .EezStudio_NewProjectWizard_StaticField {
-        border: var(--bs-border-width) solid var(--bs-border-color);
-        border-radius: var(--bs-border-radius);
-        padding: 0.375rem 0.75rem;
-        background-color: @panelHeaderColor;
+        border: 1px solid @uiBorder2;
+        border-radius: 6px;
+        padding: 7px 10px;
+        background-color: @uiSurface2;
+        color: @uiText2;
+        font-family: "EEZ Studio Font Monospace";
+        font-size: 11.5px;
+        line-height: 1.5;
+        word-break: break-all;
         overflow: auto;
     }
 
-    .EezStudio_SearchInput_Container {
-        flex: 0;
-        margin: 10px auto;
-        width: 360px;
-        border: 1px solid @borderColor;
-        border-radius: 18px;
-        padding: 5px 10px;
-        font-size: 120%;
-        box-shadow: @shadowElevation1;
-        transition: box-shadow 0.15s ease-out;
-        &:hover {
-            box-shadow: @shadowElevation2;
+    // a field with the outlined browse button next to it
+    .EezStudio_NewProjectWizard_BrowseInput {
+        display: flex;
+        gap: 6px;
+
+        .form-control {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .btn {
+            flex-shrink: 0;
+            width: 34px;
+            padding: 0;
         }
     }
 
+    .EezStudio_SearchInput_Container {
+        .homeSearch();
+    }
+
+    // the folders, the templates or the examples and the project settings
     .EezStudio_NewProjectWizard_Body {
         flex: 1;
         justify-content: center;
         align-items: start;
         display: flex;
+        gap: 16px;
+        padding: 16px 32px 32px;
         overflow: hidden;
         position: relative;
-
-        margin-bottom: 10px;
 
         .EezStudio_NewProjectWizard_NoProjects {
             display: flex;
             align-items: center;
             justify-content: center;
+            align-self: center;
+            color: @uiText2;
             font-size: 150%;
-            border: 0;
         }
 
-        & > div {
-            margin: 0 10px;
+        & > div:not(.EezStudio_NewProjectWizard_NoProjects) {
+            .homeCard();
             box-sizing: border-box;
-            border: 1px solid @borderColor;
-            border-radius: 10px;
             overflow-y: auto;
             overflow-x: hidden;
             max-height: 100%;
         }
 
         .EezStudio_NewProjectWizard_Space {
-            flex: 1;
-            max-width: 240px;
-            margin: 0;
-            border: none;
+            display: none;
         }
 
+        // the folders
         .EezStudio_SimpleTree {
-            flex: 1;
-            max-width: 240px;
+            flex: 0 0 180px;
+            padding: 6px;
 
             height: fit-content !important;
 
-            .EezStudio_TreeRow {
+            .EezStudio_TreeRowEnclosure .EezStudio_TreeRow {
                 width: 100%;
-                height: 24px;
+                height: 28px;
+                padding-right: 8px;
+                border-radius: 6px;
+                color: @uiText;
+                font-size: 12.5px;
+
+                &.selectable:hover:not(.EezStudio_Selected),
+                &.EezStudio_Focused:not(.EezStudio_Selected) {
+                    background-color: @uiSurface2;
+                    color: @uiText;
+                }
+
+                &.EezStudio_Selected {
+                    background-color: @uiAccentSoft;
+                    color: @uiAccentText;
+                    font-weight: 600;
+
+                    .EezStudio_HomeCount {
+                        background-color: @uiSurface1;
+                        color: @uiAccentText;
+                    }
+                }
 
                 .EezStudio_TreeRowLabel,
                 .EezStudio_TreeRowLabel_Triangle {
-                    width: 100%;
                     display: inline-flex;
                     align-items: center;
-
-                    width: 100%;
-
                     justify-content: space-between;
+                    width: 100%;
+                    min-width: 0;
 
-                    .badge {
-                        margin-left: 5px;
-                        margin-right: 5px;
+                    & > span:first-child {
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                    }
+
+                    .EezStudio_AttentionContainer {
+                        margin-left: 2px;
                     }
 
                     .EezStudio_AttentionDiv {
-                        bottom: 6px;
+                        bottom: 4px;
                         right: -6px;
                     }
+                }
+
+                .EezStudio_TreeRowLabel {
+                    margin-left: 10px;
                 }
             }
         }
 
+        // the templates or the examples
         .EezStudio_NewProjectWizard_ProjectTypes {
-            flex: 3;
-            max-width: 720px;
+            flex: 0 1 668px;
+            min-width: 0;
 
             display: flex;
             flex-direction: column;
 
+            &:focus {
+                outline: none;
+            }
+
             .EezStudio_NewProjectWizard_ProjectType {
+                position: relative;
                 display: flex;
-                margin-bottom: 10px;
-                &:last-child {
-                    margin-bottom: 0;
-                }
-                padding: 10px;
-                border-bottom: 1px solid @borderColor;
+                gap: 16px;
+                padding: 12px 14px;
+                border-bottom: 1px solid @uiBorder;
+                cursor: pointer;
+
                 &:last-child {
                     border-bottom: none;
                 }
 
+                &:hover:not(.selected) {
+                    background-color: @uiSurface2;
+                }
+
                 &.selected {
-                    color: @selectionColor;
-                    background-color: @selectionBackgroundColor;
-                    border-bottom: 1px solid transparent;
+                    .homeSelectedRow();
+
                     .EezStudio_NewProjectWizard_ProjectType_Image.imageZoomEnabled {
                         > img,
                         & > svg {
@@ -359,91 +689,118 @@
                     }
                 }
 
-                &:hover:not(.selected) {
-                    color: @hoverColor;
-                    background-color: @hoverBackgroundColor;
-                }
-
+                // the picture on the thumbnail background
                 .EezStudio_NewProjectWizard_ProjectType_Image {
-                    padding: 5px;
-                    color: #333;
-                    border-radius: 4px;
-                    background-color: white;
-                    margin-right: 5px;
-                    align-self: flex-start;
+                    flex-shrink: 0;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    box-sizing: border-box;
+                    border-radius: 8px;
+                    background-color: @uiThumb;
+                    overflow: hidden;
 
                     > img,
                     & > svg {
-                        /*object-fit: cover !important;*/
-                        width: 160px !important;
-                        height: 90px !important;
+                        object-fit: contain;
                     }
                 }
 
                 .EezStudio_NewProjectWizard_ProjectType_Details {
                     flex: 1;
+                    min-width: 0;
+                    display: flex;
+                    flex-direction: column;
+                    justify-content: center;
 
                     .EezStudio_NewProjectWizard_ProjectType_Details_Title {
                         display: flex;
                         justify-content: space-between;
+                        gap: 10px;
+
                         h6 {
-                            margin-bottom: 0;
+                            margin: 0;
+                            color: @uiText;
+                            font-size: 14px;
+                            font-weight: 600;
+                        }
+
+                        a {
+                            font-size: 12px;
+                            font-weight: 500;
                         }
                     }
 
                     .EezStudio_NewProjectWizard_ProjectType_Details_Keywords {
-                        span.badge {
-                            margin-right: 5px;
-                            font-size: 0.8em;
-                            &:last-child {
-                                margin-right: 0;
-                            }
-                        }
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: 4px;
                     }
 
                     .EezStudio_NewProjectWizard_ProjectType_Details_Description {
-                        margin-top: 10px;
-                        opacity: 75%;
+                        color: @uiText2;
+                        font-size: 12.5px;
+                        line-height: 1.45;
                     }
 
                     .EezStudio_NewProjectWizard_ProjectType_Details_InfoList {
-                        margin-top: 10px;
-                        .lighter {
-                            opacity: 75%;
-                        }
+                        color: @uiText2;
+                        font-size: 12px;
+
                         .bolder {
-                            font-weight: bold;
+                            color: @uiText;
+                            font-weight: 600;
                         }
                     }
                 }
             }
         }
 
+        // the project settings
         .EezStudio_NewProjectWizard_ProjectProperties {
-            flex: 2;
-            max-width: 480px;
+            flex: 0 0 300px;
             min-height: 200px;
 
-            overflow-y: auto;
-            overflow-x: hidden;
+            &:has(> .EezStudio_HomeEmptyState) {
+                display: flex;
+                flex-direction: column;
+            }
 
             .EezStudio_NewProjectWizard_ProjectProperties_Section {
                 position: relative;
+                padding: 16px;
+
+                & + .EezStudio_NewProjectWizard_ProjectProperties_Section {
+                    border-top: 1px solid @uiBorder;
+                }
 
                 h6 {
-                    background-color: @panelHeaderColor;
-                    padding: 5px 10px;
-                    text-transform: uppercase;
-                    margin: 0;
+                    .homeSectionHeading();
+                    margin-bottom: 14px;
                 }
 
                 & > div {
-                    padding: 10px;
+                    padding: 0;
+                }
+
+                .form-label,
+                .col-form-label {
+                    margin-bottom: 6px;
+                    padding: 0;
+                    color: @uiText2;
+                    font-size: 12px;
+                }
+
+                .mb-3 {
+                    margin-bottom: 14px !important;
                 }
 
                 .markdown {
+                    color: @uiText2;
+                    font-size: 12.5px;
+
                     p {
-                        line-height: 1.2;
+                        line-height: 1.4;
                     }
                     & > p:last-child {
                         margin-bottom: 0;
@@ -451,6 +808,20 @@
                 }
             }
         }
+    }
+
+    // the keywords of the examples: neutral outlined labels
+    .EezStudio_NewProjectWizard_Tag {
+        display: inline-flex;
+        align-items: center;
+        height: 19px;
+        padding: 0 7px;
+        border: 1px solid @uiBorder;
+        border-radius: 4px;
+        background-color: @uiSurface2;
+        color: @uiText2;
+        font-size: 11px;
+        font-weight: 500;
     }
 
     .EezStudio_NewProjectWizard_CreationStatus {
@@ -464,7 +835,7 @@
         width: 100%;
         height: 100%;
 
-        background-color: @backgroundColor;
+        background-color: @uiSurface0;
 
         display: flex;
         flex-direction: column;
@@ -478,6 +849,50 @@
         & > * {
             margin: 20px;
         }
+    }
+}
+
+// the templates: square icons, the examples: wide screenshots
+.EezStudio_NewProjectWizard_Templates
+    .EezStudio_NewProjectWizard_Body
+    .EezStudio_NewProjectWizard_ProjectTypes
+    .EezStudio_NewProjectWizard_ProjectType {
+    .EezStudio_NewProjectWizard_ProjectType_Image {
+        width: 72px;
+        height: 72px;
+        padding: 8px;
+
+        > img,
+        & > svg {
+            width: 56px !important;
+            height: 56px !important;
+        }
+    }
+
+    .EezStudio_NewProjectWizard_ProjectType_Details {
+        gap: 4px;
+    }
+}
+
+.EezStudio_NewProjectWizard_Examples
+    .EezStudio_NewProjectWizard_Body
+    .EezStudio_NewProjectWizard_ProjectTypes
+    .EezStudio_NewProjectWizard_ProjectType {
+    .EezStudio_NewProjectWizard_ProjectType_Image {
+        width: 132px;
+        height: 92px;
+        padding: 6px;
+        align-self: flex-start;
+
+        > img,
+        & > svg {
+            width: 120px !important;
+            height: 80px !important;
+        }
+    }
+
+    .EezStudio_NewProjectWizard_ProjectType_Details {
+        gap: 6px;
     }
 }
 
@@ -531,150 +946,153 @@
     flex-grow: 1;
     display: flex;
     flex-direction: column;
+    background-color: @uiSurface0;
 
     .EezStudio_HomeTab_Instruments_Header {
         .EezStudio_SearchInput_Container {
-            flex: 0;
-            margin: 10px auto;
-            margin-bottom: 0;
-            width: 360px;
-            border: 1px solid @borderColor;
-            border-radius: 18px;
-            padding: 5px 10px;
-            font-size: 120%;
-            box-shadow: @shadowElevation1;
-            transition: box-shadow 0.15s ease-out;
-            &:hover {
-                box-shadow: @shadowElevation2;
-            }
+            .homeSearch();
         }
 
+        // the button groups are 16px apart, see the Toolbar
         .EezStudio_ToolbarHeader {
             background-color: transparent;
-            align-items: stretch;
+            align-items: center;
             justify-content: center;
-            padding: 10px;
-            padding-bottom: 0;
+            flex-wrap: wrap;
+            gap: 6px;
+            min-height: 0;
+            padding: 12px 16px;
             border: none;
 
-            div {
-                flex-grow: 1;
-                display: flex;
-                justify-content: flex-end;
+            & > button {
+                margin-right: 0;
+            }
 
-                button {
-                    margin-right: 10px;
-                }
-
-                button:last-child {
-                    margin-right: 0;
-                }
+            // the buttons of the tabs (History, Shortcuts and Groups, ...)
+            .btn > .EezStudio_Icon,
+            .btn > .EezStudio_AttentionContainer > .EezStudio_Icon {
+                width: 15px;
+                height: 15px;
+                font-size: 16px !important;
             }
         }
     }
 
+    // the instruments and the selected instrument
     .EezStudio_HomeTab_Instruments_Body {
         flex: 1;
         justify-content: center;
-        align-items: start;
+        align-items: flex-start;
         display: flex;
+        gap: 14px;
+        padding: 0 16px 16px;
         overflow: hidden;
         position: relative;
 
         & > div {
-            border: 1px solid @borderColor;
-            border-radius: 10px;
-            box-shadow: @shadowElevation1;
-            margin: 10px;
-            &:last-child {
-                margin-left: 0;
-            }
+            .homeCard();
+            box-sizing: border-box;
+            max-height: 100%;
         }
 
         .EezStudio_Instruments {
             flex: 1;
-            height: calc(100% - 20px);
+            min-width: 0;
             overflow: auto;
 
-            display: flex;
-            flex-wrap: wrap;
-            align-items: start;
-            align-content: flex-start;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+            align-content: start;
+            gap: 12px;
+            padding: 14px;
+
+            .EezStudio_Instruments_Empty {
+                // escaped, Less would divide it
+                grid-column: ~"1 / -1";
+            }
 
             &.EezStudio_Instruments_Size_S {
+                grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+                gap: 10px;
+                padding: 10px;
+
                 .EezStudio_InstrumentComponentEnclosure {
-                    width: 120px;
-                    padding: 8px;
-                    margin: 8px;
+                    padding: 10px 8px;
 
                     .EezStudio_InstrumentContent {
+                        gap: 6px;
+
                         img {
-                            width: 74px;
-                            height: 74px;
+                            width: 100px;
+                            height: 60px;
                         }
                     }
                 }
 
                 .EezStudio_InstrumentLabel,
                 .EezStudio_InstrumentConnectionState {
-                    font-size: 90%;
-                }
-
-                .EezStudio_InstrumentConnectionState {
-                    & > span:nth-child(1) {
-                        width: 12px;
-                        height: 12px;
-                        border-radius: 6px;
-                    }
+                    font-size: 11.5px;
                 }
             }
 
             &.EezStudio_Instruments_Size_M {
                 .EezStudio_InstrumentComponentEnclosure {
-                    width: 180px;
-                    padding: 12px;
-                    margin: 12px;
-
                     .EezStudio_InstrumentContent {
                         img {
-                            width: 156px;
-                            height: 156px;
+                            width: 128px;
+                            height: 76px;
                         }
                     }
                 }
             }
 
             &.EezStudio_Instruments_Size_L {
+                grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+                gap: 16px;
+
                 .EezStudio_InstrumentComponentEnclosure {
-                    width: 240px;
-                    padding: 16px;
-                    margin: 16px;
+                    padding: 16px 12px;
 
                     .EezStudio_InstrumentContent {
                         img {
-                            width: 208px;
-                            height: 208px;
+                            width: 176px;
+                            height: 104px;
                         }
                     }
                 }
             }
 
             .EezStudio_InstrumentComponentEnclosure {
-                .EezStudio_InstrumentContent {
-                    width: 100%;
-                    height: 100%;
+                min-width: 0;
+                padding: 12px 10px;
+                box-sizing: border-box;
+                border: 1px solid @uiBorder;
+                border-radius: 10px;
+                background-color: @uiSurface1;
+                cursor: pointer;
 
+                &:hover {
+                    border-color: @uiBorder2;
+                    box-shadow: 0 2px 8px @uiShadow;
+                }
+
+                &.selected {
+                    border-color: @uiAccent;
+                    box-shadow: 0 0 0 2px @uiAccent;
+                }
+
+                .EezStudio_InstrumentContent {
                     display: flex;
                     flex-direction: column;
                     align-items: center;
                     justify-content: center;
+                    gap: 8px;
 
                     text-align: center;
 
                     & > * {
                         flex-grow: 0;
                         flex-shrink: 0;
-                        overflow-wrap: anywhere;
                     }
 
                     img {
@@ -683,16 +1101,53 @@
                     }
 
                     .EezStudio_InstrumentLabel {
-                        width: 100%;
+                        max-width: 100%;
                         white-space: nowrap;
                         overflow: hidden;
                         text-overflow: ellipsis;
+                        color: @uiText;
+                        font-size: 12.5px;
+                        font-weight: 600;
                     }
-                }
 
-                &.selected {
-                    background-color: @selectionBackgroundColor!important;
-                    color: @selectionColor;
+                    // a grey dot (nothing is wrong when disconnected), a
+                    // blue ring when newly added, a green dot when connected
+                    .EezStudio_InstrumentConnectionState {
+                        gap: 6px;
+                        max-width: 100%;
+                        color: @uiText2;
+                        font-size: 12px;
+
+                        .EezStudio_InstrumentConnectionState_Dot {
+                            flex-shrink: 0;
+                            width: 8px;
+                            height: 8px;
+                            margin: 0;
+                            border-radius: 50%;
+                            background-color: @uiTextFaint;
+
+                            &.new {
+                                background-color: transparent;
+                                box-shadow: inset 0 0 0 1.5px @uiAccentText;
+
+                                & + span {
+                                    color: @uiAccentText;
+                                }
+                            }
+
+                            &.connected {
+                                background-color: @uiSuccessText;
+                            }
+                        }
+
+                        .EezStudio_Loader {
+                            margin-right: 0;
+                        }
+
+                        .EezStudio_Icon {
+                            font-size: 16px !important;
+                        }
+                    }
                 }
 
                 // drag and drop reordering
@@ -710,59 +1165,103 @@
                     bottom: 0;
                     width: 4px;
                     border-radius: 2px;
-                    background-color: @selectionBackgroundColor;
+                    background-color: @uiAccent;
                     pointer-events: none;
                 }
 
                 &.drop-before::before {
-                    left: -6px;
+                    left: -8px;
                 }
 
                 &.drop-after::after {
-                    right: -6px;
+                    right: -8px;
                 }
             }
         }
 
+        // the buttons, the properties and the connection of the selected
+        // instrument
         .EezStudio_HomeTab_Instruments_SelectedInstrument_Properties {
-            flex: 0;
-            min-width: 400px;
+            flex: 0 0 330px;
+            width: 330px;
 
             display: flex;
             flex-direction: column;
             position: relative;
+            padding: 14px;
 
-            height: calc(100% - 20px);
             overflow-y: auto;
             overflow-x: hidden;
+
+            .EezStudio_InstrumentToolbarEnclosure {
+                padding: 0 0 8px;
+
+                .EezStudio_Toolbar {
+                    flex-wrap: wrap;
+                    gap: 6px;
+
+                    & > button,
+                    & > div {
+                        margin-right: 0;
+                    }
+                }
+            }
 
             .EezStudio_HomeTab_Instruments_SelectedInstrument_Properties_Section {
                 position: relative;
 
                 h6 {
-                    background-color: @panelHeaderColor;
-                    padding: 5px 10px;
-                    text-transform: uppercase;
-                    margin: 0;
+                    .homeSectionHeading();
+                    margin: 12px 0 4px;
                 }
             }
 
-            .EezStudio_InstrumentToolbarEnclosure,
-            .EezStudio_InstrumentPropertiesEnclosure,
-            .EezStudio_InstrumentConnectionEnclosure {
-                padding: 8px;
+            .EezStudio_InstrumentToolbarEnclosure
+                + .EezStudio_HomeTab_Instruments_SelectedInstrument_Properties_Section
+                h6 {
+                margin-top: 4px;
             }
 
+            .EezStudio_InstrumentPropertiesEnclosure,
+            .EezStudio_InstrumentConnectionEnclosure {
+                padding: 0;
+            }
+
+            // the labels in a 110px column
             .EezStudio_PropertyList {
-                max-width: 380px;
+                max-width: none;
+
+                td {
+                    height: 34px;
+                    vertical-align: middle;
+                }
+
+                td:first-child:not([colspan]) {
+                    width: 110px;
+                    min-width: 110px;
+                    padding-top: 2px;
+                    padding-bottom: 2px;
+                    color: @uiText2;
+                    font-size: 12px;
+                    font-style: normal;
+                }
 
                 .PropertyName {
-                    width: 80px;
-                    font-style: italic;
+                    font-style: normal;
                 }
 
                 .StaticPropertyValue {
-                    max-width: 290px;
+                    max-width: 180px;
+                }
+
+                .EezStudio_MonoPropertyValue {
+                    font-family: "EEZ Studio Font Monospace";
+                    font-size: 11.5px;
+                }
+
+                .form-text {
+                    color: @uiTextFaint;
+                    font-size: 11.5px;
                 }
             }
         }
@@ -791,144 +1290,146 @@
     display: flex;
     flex-direction: column;
     height: 100%;
+    background-color: @uiSurface0;
 
+    .EezStudio_SearchInput_Container {
+        .homeSearch();
+    }
+
+    // Project Editor, Instrument and Measurement Extensions: underlined tabs
     .EezStudio_ExtensionsManager_Navigation {
-        flex: 0;
+        flex: 0 0 auto;
 
         display: flex;
         justify-content: center;
+        gap: 28px;
 
-        margin-bottom: 10px;
-
-        padding: 10px;
+        margin-top: 12px;
+        border-bottom: 1px solid @uiBorder;
 
         .EezStudio_ExtensionsManager_NavigationItem {
+            display: flex;
+            align-items: center;
+            margin-bottom: -1px;
+            padding: 10px 2px;
+            border-bottom: 2px solid transparent;
+            color: @uiText2;
+            font-size: 13.5px;
+            font-weight: 500;
+
             &:not(.selected) {
                 cursor: pointer;
                 &:hover {
-                    border-bottom: 4px solid @borderColor;
+                    color: @uiText;
                 }
             }
-            text-transform: uppercase;
-            font-size: 175%;
-            margin: 0 30px;
-            padding: 0px 10px;
+
             &.selected {
-                border-bottom: 4px solid @selectionBackgroundColor;
+                color: @uiText;
+                font-weight: 600;
+                border-bottom-color: @uiAccent;
             }
 
-            .badge {
-                margin-left: 10px;
-                transform: translateY(-2px);
+            .EezStudio_AttentionContainer {
+                display: flex;
+                align-items: center;
             }
 
             .EezStudio_AttentionDiv {
                 bottom: unset;
-                top: 2px;
-                right: -8px;
+                top: 0;
+                right: -9px;
             }
         }
     }
 
-    .EezStudio_SearchInput_Container {
-        flex: 0;
-        margin: 10px auto;
-        width: 360px;
-        border: 1px solid @borderColor;
-        border-radius: 18px;
-        padding: 5px 10px;
-        font-size: 120%;
-        box-shadow: @shadowElevation1;
-        transition: box-shadow 0.15s ease-out;
-        &:hover {
-            box-shadow: @shadowElevation2;
-        }
-    }
-
+    // the view filter, the extensions and the selected extension
     .EezStudio_ExtensionsManager_Body {
         flex: 1;
         justify-content: center;
         align-items: start;
         display: flex;
+        gap: 16px;
+        padding: 16px 32px 32px;
         overflow: hidden;
         position: relative;
-
-        margin-bottom: 10px;
 
         .EezStudio_ExtensionsManager_NoExtensions {
             display: flex;
             align-items: center;
             justify-content: center;
+            align-self: center;
+            color: @uiText2;
             font-size: 150%;
-            border: 0;
         }
 
-        & > div {
-            margin: 0 10px;
+        & > div:not(.EezStudio_ExtensionsManager_NoExtensions) {
+            .homeCard();
             box-sizing: border-box;
-            border: 1px solid @borderColor;
-            border-radius: 10px;
-            box-shadow: @shadowElevation1;
-            padding: 10px;
             overflow-y: auto;
             overflow-x: hidden;
             max-height: 100%;
         }
 
         .EezStudio_ExtensionsManager_SubNavigation {
-            flex: 1;
-            flex-basis: 240px;
-            max-width: 240px;
+            flex: 0 0 170px;
 
-            padding: 10px;
+            padding: 6px;
             display: flex;
             flex-direction: column;
-            justify-content: space-between;
 
             > div:nth-child(1) {
-                width: 140px;
+                display: none;
             }
 
             .EezStudio_ExtensionsManager_ViewFilter {
                 display: flex;
 
-                font-size: 120%;
-
                 & > .nav {
                     flex-grow: 0;
                     flex-shrink: 0;
-                    padding: 4px;
-                    width: 100%;
-
                     flex-direction: column;
+                    gap: 0;
+                    width: 100%;
+                    padding: 0;
 
-                    & > .nav-item {
-                        margin-bottom: 5px;
-                    }
-
-                    a {
+                    a.nav-link {
                         display: flex;
+                        align-items: center;
                         justify-content: space-between;
                         width: 100%;
-                        color: @textColor;
-                        padding: 4px 8px;
+                        height: 28px;
+                        padding: 0 8px 0 10px;
+                        border-radius: 6px;
+                        color: @uiText;
+                        font-size: 12.5px;
+
                         &:hover:not(.active) {
-                            background-color: @hoverBackgroundColor;
+                            background-color: @uiSurface2;
                         }
+
                         &.active {
-                            color: @selectionColor;
-                            background-color: @selectionBackgroundColor;
+                            background-color: @uiAccentSoft;
+                            color: @uiAccentText;
+                            font-weight: 600;
+
+                            .EezStudio_HomeCount {
+                                background-color: @uiSurface1;
+                                color: @uiAccentText;
+                            }
                         }
 
                         .EezStudio_AttentionContainer {
                             display: flex;
+                            align-items: center;
                             justify-content: space-between;
                             width: 100%;
 
                             .EezStudio_AttentionDiv {
                                 bottom: unset;
                                 top: 2px;
-                                right: -2px;
+                                right: auto;
+                                left: -6px;
                             }
                         }
                     }
@@ -940,47 +1441,232 @@
                 }
             }
 
+            // Update All and the menu
             > div:nth-child(3) {
-                margin-top: 5px;
-                width: 100%;
                 display: flex;
                 justify-content: space-between;
-                button {
-                    margin-left: 4px;
-                }
-                .dropdown {
-                    margin-right: 10px;
-                }
-            }
+                align-items: center;
+                gap: 6px;
+                width: 100%;
+                padding: 6px 6px 2px;
+                box-sizing: border-box;
 
-            .badge {
-                min-width: 30px;
+                .btn {
+                    min-height: 26px;
+                    padding: 0 8px;
+                }
+
+                .dropdown {
+                    margin-left: auto;
+                }
+
+                .dropdown > .EezStudio_IconAction {
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    width: 28px;
+                    height: 26px;
+                    padding: 0;
+                    border: 1px solid @uiBorder2;
+                    border-radius: 6px;
+                    background-color: @uiSurface1;
+                    color: @uiText;
+
+                    &:hover {
+                        background-color: @uiSurface2;
+                    }
+
+                    .EezStudio_Icon {
+                        font-size: 16px !important;
+                    }
+                }
             }
         }
 
+        // the extensions
         .EezStudio_ExtensionsManager_MasterView {
-            flex: 3;
-            max-width: 720px;
-            flex-basis: 720px;
-            height: 100%;
+            flex: 1 1 0;
+            min-width: 0;
+            max-width: 560px;
+            height: auto;
+            padding: 0;
+
+            > div {
+                padding: 10px 14px;
+                border-bottom: 1px solid @uiBorder;
+
+                &:last-child {
+                    border-bottom: none;
+                }
+
+                &:hover {
+                    background-color: @uiSurface2;
+                    color: @uiText;
+                }
+
+                &.EezStudio_Focused {
+                    background-color: @uiSurface2;
+                    color: @uiText;
+                }
+
+                &.EezStudio_Selected {
+                    .homeSelectedRow();
+                }
+            }
 
             .EezStudio_ListItem {
-                padding: 2px 2px 2px 4px;
+                & > div:nth-child(1) {
+                    align-self: flex-start;
+                    padding-right: 12px;
+
+                    img {
+                        display: block;
+                        width: 64px;
+                        height: 44px;
+                    }
+                }
 
                 & > div:nth-child(2) {
+                    min-width: 0;
                     white-space: unset;
                 }
             }
+
+            .EezStudio_ExtensionsManager_Item {
+                display: flex;
+                flex-direction: column;
+                gap: 2px;
+            }
+
+            .EezStudio_ExtensionsManager_Item_Title {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                min-width: 0;
+            }
+
+            .EezStudio_ExtensionsManager_Item_Name {
+                overflow: hidden;
+                white-space: nowrap;
+                text-overflow: ellipsis;
+                color: @uiText;
+                font-size: 14px;
+                font-weight: 600;
+            }
+
+            .EezStudio_ExtensionsManager_Item_Version {
+                flex-shrink: 0;
+                margin-left: auto;
+                color: @uiTextFaint;
+                font-family: "EEZ Studio Font Monospace";
+                font-size: 11px;
+            }
+
+            .EezStudio_ExtensionsManager_Item_Description {
+                display: -webkit-box;
+                -webkit-line-clamp: 2;
+                -webkit-box-orient: vertical;
+                overflow: hidden;
+                color: @uiText2;
+                font-size: 12.5px;
+                line-height: 1.45;
+            }
+
+            .EezStudio_ExtensionsManager_Item_Author {
+                overflow: hidden;
+                white-space: nowrap;
+                text-overflow: ellipsis;
+                color: @uiTextFaint;
+                font-size: 11.5px;
+            }
         }
 
+        // the selected extension
         .EezStudio_ExtensionsManager_DetailsView {
-            flex: 3;
-            max-width: 720px;
+            flex: 1 1 0;
+            min-width: 0;
+            max-width: 560px;
             min-height: 200px;
-            flex-basis: 720px;
+            padding: 16px;
+
+            &:has(> .EezStudio_HomeEmptyState) {
+                display: flex;
+                flex-direction: column;
+            }
 
             .EezStudio_ExtensionsManager_DetailsView_Body {
-                border-top: 1px solid @borderColor;
+                border-top: none;
+
+                // the body of the tab: flush with the tabs (the padding is
+                // an inline style)
+                & > div:nth-child(2) {
+                    padding: 14px 0 0 !important;
+                }
+
+                // Properties and Shortcuts: underlined tabs
+                .nav-tabs {
+                    gap: 18px;
+                    border-bottom: 1px solid @uiBorder;
+
+                    .nav-link {
+                        margin-bottom: -1px;
+                        padding: 8px 2px;
+                        border: none;
+                        border-bottom: 2px solid transparent;
+                        border-radius: 0;
+                        background-color: transparent;
+                        color: @uiText2;
+                        font-size: 12.5px;
+                        font-weight: 500;
+
+                        &:hover {
+                            color: @uiText;
+                        }
+
+                        &.active {
+                            color: @uiText;
+                            font-weight: 600;
+                            border-bottom-color: @uiAccent;
+                        }
+                    }
+                }
+
+                // the JSON of the properties: highlighted in the both themes
+                .ace_editor {
+                    border: 1px solid @uiBorder;
+                    border-radius: 8px;
+                    background-color: @uiCodeBg;
+                    color: @uiText;
+
+                    .ace_gutter {
+                        background-color: @uiCodeBg;
+                        color: @uiTextFaint;
+                    }
+
+                    .ace_gutter-active-line,
+                    .ace_marker-layer .ace_active-line {
+                        background-color: @uiSurface2;
+                    }
+
+                    .ace_variable {
+                        color: @uiCodeKey;
+                    }
+
+                    .ace_constant.ace_numeric,
+                    .ace_constant.ace_language {
+                        color: @uiCodeNumber;
+                    }
+
+                    .ace_string {
+                        color: @uiCodeString;
+                    }
+
+                    .ace_paren,
+                    .ace_punctuation,
+                    .ace_text {
+                        color: @uiText;
+                    }
+                }
             }
         }
     }
@@ -991,73 +1677,185 @@
     height: 100%;
 }
 
+// the picture, the name, the versions, the description and the buttons of
+// the selected extension
 .EezStudio_ExtensionDetailsHeader {
     display: flex;
     flex-direction: row;
-    padding: 10px;
+    gap: 16px;
+    padding: 0 0 4px;
     * {
         user-select: auto;
     }
 
+    h5 {
+        flex: 1;
+        min-width: 0;
+        margin: 0;
+        color: @uiText;
+        font-size: 16px;
+        font-weight: 600;
+    }
+
     pre {
+        margin: 0;
+        color: @uiText2;
         font-family: inherit;
-        font-size: 100%;
+        font-size: 12.5px;
+        line-height: 1.45;
         white-space: pre-wrap;
+    }
+
+    label {
+        color: @uiText2;
+        font-size: 12px;
+    }
+
+    .form-select {
+        width: auto;
+        height: 26px;
+        padding: 0 28px 0 8px;
+        background-position: right 8px center;
+        font-size: 12.5px;
+    }
+
+    small {
+        color: @uiTextFaint;
+        font-family: "EEZ Studio Font Monospace";
+        font-size: 11px;
     }
 }
 
 .EezStudio_ExtensionDetailsHeaderImageContainer {
     flex-grow: 0;
     flex-shrink: 0;
-    padding-right: 10px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
+    gap: 6px;
+
+    img {
+        width: 180px;
+        height: 104px;
+        object-fit: contain;
+    }
+
+    a {
+        color: @uiAccentText;
+        font-size: 12px;
+    }
 }
 
 .EezStudio_ExtensionDetailsHeaderProperties {
     flex-grow: 1;
     flex-shrink: 0;
     width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12.5px;
+
+    // the id
+    & > div:has(> small) {
+        margin-bottom: 0 !important;
+    }
 }
 
 .EezStudio_ExtensionDetailsHeaderPropertiesNameAndVersion {
     display: flex;
     flex-direction: row;
     justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+
+    .form-inline {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+
+        label,
+        select {
+            margin: 0 !important;
+        }
+    }
 }
 
-////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
 // SETTINGS
 
 .EezStudio_HomeSettingsBody {
     flex: 1;
-    padding-top: 50px;
-    padding-bottom: 100px;
+    padding: 32px 32px 100px;
     overflow: auto;
-    .EezStudio_PropertyList {
+    background-color: @uiSurface0;
+
+    & > .EezStudio_PropertyList {
         margin: auto;
-        max-width: 640px;
+        max-width: 680px;
+
+        // the labels in a 130px column
+        & > tbody > tr > td:first-child:not([colspan]) {
+            width: 130px;
+            padding: 10px 12px 4px 0;
+            color: @uiText2;
+            font-size: 12.5px;
+            vertical-align: top;
+        }
+
+        & > tbody > tr > td:not(:first-child) {
+            padding-top: 4px;
+            padding-bottom: 4px;
+        }
     }
 
+    // the properties of a group (Python, Editor canvas, Project Templates)
+    .EezStudio_PropertyList .EezStudio_PropertyList {
+        td:first-child:not([colspan]) {
+            color: @uiText2;
+            font-size: 12px;
+        }
+
+        // the default path of Python: read-only, grey, monospace
+        td.StaticPropertyValueWrap {
+            max-width: none;
+            padding: 7px 10px;
+            border: 1px solid @uiBorder2;
+            border-radius: 6px;
+            background-color: @uiSurface2;
+            color: @uiText2;
+            font-family: "EEZ Studio Font Monospace";
+            font-size: 11.5px;
+            line-height: 1.5;
+            word-break: break-all;
+        }
+    }
+
+    // the section titles: in the text color, a thin line under them
     .EezStudio_SettingsSectionHeader {
         td {
-            padding-top: 30px;
-            padding-bottom: 10px;
-            border-bottom: 1px solid @borderColor;
+            padding: 32px 0 8px;
+            border-bottom: 1px solid @uiBorder;
 
             h5 {
                 margin: 0;
+                color: @uiText;
+                font-size: 16px;
                 font-weight: 600;
-                color: @selectionBackgroundColor;
             }
         }
 
         &:first-child td {
             padding-top: 0;
+        }
+
+        // the first row 14px under the line
+        & + tr > td {
+            padding-top: 14px !important;
+        }
+
+        & + tr > td:first-child:not([colspan]) {
+            padding-top: 20px !important;
         }
     }
 }
@@ -1071,50 +1869,94 @@
     padding: 6px;
 }
 
+// the databases: the list on the left, the selected database on the right
 .EezStudio_Settings_Databases {
+    .homeCard();
     position: relative;
-    width: 640px;
-    height: 480px;
-    border: 1px solid @borderColor;
+    width: 100%;
+    min-height: 120px;
+    overflow: hidden;
+
+    .flexlayout__tab:has(.EezStudio_Settings_Databases_List) {
+        background-color: @uiSurface2;
+    }
 
     .EezStudio_Settings_Databases_List {
+        background-color: @uiSurface2;
+
         .EezStudio_ToolbarHeader {
-            background-color: @panelHeaderColor;
+            gap: 2px;
+            min-height: 0;
+            padding: 6px;
+            border-bottom: 1px solid @uiBorder;
+            background-color: @uiSurface2;
+
+            .EezStudio_IconAction {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 28px;
+                height: 26px;
+                margin-right: 0;
+                padding: 0;
+                border: none;
+                border-radius: 6px;
+                color: @uiText2;
+
+                &:first-child {
+                    color: @uiAccentText;
+                }
+
+                &:hover:not(:disabled) {
+                    background-color: @uiSurface1;
+                }
+
+                &:disabled {
+                    color: @uiTextFaint;
+                    opacity: 0.5;
+                }
+
+                .EezStudio_Icon {
+                    width: 15px;
+                    height: 15px;
+                }
+            }
         }
 
         .EezStudio_Settings_Databases_List_Body {
-            padding: 5px;
+            padding: 6px;
             overflow-x: hidden;
             overflow-y: auto;
 
             table {
                 width: 100%;
+                border-collapse: separate;
+                border-spacing: 0;
 
                 tbody > tr {
                     cursor: pointer;
-                    font-size: 90%;
+                    color: @uiText;
+                    font-size: 12.5px;
 
-                    &.selected {
-                        background-color: @selectionBackgroundColor;
-                        color: @selectionColor;
-                        .text-muted {
-                            color: #ccc !important;
-                        }
-                        .EezStudio_Action {
-                            color: white;
-                        }
-                        .EezStudio_Action:hover {
-                            color: #aaa;
-                        }
+                    td {
+                        position: relative;
+                        height: 28px;
+                        padding: 0 8px 0 10px;
+                        border-radius: 6px;
+                    }
+
+                    &:hover td {
+                        background-color: @uiSurface1;
+                    }
+
+                    &.selected td {
+                        background-color: @uiAccentSoft;
+                        color: @uiAccentText;
+                        font-weight: 600;
                     }
 
                     table {
                         width: 100%;
-                    }
-
-                    td {
-                        position: relative;
-                        padding: 2px 5px;
                     }
 
                     td:nth-child(1) {
@@ -1144,27 +1986,70 @@
         }
     }
 
-    .EezStudio_Settings_Database_Details {
-        padding: 10px;
+    // the active database: a green tag after the name
+    .EezStudio_Settings_Databases_ActiveTag {
+        margin-left: 8px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background-color: @uiSuccessSoft;
+        color: @uiSuccessText;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+    }
 
-        & > div {
-            margin-bottom: 20px;
-            &:last-child {
-                margin-bottom: 0;
-            }
+    .EezStudio_Settings_Database_Details {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 14px 16px;
+
+        .form-label {
+            margin-bottom: 6px;
+            color: @uiText2;
+            font-size: 12px;
         }
 
+        // the path
+        .form-label + div {
+            margin-bottom: 4px;
+            font-family: "EEZ Studio Font Monospace";
+            font-size: 12px;
+            word-break: break-all;
+        }
+
+        // the size of the database: a soft amber box with an icon when it is
+        // time to compact it
         .EezStudio_DatabaseCompactDiv {
-            &.databaseCompactIsAdvisable {
-                margin-top: 10px;
-                border: 1px solid @borderColor;
-                padding: 5px;
-                background-color: @warningBackgroundColor;
-                color: @warningColor;
+            display: flex;
+            gap: 10px;
+            font-size: 12.5px;
+            line-height: 1.6;
+
+            .EezStudio_DatabaseCompactDiv_Icon {
+                flex-shrink: 0;
+                width: 16px;
+                height: 16px;
+                margin-top: 3px;
             }
 
-            & > div {
-                margin-bottom: 5px;
+            .EezStudio_DatabaseCompactDiv_Button {
+                margin-top: 8px;
+            }
+
+            &.databaseCompactIsAdvisable {
+                padding: 12px;
+                border: 1px solid @uiWarningBorder;
+                border-radius: 8px;
+                background-color: @uiWarningBg;
+                color: @uiWarningText;
+
+                .btn-secondary {
+                    --bs-btn-border-color: @uiWarningBorder;
+                    --bs-btn-hover-border-color: @uiWarningBorder;
+                    --bs-btn-active-border-color: @uiWarningBorder;
+                }
             }
         }
     }

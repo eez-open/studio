@@ -63,7 +63,8 @@ import type {
     PropertiesEditor
 } from "main/settings";
 import { IconAction } from "eez-studio-ui/action";
-import { HOME_TAB_OPEN_ICON } from "project-editor/ui-components/icons";
+import { Icon } from "eez-studio-ui/icon";
+import { HOME_ICONS } from "project-editor/ui-components/icons";
 import { FlexLayoutContainer } from "eez-studio-ui/FlexLayout";
 import { homeLayoutModels } from "./home-layout-models";
 
@@ -719,13 +720,13 @@ const DatabaseListItem = observer(
 
             return (
                 <tr className={className} onClick={onSelect}>
-                    <td
-                        style={{
-                            fontWeight: database.isActive ? "bold" : "normal"
-                        }}
-                    >
-                        {database.isActive ? "[ACTIVE] " : ""}
+                    <td>
                         {path.parse(database.filePath).name}
+                        {database.isActive && (
+                            <span className="EezStudio_Settings_Databases_ActiveTag">
+                                Active
+                            </span>
+                        )}
                     </td>
                 </tr>
             );
@@ -809,28 +810,37 @@ const SelectedDatabaseDetails = observer(
                                 selectedDatabase.isCompactDatabaseAdvisable
                         })}
                     >
-                        <div>
-                            Database size is{" "}
-                            {formatBytes(selectedDatabase.databaseSize)}.
-                        </div>
-                        <div>
-                            Database compacted{" "}
-                            {formatDateRelative(
-                                selectedDatabase.timeOfLastDatabaseCompactOperation
-                            )}
-                            .
-                        </div>
                         {selectedDatabase.isCompactDatabaseAdvisable && (
-                            <div>{COMPACT_DATABASE_MESSAGE}</div>
+                            <Icon
+                                className="EezStudio_DatabaseCompactDiv_Icon"
+                                icon={HOME_ICONS.warning}
+                                size={16}
+                            />
                         )}
-                        <div className="btn-group me-2">
-                            <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={settingsController.compactDatabase}
-                            >
-                                Compact Database
-                            </button>
+                        <div>
+                            <div>
+                                Database size is{" "}
+                                {formatBytes(selectedDatabase.databaseSize)}.
+                            </div>
+                            <div>
+                                Database compacted{" "}
+                                {formatDateRelative(
+                                    selectedDatabase.timeOfLastDatabaseCompactOperation
+                                )}
+                                .
+                            </div>
+                            {selectedDatabase.isCompactDatabaseAdvisable && (
+                                <div>{COMPACT_DATABASE_MESSAGE}</div>
+                            )}
+                            <div className="EezStudio_DatabaseCompactDiv_Button">
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={settingsController.compactDatabase}
+                                >
+                                    Compact Database
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -865,17 +875,17 @@ const DatatabaseList = observer(
                 <VerticalHeaderWithBody className="EezStudio_Settings_Databases_List">
                     <ToolbarHeader>
                         <IconAction
-                            icon="material:add"
+                            icon={HOME_ICONS.add}
                             title="Create a new database"
                             onClick={settingsController.createNewDatabase}
                         />
                         <IconAction
-                            icon={HOME_TAB_OPEN_ICON}
+                            icon={HOME_ICONS.folder}
                             title="Open an existing database"
                             onClick={settingsController.openDatabase}
                         />
                         <IconAction
-                            icon="material:delete"
+                            icon={HOME_ICONS.delete}
                             title="Delete a database"
                             onClick={settingsController.deleteDatabase}
                             enabled={
@@ -925,25 +935,94 @@ const DatatabaseList = observer(
 
 const Databases = observer(
     class Databases extends React.Component {
-        factory(node: FlexLayout.TabNode) {
+        // The card is as tall as the taller of the list and the details.
+        // FlexLayout positions them absolutely, so each is wrapped in a div
+        // as tall as its content and the heights of these divs are measured.
+        height: number = 0;
+
+        listElement: HTMLDivElement | null = null;
+        detailsElement: HTMLDivElement | null = null;
+
+        resizeObserver = new ResizeObserver(() => this.updateHeight());
+
+        constructor(props: {}) {
+            super(props);
+
+            makeObservable(this, {
+                height: observable,
+                updateHeight: action
+            });
+        }
+
+        componentWillUnmount() {
+            this.resizeObserver.disconnect();
+        }
+
+        updateHeight() {
+            this.height = Math.max(
+                this.listElement?.offsetHeight ?? 0,
+                this.detailsElement?.offsetHeight ?? 0
+            );
+        }
+
+        observe(
+            oldElement: HTMLDivElement | null,
+            newElement: HTMLDivElement | null
+        ) {
+            if (oldElement) {
+                this.resizeObserver.unobserve(oldElement);
+            }
+            if (newElement) {
+                this.resizeObserver.observe(newElement);
+            }
+            return newElement;
+        }
+
+        listRef = (element: HTMLDivElement | null) => {
+            this.listElement = this.observe(this.listElement, element);
+            this.updateHeight();
+        };
+
+        detailsRef = (element: HTMLDivElement | null) => {
+            this.detailsElement = this.observe(this.detailsElement, element);
+            this.updateHeight();
+        };
+
+        factory = (node: FlexLayout.TabNode) => {
             var component = node.getComponent();
 
             if (component === "list") {
-                return <DatatabaseList />;
+                return (
+                    <div ref={this.listRef}>
+                        <DatatabaseList />
+                    </div>
+                );
             }
 
             if (component === "details") {
-                return <SelectedDatabaseDetails />;
+                return (
+                    <div ref={this.detailsRef}>
+                        <SelectedDatabaseDetails />
+                    </div>
+                );
             }
 
             return null;
-        }
+        };
 
         render() {
             return (
                 <tr>
                     <td colSpan={2}>
-                        <div className="EezStudio_Settings_Databases">
+                        <div
+                            className="EezStudio_Settings_Databases"
+                            style={
+                                this.height > 0
+                                    ? // the borders of the card are 1px
+                                      { height: this.height + 2 }
+                                    : undefined
+                            }
+                        >
                             <FlexLayoutContainer
                                 model={homeLayoutModels.databaseSettings}
                                 factory={this.factory}
@@ -1185,8 +1264,13 @@ export const Settings = observer(
             return (
                 <div className="EezStudio_HomeSettingsBody">
                     <PropertyList>
-                        <SettingsSectionHeader title="Databases" />
-                        <Databases />
+                        <SettingsSectionHeader title="Appearance" />
+                        <BooleanProperty
+                            name={`Dark theme`}
+                            value={settingsController.isDarkTheme}
+                            onChange={settingsController.switchTheme}
+                            checkboxStyleSwitch={true}
+                        />
 
                         <SettingsSectionHeader title="Localization" />
                         <SelectProperty
@@ -1237,9 +1321,6 @@ export const Settings = observer(
                             ))}
                         </SelectProperty>
 
-                        <SettingsSectionHeader title="External Tools" />
-                        <PythonSettings />
-
                         <SettingsSectionHeader title="Project Editor" />
                         <SelectProperty
                             name="Project editor layout"
@@ -1264,13 +1345,11 @@ export const Settings = observer(
                         <EditorCanvasSettings />
                         <TemplateSettings />
 
-                        <SettingsSectionHeader title="Appearance" />
-                        <BooleanProperty
-                            name={`Dark theme`}
-                            value={settingsController.isDarkTheme}
-                            onChange={settingsController.switchTheme}
-                            checkboxStyleSwitch={true}
-                        />
+                        <SettingsSectionHeader title="Databases" />
+                        <Databases />
+
+                        <SettingsSectionHeader title="External Tools" />
+                        <PythonSettings />
                     </PropertyList>
                     {settingsController.restartRequired && (
                         <Header className="EezStudio_HomeSettingsBar EezStudio_PanelHeader">

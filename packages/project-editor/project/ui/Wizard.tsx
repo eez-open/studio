@@ -46,7 +46,8 @@ import {
     BB3_SCRIPT_ICON,
     APPLET_ICON,
     IEXT_PROJECT_ICON,
-    EEZ_GUI_LITE_PROJECT_ICON
+    EEZ_GUI_LITE_PROJECT_ICON,
+    HOME_ICONS
 } from "project-editor/ui-components/icons";
 import {
     EEZ_PROJECT_EXAMPLES_REPOSITORY,
@@ -2030,6 +2031,7 @@ const FoldersTree = observer(
                         this.props.wizardModel.changeFolder(node.id);
                     }}
                     showOnlyChildren={true}
+                    rowPadding={16}
                     style={{ height: "100%", overflow: "auto" }}
                 />
             );
@@ -2232,7 +2234,7 @@ const ProjectTypeComponent = observer(
                                         }}
                                         title="Project Git Repository"
                                     >
-                                        INFO
+                                        Info
                                     </a>
                                 )}
                         </div>
@@ -2248,7 +2250,7 @@ const ProjectTypeComponent = observer(
                                 ].map(keyword => (
                                         <span
                                             key={keyword}
-                                            className="badge bg-info"
+                                            className="EezStudio_NewProjectWizard_Tag"
                                         >
                                             {keyword}
                                         </span>
@@ -2324,7 +2326,7 @@ function ProjectTypeInfo(props: {
                     <span className="lighter">{infoName}: </span>
                     <span className="bolder">{props.infoList[infoName]}</span>
                     {i < infoList.length - 1 && (
-                        <span className="lighter"> | </span>
+                        <span className="lighter"> · </span>
                     )}
                 </span>
             ))}
@@ -2367,8 +2369,21 @@ const ProjectProperties = observer(
             const { wizardModel } = this.props;
 
             if (wizardModel.type == undefined) {
+                const templates = wizardModel.section == "templates";
                 return (
-                    <div className="EezStudio_NewProjectWizard_ProjectProperties"></div>
+                    <div className="EezStudio_NewProjectWizard_ProjectProperties">
+                        <div className="EezStudio_HomeEmptyState">
+                            <div className="EezStudio_HomeEmptyState_Title">
+                                {templates
+                                    ? "No template selected"
+                                    : "No example selected"}
+                            </div>
+                            <div>
+                                Select {templates ? "a template" : "an example"}{" "}
+                                to create a project from it.
+                            </div>
+                        </div>
+                    </div>
                 );
             }
 
@@ -2744,7 +2759,7 @@ const ProjectProperties = observer(
                             <div className="d-flex justify-content-end">
                                 {wizardModel.section == "templates" ? (
                                     <button
-                                        className="btn btn-lg btn-success"
+                                        className="btn btn-primary"
                                         onClick={this.onCreateProject}
                                         disabled={
                                             wizardModel.createProjectInProgress
@@ -2758,7 +2773,7 @@ const ProjectProperties = observer(
                                             className="btn-primary"
                                             text="Edit Project"
                                             title="Edit Project"
-                                            icon="material:edit"
+                                            icon={HOME_ICONS.edit}
                                             onClick={this.onCreateProject}
                                             enabled={
                                                 !wizardModel.createProjectInProgress
@@ -2770,13 +2785,13 @@ const ProjectProperties = observer(
                                                 className="btn-secondary"
                                                 text="Run Project"
                                                 title="Run Project"
-                                                icon="material:play_arrow"
+                                                icon={HOME_ICONS.run}
                                                 onClick={this.onRunProject}
                                                 enabled={
                                                     !wizardModel.createProjectInProgress
                                                 }
                                                 style={{
-                                                    marginLeft: 10
+                                                    marginLeft: 8
                                                 }}
                                             />
                                         )}
@@ -2871,9 +2886,15 @@ export const NewProjectWizard = observer(
             const { wizardModel } = this.props;
             return (
                 <div
-                    className={classNames("EezStudio_NewProjectWizard", {
-                        disabled: wizardModel.createProjectInProgress
-                    })}
+                    className={classNames(
+                        "EezStudio_NewProjectWizard",
+                        wizardModel.section == "templates"
+                            ? "EezStudio_NewProjectWizard_Templates"
+                            : "EezStudio_NewProjectWizard_Examples",
+                        {
+                            disabled: wizardModel.createProjectInProgress
+                        }
+                    )}
                 >
                     <SearchInput
                         searchText={wizardModel.searchText}
@@ -2881,6 +2902,7 @@ export const NewProjectWizard = observer(
                             wizardModel.searchText = "";
                         })}
                         onChange={wizardModel.onSearchChange}
+                        placeholder="Search"
                     />
 
                     <div className="EezStudio_NewProjectWizard_Body">
@@ -2968,7 +2990,7 @@ class DirectoryBrowserInput extends React.Component<{
 
     render() {
         return (
-            <div className="input-group">
+            <div className="EezStudio_NewProjectWizard_BrowseInput">
                 <input
                     type="text"
                     id={this.props.id}
@@ -2976,15 +2998,14 @@ class DirectoryBrowserInput extends React.Component<{
                     value={this.props.value || ""}
                     onChange={event => this.props.onChange(event.target.value)}
                 />
-                <>
-                    <button
-                        className="btn btn-secondary"
-                        type="button"
-                        onClick={this.onSelect}
-                    >
-                        &hellip;
-                    </button>
-                </>
+                <button
+                    className="btn btn-secondary"
+                    type="button"
+                    title="Browse"
+                    onClick={this.onSelect}
+                >
+                    <Icon icon={HOME_ICONS.folder} size={15} />
+                </button>
             </div>
         );
     }
@@ -3011,7 +3032,7 @@ class FileBrowserInput extends React.Component<{
 
     render() {
         return (
-            <div className="input-group">
+            <div className="EezStudio_NewProjectWizard_BrowseInput">
                 <input
                     type="text"
                     id={this.props.id}
@@ -3019,15 +3040,14 @@ class FileBrowserInput extends React.Component<{
                     value={this.props.value || ""}
                     onChange={event => this.props.onChange(event.target.value)}
                 />
-                <>
-                    <button
-                        className="btn btn-secondary"
-                        type="button"
-                        onClick={this.onSelect}
-                    >
-                        &hellip;
-                    </button>
-                </>
+                <button
+                    className="btn btn-secondary"
+                    type="button"
+                    title="Browse"
+                    onClick={this.onSelect}
+                >
+                    <Icon icon={HOME_ICONS.folder} size={15} />
+                </button>
             </div>
         );
     }
@@ -3093,13 +3113,7 @@ const Count = observer(
                     )}
                 </span>
                 {count != undefined && (
-                    <span
-                        className={classNames(
-                            "badge rounded-pill bg-secondary"
-                        )}
-                    >
-                        {count}
-                    </span>
+                    <span className="EezStudio_HomeCount">{count}</span>
                 )}
             </>
         );

@@ -59,6 +59,8 @@ import {
 } from "eez-studio-ui/dialog-electron";
 import * as notification from "eez-studio-ui/notification";
 import { SearchInput } from "eez-studio-ui/search-input";
+import { Icon } from "eez-studio-ui/icon";
+import { HOME_ICONS } from "project-editor/ui-components/icons";
 import { FlexLayoutContainer } from "eez-studio-ui/FlexLayout";
 
 import { ExtensionShortcuts } from "home/extensions-manager/extension-shortcuts";
@@ -497,49 +499,41 @@ export const ExtensionInMasterView = observer(
         }
 
         render() {
-            const badgeClassName = classNames("badge", {
-                "bg-success": this.extensionInstalled,
-                "bg-secondary": !this.extensionInstalled
-            });
-
             return (
                 <ListItem
                     leftIcon={this.props.extension.image}
                     leftIconSize={64}
                     label={
-                        <div>
-                            <div
-                                style={{
-                                    display: "flex",
-                                    flexDirection: "row",
-                                    justifyContent: "space-between"
-                                }}
-                            >
-                                <h5
-                                    className="EezStudio_NoWrap"
-                                    style={{ marginBottom: 0 }}
-                                >
+                        <div className="EezStudio_ExtensionsManager_Item">
+                            <div className="EezStudio_ExtensionsManager_Item_Title">
+                                <span className="EezStudio_ExtensionsManager_Item_Name">
                                     {this.props.extension.displayName ||
                                         this.props.extension.name}
-                                    <span
-                                        className={badgeClassName}
-                                        style={{
-                                            marginLeft: 10,
-                                            fontSize: "70%"
-                                        }}
-                                    >
-                                        <div>
-                                            {this.extensionInstalled
-                                                ? "Installed"
-                                                : "Not installed"}
-                                        </div>
-                                    </span>
-                                </h5>
-                                <small>{this.props.extension.version}</small>
+                                </span>
+                                <span
+                                    className={classNames(
+                                        "EezStudio_ExtensionBadge",
+                                        {
+                                            installed: this.extensionInstalled
+                                        }
+                                    )}
+                                >
+                                    {this.extensionInstalled && (
+                                        <Icon icon={HOME_ICONS.check} size={10} />
+                                    )}
+                                    {this.extensionInstalled
+                                        ? "Installed"
+                                        : "Not installed"}
+                                </span>
+                                <span className="EezStudio_ExtensionsManager_Item_Version">
+                                    {this.props.extension.version}
+                                </span>
                             </div>
-                            <div>{this.props.extension.description}</div>
-                            <div className="EezStudio_NoWrap">
-                                <small>{this.props.extension.author}</small>
+                            <div className="EezStudio_ExtensionsManager_Item_Description">
+                                {this.props.extension.description}
+                            </div>
+                            <div className="EezStudio_ExtensionsManager_Item_Author">
+                                {this.props.extension.author}
                             </div>
                         </div>
                     }
@@ -1120,7 +1114,14 @@ export const DetailsView = observer(
             const extension = this.displayedExtension;
             if (!extension) {
                 return (
-                    <div className="EezStudio_ExtensionsManager_DetailsView"></div>
+                    <div className="EezStudio_ExtensionsManager_DetailsView">
+                        <div className="EezStudio_HomeEmptyState">
+                            <div className="EezStudio_HomeEmptyState_Title">
+                                No extension selected
+                            </div>
+                            <div>Select an extension to see its details.</div>
+                        </div>
+                    </div>
                 );
             }
 
@@ -1154,7 +1155,7 @@ export const DetailsView = observer(
                                     </label>
                                     <select
                                         id="EezStudio_Extension_Details_VersionSelect"
-                                        className="custom-select my-1 me-sm-2"
+                                        className="form-select"
                                         value={this.selectedVersion}
                                         onChange={action(
                                             (
@@ -1190,7 +1191,7 @@ export const DetailsView = observer(
                                     <ButtonAction
                                         text="Install"
                                         title="Install extension"
-                                        className="btn-success"
+                                        className="btn-primary"
                                         onClick={this.handleInstall}
                                     />
                                 )}
@@ -1198,7 +1199,7 @@ export const DetailsView = observer(
                                     <ButtonAction
                                         text="Update"
                                         title="Update extension to the latest version"
-                                        className="btn-success"
+                                        className="btn-primary"
                                         onClick={this.handleInstall}
                                     />
                                 )}
@@ -1206,7 +1207,7 @@ export const DetailsView = observer(
                                     <ButtonAction
                                         text="Replace"
                                         title="Replace installed extension with selected version"
-                                        className="btn-success"
+                                        className="btn-primary"
                                         onClick={this.handleInstall}
                                     />
                                 )}
@@ -1548,7 +1549,7 @@ const ExtensionsManagerSubNavigation = observer(
                             <ButtonAction
                                 text="Update All"
                                 title=""
-                                className="btn-success"
+                                className="btn-primary"
                                 onClick={this.updateAll}
                                 style={{
                                     visibility:
@@ -1644,6 +1645,7 @@ export const ExtensionsManager = observer(
                             extensionsManagerStore.searchText = "";
                         })}
                         onChange={extensionsManagerStore.onSearchChange}
+                        placeholder="Search"
                     />
 
                     <div className="EezStudio_ExtensionsManager_Navigation">
@@ -1785,13 +1787,7 @@ const Count = observer(
             <>
                 {label}
                 {count != undefined && (
-                    <span
-                        className={classNames(
-                            "badge rounded-pill bg-secondary"
-                        )}
-                    >
-                        {count}
-                    </span>
+                    <span className="EezStudio_HomeCount">{count}</span>
                 )}
             </>
         );

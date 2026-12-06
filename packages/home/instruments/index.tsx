@@ -35,6 +35,7 @@ import {
 import { ConnectionParameters } from "instrument/connection/interface";
 import { Loader } from "eez-studio-ui/loader";
 import { SearchInput } from "eez-studio-ui/search-input";
+import { HOME_ICONS } from "project-editor/ui-components/icons";
 import { showExportDialog } from "./export-dialog";
 import { showImportDialog } from "./import-dialog";
 
@@ -401,12 +402,13 @@ const Toolbar = observer(
                 {
                     id: "instrument-add",
                     label: "Add Instrument",
+                    icon: HOME_ICONS.add,
                     title: "Add instrument",
-                    className: "btn-success",
+                    className: "btn-primary",
                     style:
                         deletedInstruments.size == 0
                             ? {
-                                  marginRight: 20
+                                  marginRight: 16
                               }
                             : undefined,
                     onClick: () => {
@@ -427,9 +429,10 @@ const Toolbar = observer(
                 buttons.push({
                     id: "show-deleted-instruments",
                     label: "Deleted Instruments",
+                    icon: HOME_ICONS.delete,
                     title: "Show deleted instruments",
                     className: "btn-secondary",
-                    style: { marginRight: 20 },
+                    style: { marginRight: 16 },
                     onClick: () => {
                         showDeletedInstrumentsDialog(
                             this.props.instrumentsStore
@@ -502,7 +505,7 @@ const Toolbar = observer(
                             style={Object.assign(
                                 {
                                     marginRight:
-                                        buttons.length - 1 == i ? 20 : 10
+                                        buttons.length - 1 == i ? 16 : 0
                                 },
                                 button.style
                             )}
@@ -624,6 +627,22 @@ export const Properties = observer(
         instrumentsStore: InstrumentsStore;
     }> {
         render() {
+            if (!this.props.instrumentsStore.selectedInstrument) {
+                return (
+                    <div className="EezStudio_HomeTab_Instruments_SelectedInstrument_Properties">
+                        <div className="EezStudio_HomeEmptyState">
+                            <div className="EezStudio_HomeEmptyState_Title">
+                                No instrument selected
+                            </div>
+                            <div>
+                                Select an instrument to see its properties and
+                                connection.
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
             return (
                 <div className="EezStudio_HomeTab_Instruments_SelectedInstrument_Properties">
                     <InstrumentToolbarEnclosure
@@ -725,7 +744,7 @@ const InstrumentComponent = observer(
                 <div
                     ref={this.ref}
                     className={classNames(
-                        "EezStudio_InstrumentComponentEnclosure shadow-sm rounded bg-light",
+                        "EezStudio_InstrumentComponentEnclosure",
                         {
                             selected: this.props.isSelected,
                             dragging:
@@ -794,10 +813,10 @@ export const InstrumentContent = observer(
                             <Loader size={20} />
                         ) : (
                             <span
-                                style={{
-                                    backgroundColor:
-                                        instrument.connectionState.color
-                                }}
+                                className={classNames(
+                                    "EezStudio_InstrumentConnectionState_Dot",
+                                    instrument.connectionState.status
+                                )}
                             />
                         )}
                         <span>{instrument.connectionState.label}</span>
@@ -841,6 +860,7 @@ export const Instruments = observer(
                                 onKeyDown={
                                     this.props.instrumentsStore.onSearchChange
                                 }
+                                placeholder="Search"
                             />
                         )}
                         <Toolbar instrumentsStore={instrumentsStore} />
@@ -894,6 +914,32 @@ export const Instruments = observer(
                                     }
                                 />
                             ))}
+                            {instrumentsStore.instruments.length == 0 && (
+                                <div className="EezStudio_Instruments_Empty EezStudio_HomeEmptyState">
+                                    {instrumentsStore.allInstruments.length >
+                                    0 ? (
+                                        <>
+                                            <div className="EezStudio_HomeEmptyState_Title">
+                                                No instruments found
+                                            </div>
+                                            <div>
+                                                No instrument matches the
+                                                search.
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <div className="EezStudio_HomeEmptyState_Title">
+                                                No instruments
+                                            </div>
+                                            <div>
+                                                Use Add Instrument to add the
+                                                first one.
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            )}
                         </div>
                         <Properties instrumentsStore={instrumentsStore} />
                     </div>

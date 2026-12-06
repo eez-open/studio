@@ -12,6 +12,7 @@ import { AlertDanger } from "eez-studio-ui/alert";
 import { Toolbar } from "eez-studio-ui/toolbar";
 import { ButtonAction } from "eez-studio-ui/action";
 import * as notification from "eez-studio-ui/notification";
+import { HOME_ICONS } from "project-editor/ui-components/icons";
 
 import { ConnectionProperties } from "instrument/window/connection-dialog";
 import { InstrumentObject } from "instrument/instrument-object";
@@ -79,6 +80,7 @@ export const InstrumentToolbar = observer(
                     <ButtonAction
                         text="Delete"
                         title="Delete instrument"
+                        icon={HOME_ICONS.delete}
                         className="btn btn-danger"
                         onClick={this.onDelete}
                     />
@@ -284,6 +286,7 @@ const Properties = observer(
                     <StaticProperty
                         name="ID"
                         value={this.props.instrument.id}
+                        className="EezStudio_MonoPropertyValue"
                     />
                     <TextInputProperty
                         name="Label"
@@ -295,6 +298,7 @@ const Properties = observer(
                     <StaticProperty
                         name="IDN"
                         value={this.props.instrument.idn || ""}
+                        className="EezStudio_MonoPropertyValue"
                     />
                     <BooleanProperty
                         name="Auto connect"
@@ -365,7 +369,7 @@ const Connection = observer(
 
                     button = (
                         <button
-                            className="btn btn-success"
+                            className="btn btn-primary"
                             onClick={() => {
                                 if (this.connectionParameters) {
                                     this.props.instrument.setConnectionParameters(

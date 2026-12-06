@@ -24,7 +24,7 @@ import { SearchInput } from "eez-studio-ui/search-input";
 import { getProjectIcon } from "home/helper";
 import { ProjectStore, loadProject } from "project-editor/store";
 import { loadProjectEditor } from "project-editor/project-editor-loader";
-import { HOME_TAB_OPEN_ICON } from "project-editor/ui-components/icons";
+import { HOME_ICONS } from "project-editor/ui-components/icons";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -270,7 +270,6 @@ export const Projects = observer(
             return (
                 <div className="EezStudio_HomeTab_Projects">
                     <div className="EezStudio_HomeTab_Projects_Header">
-                        <div style={{ width: 28, height: 28 }}></div>
                         <SearchInput
                             searchText={openProjectsStore.searchText}
                             onClear={action(() => {
@@ -278,19 +277,7 @@ export const Projects = observer(
                             })}
                             onChange={openProjectsStore.onSearchChange}
                             onKeyDown={openProjectsStore.onSearchChange}
-                        />
-                        <IconAction
-                            icon={
-                                openProjectsStore.sortAlphabetically
-                                    ? SORT_ALPHA_ICON
-                                    : SORT_RECENT_ICON
-                            }
-                            title={
-                                openProjectsStore.sortAlphabetically
-                                    ? "Sort alphabetically"
-                                    : "Show most recent first"
-                            }
-                            onClick={openProjectsStore.toggleSort}
+                            placeholder="Search"
                         />
                     </div>
                     <div className="EezStudio_HomeTab_Projects_Body">
@@ -300,73 +287,119 @@ export const Projects = observer(
                                 className="btn-primary"
                                 text={"Open Project"}
                                 title="Open a local EEZ Studio Project"
-                                icon={HOME_TAB_OPEN_ICON}
+                                icon={HOME_ICONS.folder}
                                 onClick={() => {
                                     ipcRenderer.send("open-project");
                                 }}
                             />
                         </div>
-                        <ListContainer tabIndex={0}>
-                            <List
-                                nodes={openProjectsStore.allMruItems}
-                                renderNode={(node: IListNode<IMruItem>) => {
-                                    let mruItem = node.data;
+                        <div className="EezStudio_HomeTab_Projects_List">
+                            <div className="EezStudio_HomeTab_Projects_ListToolbar">
+                                <IconAction
+                                    className="EezStudio_HomeTab_Projects_SortButton"
+                                    icon={
+                                        openProjectsStore.sortAlphabetically
+                                            ? SORT_ALPHA_ICON
+                                            : SORT_RECENT_ICON
+                                    }
+                                    title={
+                                        openProjectsStore.sortAlphabetically
+                                            ? "Sort alphabetically"
+                                            : "Show most recent first"
+                                    }
+                                    onClick={openProjectsStore.toggleSort}
+                                />
+                            </div>
+                            {openProjectsStore.allMruItems.length > 0 ? (
+                                <ListContainer tabIndex={0}>
+                                    <List
+                                        nodes={openProjectsStore.allMruItems}
+                                        renderNode={(node: IListNode<IMruItem>) => {
+                                            let mruItem = node.data;
 
-                                    const isProject =
-                                        mruItem.filePath.endsWith(
-                                            ".eez-project"
-                                        );
+                                            const isProject =
+                                                mruItem.filePath.endsWith(
+                                                    ".eez-project"
+                                                );
 
-                                    let extension = isProject
-                                        ? ".eez-project"
-                                        : ".eez-dashboard";
+                                            let extension = isProject
+                                                ? ".eez-project"
+                                                : ".eez-dashboard";
 
-                                    const baseName = path.basename(
-                                        mruItem.filePath,
-                                        extension
-                                    );
-
-                                    return (
-                                        <ListItem
-                                            leftIcon={getProjectIcon(
+                                            const baseName = path.basename(
                                                 mruItem.filePath,
-                                                mruItem.projectType,
-                                                48,
-                                                mruItem.hasFlowSupport
-                                            )}
-                                            leftIconSize={48}
-                                            label={
-                                                <div
-                                                    className="EezStudio_HomeTab_ProjectItem"
-                                                    title={mruItem.filePath}
-                                                >
-                                                    <div className="project-name">
-                                                        <span className="fw-bolder">
-                                                            {baseName}
-                                                        </span>
-                                                        <span>{extension}</span>
-                                                    </div>
-                                                    <div className="project-folder">
-                                                        {path.dirname(
-                                                            mruItem.filePath
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            }
-                                        />
-                                    );
-                                }}
-                                selectNode={(node: IListNode<IMruItem>) => {
-                                    runInAction(
-                                        () =>
-                                            (openProjectsStore.selectedMruItem =
-                                                node.data)
-                                    );
-                                }}
-                                onContextMenu={this.onContextMenu}
-                                onDoubleClick={openProjectsStore.editProject}
-                            ></List>
-                        </ListContainer>
+                                                extension
+                                            );
+
+                                            return (
+                                                <ListItem
+                                                    leftIcon={
+                                                        <div className="EezStudio_HomeTab_ProjectItem_Icon">
+                                                            {getProjectIcon(
+                                                                mruItem.filePath,
+                                                                mruItem.projectType,
+                                                                28,
+                                                                mruItem.hasFlowSupport
+                                                            )}
+                                                        </div>
+                                                    }
+                                                    label={
+                                                        <div
+                                                            className="EezStudio_HomeTab_ProjectItem"
+                                                            title={mruItem.filePath}
+                                                        >
+                                                            <div className="project-name">
+                                                                <span className="project-base-name">
+                                                                    {baseName}
+                                                                </span>
+                                                                <span className="project-extension">
+                                                                    {extension}
+                                                                </span>
+                                                            </div>
+                                                            <div className="project-folder">
+                                                                {path.dirname(
+                                                                    mruItem.filePath
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    }
+                                                />
+                                            );
+                                        }}
+                                        selectNode={(node: IListNode<IMruItem>) => {
+                                            runInAction(
+                                                () =>
+                                                    (openProjectsStore.selectedMruItem =
+                                                        node.data)
+                                            );
+                                        }}
+                                        onContextMenu={this.onContextMenu}
+                                        onDoubleClick={openProjectsStore.editProject}
+                                    ></List>
+                                </ListContainer>
+                            ) : (
+                                <div className="EezStudio_HomeTab_Projects_Empty EezStudio_HomeEmptyState">
+                                    {openProjectsStore.searchText.trim() ? (
+                                        <>
+                                            <div className="EezStudio_HomeEmptyState_Title">
+                                                No projects found
+                                            </div>
+                                            <div>No recent project matches the search.</div>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <div className="EezStudio_HomeEmptyState_Title">
+                                                No recent projects
+                                            </div>
+                                            <div>
+                                                The projects you open or create are listed
+                                                here.
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            )}
+                        </div>
                         <ProjectInfo />
                     </div>
                 </div>
@@ -386,7 +419,7 @@ export const ProjectInfo = observer(
                                 className="btn-primary"
                                 text="Edit Project"
                                 title="Edit Project"
-                                icon="material:edit"
+                                icon={HOME_ICONS.edit}
                                 onClick={openProjectsStore.editProject}
                             />
                             {openProjectsStore.selectedProjectInfo
@@ -395,7 +428,7 @@ export const ProjectInfo = observer(
                                     className="btn-secondary"
                                     text="Run Project"
                                     title="Run Project"
-                                    icon="material:play_arrow"
+                                    icon={HOME_ICONS.run}
                                     onClick={openProjectsStore.runProject}
                                 />
                             )}
@@ -403,14 +436,14 @@ export const ProjectInfo = observer(
                                 className="btn-secondary"
                                 text="Copy Project Path"
                                 title="Copy Project Path"
-                                icon="material:content_copy"
+                                icon={HOME_ICONS.copy}
                                 onClick={openProjectsStore.copyProjectPath}
                             />
                             <ButtonAction
                                 className="btn-danger"
                                 text="Remove From List"
                                 title="Remove From List"
-                                icon="material:close"
+                                icon={HOME_ICONS.remove}
                                 onClick={openProjectsStore.removeFromList}
                             />
                         </div>
