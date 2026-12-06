@@ -98,7 +98,7 @@ export const Home = observer(
                                     "Open a local project or select one from the recent list"
                                 }
                             >
-                                <Icon icon={HOME_ICONS.open} size={22} />{" "}
+                                <Icon icon={HOME_ICONS.open} size={28} />{" "}
                                 Open
                             </div>
                             <div
@@ -114,7 +114,7 @@ export const Home = observer(
                                 })}
                                 title="Create a new project"
                             >
-                                <Icon icon={HOME_ICONS.create} size={22} />{" "}
+                                <Icon icon={HOME_ICONS.create} size={28} />{" "}
                                 Create
                             </div>
                             <div
@@ -130,7 +130,7 @@ export const Home = observer(
                                 })}
                                 title="Example projects ready to run or edit"
                             >
-                                <Icon icon={HOME_ICONS.examples} size={22} />{" "}
+                                <Icon icon={HOME_ICONS.examples} size={28} />{" "}
                                 Examples
                             </div>
                             {/*<div
@@ -164,7 +164,7 @@ export const Home = observer(
                             >
                                 <Icon
                                     icon={HOME_ICONS.instruments}
-                                    size={22}
+                                    size={28}
                                 />{" "}
                                 Instruments
                             </div>
@@ -184,7 +184,7 @@ export const Home = observer(
                             >
                                 <Icon
                                     icon={HOME_ICONS.extensions}
-                                    size={22}
+                                    size={28}
                                     attention={
                                         extensionsManagerStore
                                             .newVersionsInAllSections.length > 0
@@ -207,7 +207,7 @@ export const Home = observer(
                             >
                                 <Icon
                                     icon={HOME_ICONS.settings}
-                                    size={22}
+                                    size={28}
                                     attention={
                                         instrumentDatabases.activeDatabase
                                             ?.isCompactDatabaseAdvisable
