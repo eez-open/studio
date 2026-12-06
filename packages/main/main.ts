@@ -11,6 +11,8 @@ import {
 } from "electron";
 import { configure } from "mobx";
 
+import { isDev } from "eez-studio-shared/util-electron";
+
 require("@electron/remote/main").initialize();
 
 import type * as HomeWindowModule from "main/home-window";
@@ -46,7 +48,7 @@ app.on("ready", async function () {
         }
     }
 
-    if (!buildProjectFilePath) {
+    if (!buildProjectFilePath && !isDev) {
         var gotTheLock = app.requestSingleInstanceLock();
         if (!gotTheLock) {
             app.quit();
