@@ -506,6 +506,12 @@
     padding: 6px 4px 2px;
 }
 
+// black behind the plot on the dark theme (the canvas is transparent; the
+// marker tags, the readout dots and the screenshot take this background)
+[data-bs-theme="dark"] .EezStudio_BB3Plus_PlotCard {
+    background-color: #000;
+}
+
 .EezStudio_BB3Plus_ScopeCanvas {
     position: relative;
     flex-grow: 1;
