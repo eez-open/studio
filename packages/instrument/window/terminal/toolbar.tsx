@@ -259,6 +259,36 @@ export const ShortcutsToolbar = observer(
                     shortcutsToolbarRegistry.activeShortcutsToolbar &&
                 !!this.divRef.current;
 
+            // in the last group (else alone in the bar): in its last line,
+            // after its last shortcut, a wrapped group is as wide as the bar
+            const trailing = (
+                <>
+                    {this.props.appStore.shortcutsStore
+                        .isAnyMissingShortcuts && (
+                        <button
+                            type="button"
+                            className="EezStudio_Term_Link"
+                            onClick={event => {
+                                event.preventDefault();
+                                this.props.appStore.shortcutsStore.addMissingShortcuts();
+                            }}
+                        >
+                            Add missing shortcuts
+                        </button>
+                    )}
+                    <Button
+                        className="EezStudio_Term_AddShortcut"
+                        icon="plus"
+                        onClick={this.addShortcut}
+                        title="Add a shortcut"
+                    >
+                        Shortcut
+                    </Button>
+                </>
+            );
+
+            const groups = this.groups;
+
             return (
                 <div
                     ref={this.divRef}
@@ -267,7 +297,7 @@ export const ShortcutsToolbar = observer(
                     role="toolbar"
                     aria-label="Shortcuts"
                 >
-                    {this.groups.map(group => (
+                    {groups.map((group, i) => (
                         <div
                             key={group.name || "-"}
                             className="EezStudio_Term_ShortcutGroup"
@@ -290,29 +320,10 @@ export const ShortcutsToolbar = observer(
                                     isActive={isActive}
                                 />
                             ))}
+                            {i == groups.length - 1 && trailing}
                         </div>
                     ))}
-                    {this.props.appStore.shortcutsStore
-                        .isAnyMissingShortcuts && (
-                        <button
-                            type="button"
-                            className="EezStudio_Term_Link"
-                            onClick={event => {
-                                event.preventDefault();
-                                this.props.appStore.shortcutsStore.addMissingShortcuts();
-                            }}
-                        >
-                            Add missing shortcuts
-                        </button>
-                    )}
-                    <Button
-                        className="EezStudio_Term_AddShortcut"
-                        icon="plus"
-                        onClick={this.addShortcut}
-                        title="Add a shortcut"
-                    >
-                        Shortcut
-                    </Button>
+                    {groups.length == 0 && trailing}
                 </div>
             );
         }
