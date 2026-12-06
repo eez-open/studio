@@ -4291,12 +4291,8 @@ export const HOME_ICONS = {
             <path d="M10 3h4v3a2 2 0 1 0 4 0V5h3v5h-1a2 2 0 1 0 0 4h1v7h-6v-1a2 2 0 1 0-4 0v1H4v-7h1a2 2 0 1 0 0-4H4V5h6z" />
         </svg>
     ),
-    settings: (
-        <svg {...TOOLBAR_ICON_PROPS}>
-            <circle cx="12" cy="12" r="3" />
-            <path d="M12 2v3M12 19v3M4.9 4.9L7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1" />
-        </svg>
-    ),
+    // the cog, as the Settings button of the project editor toolbar
+    settings: TOOLBAR_ICONS.settings,
 
     // the buttons
     folder: (
