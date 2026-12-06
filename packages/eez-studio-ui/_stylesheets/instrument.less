@@ -979,21 +979,26 @@
 }
 
 // sections of the instrument window: the selected one tinted in the primary
-// color, the others muted
+// color, the others muted; the same colors in the Project Explorer groups
+// navigation (project-editor.less)
 
-.EezStudio_MenuContainer {
+.EezStudio_MenuContainer,
+.EezStudio_ProjectExplorer_Navigation {
     --eez-nav-color: hsl(217, 15%, 38%);
     --eez-nav-hover-background: rgba(var(--bs-emphasis-color-rgb), 0.05);
     --eez-nav-selected-background: rgba(var(--bs-primary-rgb), 0.1);
     --eez-nav-selected-color: #0a58ca;
+}
 
+.EezStudio_MenuContainer {
     background-color: @backgroundColor;
     border-right: 1px solid @borderColor;
     padding: 8px 6px;
     overflow-y: auto;
 }
 
-[data-bs-theme="dark"] .EezStudio_MenuContainer {
+[data-bs-theme="dark"] .EezStudio_MenuContainer,
+[data-bs-theme="dark"] .EezStudio_ProjectExplorer_Navigation {
     --eez-nav-color: hsl(220, 10%, 68%);
     --eez-nav-hover-background: rgba(var(--bs-emphasis-color-rgb), 0.06);
     --eez-nav-selected-background: rgba(var(--bs-primary-rgb), 0.22);

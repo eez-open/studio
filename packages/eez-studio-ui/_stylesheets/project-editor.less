@@ -807,7 +807,7 @@
 
 // Project Explorer groups navigation: the icon above the name, the selected
 // group tinted in the primary color, as in the sections navigation of the
-// instrument window
+// instrument window (the --eez-nav-* colors are from instrument.less)
 .EezStudio_ProjectExplorer_Navigation {
     --eez-nav-scrollbar-thumb: @uiBorder2;
 
@@ -822,8 +822,8 @@
     padding: 4px 0 4px 4px;
     overflow-x: hidden;
     overflow-y: auto;
-    background-color: @uiChrome;
-    border-right: 1px solid @uiBorder;
+    background-color: @backgroundColor;
+    border-right: 1px solid @borderColor;
 
     // There are more groups than fit into the height of the Project Explorer.
     // The space for the scrollbar (4px wide) is always there, so the names
@@ -862,33 +862,19 @@
         border: none;
         border-radius: 8px;
         background-color: transparent;
-        color: @uiIcon;
+        color: var(--eez-nav-color);
         transition:
             background-color 0.12s,
             color 0.12s;
 
-        .EezStudio_ProjectExplorer_NavigationItemTitle {
-            color: @uiText2;
-        }
-
         &:hover:not(.selected) {
-            background-color: @uiHover;
-            color: @uiText;
-
-            .EezStudio_ProjectExplorer_NavigationItemTitle {
-                color: @uiText;
-            }
+            background-color: var(--eez-nav-hover-background);
+            color: @textColor;
         }
 
-        // a raised pill
         &.selected {
-            background-color: @uiRailActive;
-            color: @uiAccentText;
-            box-shadow: 0 1px 2px @uiShadow;
-
-            .EezStudio_ProjectExplorer_NavigationItemTitle {
-                color: @uiAccentText;
-            }
+            background-color: var(--eez-nav-selected-background);
+            color: var(--eez-nav-selected-color);
         }
 
         &:focus-visible {
