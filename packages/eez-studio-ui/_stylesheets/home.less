@@ -161,7 +161,7 @@
 .EezStudio_NewProjectWizard,
 .EezStudio_HomeTab_Instruments,
 .EezStudio_ExtensionsManager,
-.EezStudio_HomeSettingsBody {
+.EezStudio_HomeSettings {
     .homeButtons();
 }
 
@@ -1807,11 +1807,20 @@
 ////////////////////////////////////////////////////////////////////////////////
 // SETTINGS
 
+// the settings and, under them, the bar with the Restart button
+.EezStudio_HomeSettings {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background-color: @uiSurface0;
+}
+
 .EezStudio_HomeSettingsBody {
     flex: 1;
-    padding: 32px 32px 100px;
+    min-height: 0;
+    padding: 32px 32px 48px;
     overflow: auto;
-    background-color: @uiSurface0;
 
     & > .EezStudio_PropertyList {
         margin: auto;
@@ -1883,13 +1892,18 @@
     }
 }
 
-.EezStudio_HomeSettingsBar {
-    position: absolute;
-    bottom: 0;
-    border: none !important;
-    border-top: 1px solid @borderColor!important;
+.EezStudio_HomeSettings > .EezStudio_HomeSettingsBar {
+    flex-shrink: 0;
+    display: flex;
     justify-content: flex-end;
-    padding: 6px;
+    padding: 10px 16px;
+    border: none;
+    border-top: 1px solid @uiBorder;
+    background-color: @uiSurface1;
+
+    .btn-group {
+        margin: 0 !important;
+    }
 }
 
 // the databases: the list on the left, the selected database on the right
