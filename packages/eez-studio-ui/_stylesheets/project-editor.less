@@ -5323,6 +5323,12 @@
             }
         }
     }
+
+    // around the search box (as in the toolbars of the lists, see below)
+    .EezStudio_ComponentsPalette_Enclosure > .EezStudio_Title {
+        align-items: center;
+        padding: 6px 8px;
+    }
 }
 
 .EezStudio_PageStructure_NoPageSelected {
@@ -5591,8 +5597,10 @@
     display: none;
 }
 
-// the search box in the toolbars of the lists: filled, no border
-.EezStudio_ProjectEditorWrapper .EezStudio_SearchInput_Container {
+// the search box in the toolbars of the lists: filled, no border; also in
+// the Add Action/Widget dialog (outside of the project editor)
+.EezStudio_ProjectEditorWrapper .EezStudio_SearchInput_Container,
+.EezStudio_ProjectEditor_SelectComponentDialog .EezStudio_SearchInput_Container {
     align-items: center;
     gap: 4px;
     height: 24px;
