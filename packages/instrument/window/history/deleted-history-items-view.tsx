@@ -108,6 +108,8 @@ export const DeletedHistoryItemsView = observer(
     class DeletedHistoryItemsView extends React.Component<{
         appStore: IAppStore;
         persistId: string;
+        // in a page of the Terminal design (a Notebook): the panels only
+        embedded?: boolean;
     }> {
         jumpToPresentCondition = observable.box(false);
 
@@ -130,61 +132,67 @@ export const DeletedHistoryItemsView = observer(
             const showSidePanel =
                 viewState.sidePanelOpen || history.search.searchActive;
 
+            const panels = (
+                <div className="EezStudio_Terminal_Main">
+                    <section
+                        className="EezStudio_Terminal_HistoryPanel"
+                        aria-label="Deleted items"
+                    >
+                        <DeletedItemsToolbar
+                            appStore={appStore}
+                            viewState={viewState}
+                        />
+                        <div className="EezStudio_Terminal_FeedWrap">
+                            <div
+                                className="EezStudio_HistoryBody EezStudio_Terminal_Feed"
+                                onClick={event => {
+                                    if (
+                                        $(event.target).closest(
+                                            ".EezStudio_HistoryItemEnclosure"
+                                        ).length === 0
+                                    ) {
+                                        // deselect all items
+                                        history.selection.selectItems(
+                                            []
+                                        );
+                                    }
+                                }}
+                                tabIndex={0}
+                            >
+                                <HistoryListComponent
+                                    appStore={appStore}
+                                    history={history}
+                                    jumpToPresentCondition={
+                                        this.jumpToPresentCondition
+                                    }
+                                />
+                            </div>
+                            {history.deletedCount == 0 &&
+                                history.items.length == 0 && (
+                                    <div className="EezStudio_Term_FeedEmpty">
+                                        The trash is empty
+                                    </div>
+                                )}
+                        </div>
+                    </section>
+                    {showSidePanel && (
+                        <SidePanel
+                            appStore={appStore}
+                            viewState={viewState}
+                            history={history}
+                            tabs={["calendar"]}
+                        />
+                    )}
+                </div>
+            );
+
+            if (this.props.embedded) {
+                return panels;
+            }
+
             return (
                 <div className="EezStudio_Terminal EezStudio_TermTokens">
-                    <div className="EezStudio_Terminal_Content">
-                        <div className="EezStudio_Terminal_Main">
-                            <section
-                                className="EezStudio_Terminal_HistoryPanel"
-                                aria-label="Deleted items"
-                            >
-                                <DeletedItemsToolbar
-                                    appStore={appStore}
-                                    viewState={viewState}
-                                />
-                                <div className="EezStudio_Terminal_FeedWrap">
-                                    <div
-                                        className="EezStudio_HistoryBody EezStudio_Terminal_Feed"
-                                        onClick={event => {
-                                            if (
-                                                $(event.target).closest(
-                                                    ".EezStudio_HistoryItemEnclosure"
-                                                ).length === 0
-                                            ) {
-                                                // deselect all items
-                                                history.selection.selectItems(
-                                                    []
-                                                );
-                                            }
-                                        }}
-                                        tabIndex={0}
-                                    >
-                                        <HistoryListComponent
-                                            appStore={appStore}
-                                            history={history}
-                                            jumpToPresentCondition={
-                                                this.jumpToPresentCondition
-                                            }
-                                        />
-                                    </div>
-                                    {history.deletedCount == 0 &&
-                                        history.items.length == 0 && (
-                                            <div className="EezStudio_Term_FeedEmpty">
-                                                The trash is empty
-                                            </div>
-                                        )}
-                                </div>
-                            </section>
-                            {showSidePanel && (
-                                <SidePanel
-                                    appStore={appStore}
-                                    viewState={viewState}
-                                    history={history}
-                                    tabs={["calendar"]}
-                                />
-                            )}
-                        </div>
-                    </div>
+                    <div className="EezStudio_Terminal_Content">{panels}</div>
                 </div>
             );
         }

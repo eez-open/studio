@@ -71,7 +71,14 @@ import {
 ////////////////////////////////////////////////////////////////////////////////
 
 export const HistoryTools = observer(
-    class HistoryTools extends React.Component<{ appStore: IAppStore }, {}> {
+    class HistoryTools extends React.Component<
+        {
+            appStore: IAppStore;
+            // false: the button that shows the deleted items is elsewhere
+            showDeletedItems?: boolean;
+        },
+        {}
+    > {
         addNote = () => {
             showAddNoteDialog(note => {
                 const selectedItems = this.props.appStore.history.items.filter(
@@ -512,7 +519,10 @@ export const HistoryTools = observer(
                     );
                 }
 
-                if (appStore.deletedItemsHistory.deletedCount > 0) {
+                if (
+                    this.props.showDeletedItems !== false &&
+                    appStore.deletedItemsHistory.deletedCount > 0
+                ) {
                     tools.push(
                         <ButtonAction
                             key="deletedItems"
@@ -545,6 +555,9 @@ export class HistoryViewComponent extends React.Component<{
     // the Terminal: toolbar, feed and footer (the command input) in a panel,
     // the side panel next to it
     design?: "terminal";
+    // the Terminal design: above the toolbar of the history (a Notebook: its
+    // name and its tools)
+    header?: React.ReactNode;
     footer?: React.ReactNode;
     // the Terminal without the side panel (calendar, sessions, scrapbook,
     // search results): false next to the scripts
@@ -809,6 +822,7 @@ export class HistoryViewComponent extends React.Component<{
                     className="EezStudio_Terminal_HistoryPanel"
                     aria-label="History"
                 >
+                    {this.props.header}
                     {this.props.showSideBar && (
                         <HistoryToolbar
                             appStore={appStore}

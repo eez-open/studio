@@ -2686,6 +2686,80 @@
     text-align: center;
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// the Notebooks of the Home: as the Scripts, the list of the notebooks on the
+// left, the history of the selected one on the right
+
+// the history next to the list
+.EezStudio_Term_MasterDetail > .EezStudio_Terminal_Main {
+    min-width: 0;
+}
+
+// the deleted notebooks, under the list
+.EezStudio_Notebooks_ListFooter {
+    flex-shrink: 0;
+    padding: 8px 10px;
+    display: flex;
+    border-top: 1px solid var(--border);
+}
+
+// the tools of the history in the header of the notebook (a note, audio,
+// video, a file, a chart, the export of the selected items): the icon
+// buttons of the Terminal design
+.EezStudio_Notebooks_Tools {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+
+    &:empty {
+        display: none;
+    }
+
+    > .EezStudio_IconAction,
+    > .dropdown > .EezStudio_IconAction {
+        width: 32px;
+        height: 32px;
+        margin: 0;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-2);
+        fill: var(--text-2);
+
+        &:hover:not(:disabled) {
+            background: var(--bg-app);
+            color: var(--text);
+            fill: var(--text);
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 1px;
+        }
+
+        &.selected {
+            background: var(--accent-bg);
+            color: var(--accent);
+            fill: var(--accent);
+        }
+
+        &:disabled {
+            color: var(--text-4);
+            fill: var(--text-4);
+        }
+
+        .EezStudio_Icon {
+            width: 18px;
+            height: 18px;
+            font-size: 18px !important;
+        }
+    }
+}
+
 .EezStudio_Term_ErrorStrip {
     flex-shrink: 0;
     padding: 6px 8px 6px 12px;
