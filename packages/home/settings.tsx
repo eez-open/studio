@@ -165,6 +165,35 @@ ipcRenderer.on(
 
 ////////////////////////////////////////////////////////////////////////////////
 
+// the canvas of the page and action editors
+
+const getShowGridDots = function (): boolean {
+    return ipcRenderer.sendSync("getShowGridDots");
+};
+
+const setShowGridDots = function (value: boolean) {
+    ipcRenderer.send("setShowGridDots", value);
+};
+
+const getShowAxisLines = function (): boolean {
+    return ipcRenderer.sendSync("getShowAxisLines");
+};
+
+const setShowAxisLines = function (value: boolean) {
+    ipcRenderer.send("setShowAxisLines", value);
+};
+
+// changed in another window
+ipcRenderer.on("showGridDotsChanged", (sender: any, value: boolean) => {
+    runInAction(() => (settingsController._showGridDots = value));
+});
+
+ipcRenderer.on("showAxisLinesChanged", (sender: any, value: boolean) => {
+    runInAction(() => (settingsController._showAxisLines = value));
+});
+
+////////////////////////////////////////////////////////////////////////////////
+
 class SettingsController {
     activetLocale = getLocale();
     activeDateFormat = getDateFormat();
@@ -190,6 +219,9 @@ class SettingsController {
     _projectEditorLayout: ProjectEditorLayout = getProjectEditorLayout();
 
     _propertiesEditor: PropertiesEditor = getPropertiesEditor();
+
+    _showGridDots: boolean = getShowGridDots();
+    _showAxisLines: boolean = getShowAxisLines();
 
     constructor() {
         this.pythonUseCustomPath =
@@ -232,7 +264,13 @@ class SettingsController {
             _propertiesEditor: observable,
             propertiesEditor: computed,
             isPropertiesDialog: computed,
-            setPropertiesEditor: action.bound
+            setPropertiesEditor: action.bound,
+            _showGridDots: observable,
+            showGridDots: computed,
+            setShowGridDots: action.bound,
+            _showAxisLines: observable,
+            showAxisLines: computed,
+            setShowAxisLines: action.bound
         });
 
         this.onThemeSwitched();
@@ -539,6 +577,24 @@ class SettingsController {
             value == "dialog" ? "dialog" : "panel";
         this._propertiesEditor = propertiesEditor;
         setPropertiesEditor(propertiesEditor);
+    }
+
+    get showGridDots() {
+        return this._showGridDots;
+    }
+
+    setShowGridDots(value: boolean) {
+        this._showGridDots = value;
+        setShowGridDots(value);
+    }
+
+    get showAxisLines() {
+        return this._showAxisLines;
+    }
+
+    setShowAxisLines(value: boolean) {
+        this._showAxisLines = value;
+        setShowAxisLines(value);
     }
 }
 
@@ -1018,6 +1074,36 @@ class AbsoluteDirectoryInputProperty extends React.Component<
     }
 }
 
+// the grid dots and the axis lines of the canvas of the page and action
+// editors
+const EditorCanvasSettings = observer(
+    class EditorCanvasSettings extends React.Component {
+        render() {
+            return (
+                <tr>
+                    <td>Editor canvas</td>
+                    <td>
+                        <PropertyList>
+                            <BooleanProperty
+                                name="Show grid dots"
+                                value={settingsController.showGridDots}
+                                onChange={settingsController.setShowGridDots}
+                                checkboxStyleSwitch={true}
+                            />
+                            <BooleanProperty
+                                name="Show axis lines"
+                                value={settingsController.showAxisLines}
+                                onChange={settingsController.setShowAxisLines}
+                                checkboxStyleSwitch={true}
+                            />
+                        </PropertyList>
+                    </td>
+                </tr>
+            );
+        }
+    }
+);
+
 const EEZ_PROJECT_TEMPLATES_REPO_URL =
     "https://github.com/eez-open/eez-project-templates";
 
@@ -1171,10 +1257,11 @@ export const Settings = observer(
                             onChange={settingsController.setPropertiesEditor}
                         >
                             <option value="panel">
-                                Panel (tab on the right side)
+                                Docked
                             </option>
-                            <option value="dialog">Popup dialog</option>
+                            <option value="dialog">Floating</option>
                         </SelectProperty>
+                        <EditorCanvasSettings />
                         <TemplateSettings />
 
                         <SettingsSectionHeader title="Appearance" />

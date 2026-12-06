@@ -14,6 +14,7 @@ import { ProjectEditor } from "project-editor/project-editor-interface";
 import { EditorComponent } from "project-editor/project/ui/EditorComponent";
 import { Splitter } from "eez-studio-ui/splitter";
 import { PageTimelineEditorState, PageTimelineEditor } from "./PageTimeline";
+import { FlowViewControls } from "project-editor/flow/editor/view-controls";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -27,10 +28,31 @@ export const PageEditor = observer(
         }
 
         render() {
-            return this.pageTabState.isRuntime ? (
-                <FlowViewer tabState={this.pageTabState} />
-            ) : this.context.projectTypeTraits.hasFlowSupport &&
-              this.pageTabState.timeline.isEditorActive ? (
+            // in the Run mode the page as it is, without the view controls
+            // (the page fills the project editor, the FlowViewer is in the
+            // layout and not positioned as in the editors)
+            if (
+                this.context.runtime &&
+                !this.context.runtime.isDebuggerActive
+            ) {
+                return <FlowViewer tabState={this.pageTabState} />;
+            }
+
+            // the view controls over the page, above the timeline
+            const pageView = (
+                <div className="EezStudio_FlowViewWithControls">
+                    {this.pageTabState.isRuntime ? (
+                        <FlowViewer tabState={this.pageTabState} />
+                    ) : (
+                        <FlowEditor tabState={this.pageTabState} />
+                    )}
+                    <FlowViewControls tabState={this.pageTabState} />
+                </div>
+            );
+
+            return !this.pageTabState.isRuntime &&
+                this.context.projectTypeTraits.hasFlowSupport &&
+                this.pageTabState.timeline.isEditorActive ? (
                 <Splitter
                     type="vertical"
                     sizes="65%|35%"
@@ -38,11 +60,11 @@ export const PageEditor = observer(
                     className="EezStudio_PageTimelineSplitter"
                     splitterSize={5}
                 >
-                    <FlowEditor tabState={this.pageTabState} />
+                    {pageView}
                     <PageTimelineEditor tabState={this.pageTabState} />
                 </Splitter>
             ) : (
-                <FlowEditor tabState={this.pageTabState} />
+                pageView
             );
         }
     }

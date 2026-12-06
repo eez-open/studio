@@ -21,7 +21,6 @@ import {
     findPropertyByChildObject
 } from "project-editor/store/helper";
 import type { PageTabState } from "project-editor/features/page/PageEditor";
-import type { SortDirectionType } from "project-editor/core/objectAdapter";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -117,9 +116,6 @@ export class NavigationStore {
     // layout is selected). The selected group is identified by the id of the
     // tab which shows the same items in the "Classic" layout.
     projectExplorerSelectedGroup: string = LayoutModels.PAGES_TAB_ID;
-    // each Project Explorer group has its own search text
-    projectExplorerSearchTexts: { [groupKey: string]: string } = {};
-    projectExplorerSortDirection: SortDirectionType = "none";
 
     // pinned Properties dialog was opened when the project was closed
     propertiesDialogRestorePending: boolean = false;
@@ -132,8 +128,6 @@ export class NavigationStore {
             selectedPanelForRuntime: observable,
             subnavigationSelectedItems: observable,
             projectExplorerSelectedGroup: observable,
-            projectExplorerSearchTexts: observable,
-            projectExplorerSortDirection: observable,
             propertyGridObjects: computed,
             setSelectedPanel: action,
             showObjects: action
@@ -354,15 +348,6 @@ export class NavigationStore {
                     state.projectExplorerSelectedGroup;
             }
 
-            if (
-                state.projectExplorerSortDirection == "asc" ||
-                state.projectExplorerSortDirection == "desc" ||
-                state.projectExplorerSortDirection == "none"
-            ) {
-                this.projectExplorerSortDirection =
-                    state.projectExplorerSortDirection;
-            }
-
             this.propertiesDialogRestorePending =
                 state.propertiesDialogOpened === true;
         }
@@ -454,7 +439,6 @@ export class NavigationStore {
             subnavigationSelectedItems: this.subnavigationSelectedItems,
 
             projectExplorerSelectedGroup: this.projectExplorerSelectedGroup,
-            projectExplorerSortDirection: this.projectExplorerSortDirection,
 
             propertiesDialogOpened:
                 (ProjectEditor.isPinnedPropertiesDialogOpened?.(

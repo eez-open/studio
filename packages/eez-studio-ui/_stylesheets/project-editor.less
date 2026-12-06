@@ -66,13 +66,51 @@
     flex-direction: column;
 
     > .EezStudio_ProjectEditor_ToolbarNav {
-        padding: 3px;
-        background-color: @panelHeaderColor;
-        border-bottom: 1px solid @borderColor;
-        min-height: 45px;
+        // the editor buttons on the left, the modes in the center (always in
+        // the center), Check and Build on the right
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        column-gap: 16px;
+        // 6px above and below the 36px high modes
+        padding: 6px 8px;
+        background-color: @uiPanel;
+        border-bottom: 1px solid @uiBorder;
+        min-height: 49px;
 
         .btn {
             padding: 0.25rem 0.75rem;
+        }
+
+        // the icons in one grey, a light blue background when switched on,
+        // faded when disabled
+        .EezStudio_IconAction {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 32px;
+            height: 32px;
+            border-radius: 6px;
+            color: @uiIcon;
+            fill: @uiIcon;
+
+            &:hover:not(:disabled, .selected) {
+                background-color: @uiHover;
+                color: @uiText;
+                fill: @uiText;
+            }
+
+            &:disabled {
+                color: @uiIcon;
+                fill: @uiIcon;
+                opacity: 0.4;
+            }
+
+            &.selected {
+                background-color: @uiAccentSoft;
+                color: @uiAccentText;
+                fill: @uiAccentText;
+            }
         }
 
         .btn-group:not(:last-child) {
@@ -84,60 +122,105 @@
         }
 
         .EezStudio_ProjectEditor_ToolbarNav_EditorButtons {
-            @media (min-width: 1600px) {
-                width: 0;
-            }
             justify-content: flex-start;
             display: flex;
         }
 
-        .EezStudio_ProjectEditor_PreviewBackgroundColor {
-            display: flex;
-            align-items: center;
-
-            .EezStudio_ProjectEditor_PreviewBackgroundColor_Swatch {
-                position: relative;
-                width: 32px;
-                height: 32px;
-
-                .input-group {
-                    width: 100%;
-                    height: 100%;
-                }
-
-                input {
-                    width: 100%;
-                    height: 100%;
-                    padding: 0;
-                    cursor: pointer;
-                }
-
-                .EezStudio_ProjectEditor_PreviewBackgroundColor_Icon {
-                    position: absolute;
-                    top: 50%;
-                    left: 50%;
-                    transform: translate(-50%, -50%);
-                    pointer-events: none;
-                    // Bootstrap bumps a focused .form-control inside an
-                    // .input-group to z-index: 3, which would otherwise
-                    // paint over this icon while the swatch is focused/open.
-                    z-index: 10;
-                }
-            }
-        }
-
+        // a segmented control: the current mode raised on the panel color,
+        // its icon in the primary color
         .EezStudio_ProjectEditor_ToolbarNav_RunEditSwitchControls {
             display: flex;
-            z-index: 1;
-            background-color: @panelHeaderColor;
+            align-items: center;
+            gap: 2px;
+            padding: 3px;
+            border-radius: 8px;
+            background-color: @uiSurface0;
+
+            .EezStudio_ButtonAction {
+                display: inline-flex;
+                align-items: center;
+                height: 30px;
+                padding: 0 14px;
+                border: none;
+                border-radius: 6px;
+                font-size: 13px;
+                font-weight: 500;
+                color: @uiText2;
+                fill: @uiText2;
+
+                &:hover:not(.selected) {
+                    color: @uiText;
+                    fill: @uiText;
+                }
+
+                &.selected {
+                    background-color: @uiPanel;
+                    color: @uiText;
+                    fill: @uiText;
+                    font-weight: 600;
+                    box-shadow: 0 1px 2px @uiShadow;
+
+                    .EezStudio_Icon {
+                        color: @uiAccent;
+                    }
+                }
+            }
         }
 
         .EezStudio_ProjectEditor_ToolbarNav_FlowRuntimeControls {
             display: flex;
-            @media (min-width: 1600px) {
-                width: 0;
-            }
+            align-items: center;
             justify-content: flex-end;
+            gap: 6px;
+        }
+
+        .EezStudio_ProjectEditor_ToolbarNav_CheckAndBuildButtons {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+
+            .EezStudio_ButtonAction {
+                display: inline-flex;
+                align-items: center;
+                height: 32px;
+                padding: 0 12px;
+                border-radius: 6px;
+                font-size: 13px;
+                font-weight: 500;
+
+                &:disabled {
+                    opacity: 0.5;
+                }
+            }
+
+            .EezStudio_ProjectEditor_CheckButton {
+                border: 1px solid @uiBorder;
+                background-color: @uiPanel;
+                color: @uiText;
+
+                .EezStudio_Icon {
+                    color: @uiSuccess;
+                }
+
+                &:hover:not(:disabled) {
+                    border-color: @uiBorder2;
+                    background-color: @uiHover;
+                    color: @uiText;
+                }
+            }
+
+            .EezStudio_ProjectEditor_BuildButton {
+                border: 1px solid @uiAccent;
+                background-color: @uiAccent;
+                color: #ffffff;
+                font-weight: 600;
+
+                &:hover:not(:disabled) {
+                    border-color: darken(@uiAccent, 8%);
+                    background-color: darken(@uiAccent, 8%);
+                    color: #ffffff;
+                }
+            }
         }
     }
 }
@@ -508,62 +591,113 @@
     height: 100%;
 }
 
+// the icons of the sort directions: arrows up and down, the arrow up with
+// the lines from short to long, the arrow down with the lines from long to
+// short
+@sortNoneIcon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4'/%3E%3C/svg%3E");
+@sortAscIcon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8l4-4 4 4M7 4v16M11 12h4M11 16h7M11 20h10'/%3E%3C/svg%3E");
+@sortDescIcon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 16l4 4 4-4M7 20V4M11 4h10M11 8h7M11 12h4'/%3E%3C/svg%3E");
+
+// the toolbar of a list or of the styles tree: the sort button, the search
+// box and the buttons
+.listNavigationToolbar() {
+    .EezStudio_Title {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 4px;
+        background-color: @uiPanel;
+        border-bottom: 1px solid @uiBorder;
+        padding: 2px 6px 2px 8px;
+        min-height: 28px;
+    }
+
+    // the icon of the sort direction drawn in the current color, in the
+    // accent color while the list is sorted
+    .EezStudio_SortControl {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        color: @uiIcon;
+        cursor: pointer;
+
+        &::before {
+            content: "";
+            width: 16px;
+            height: 16px;
+            background-color: currentColor;
+            mask-image: @sortNoneIcon;
+            mask-position: center;
+            mask-size: contain;
+            mask-repeat: no-repeat;
+        }
+
+        &:hover {
+            background-color: @uiHover;
+            color: @uiText;
+        }
+
+        &.sort-asc,
+        &.sort-desc {
+            color: @uiAccentText;
+        }
+
+        &.sort-asc::before {
+            mask-image: @sortAscIcon;
+        }
+
+        &.sort-desc::before {
+            mask-image: @sortDescIcon;
+        }
+    }
+
+    .btn-toolbar {
+        display: flex;
+        flex-shrink: 0;
+        gap: 2px;
+
+        // grey, the add button in the accent color
+        .EezStudio_IconAction {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 26px;
+            height: 26px;
+            border-radius: 6px;
+            color: @uiIcon;
+            fill: @uiIcon;
+
+            &:hover:not(:disabled) {
+                background-color: @uiHover;
+                color: @uiText;
+                fill: @uiText;
+            }
+
+            &:disabled {
+                color: @uiIcon;
+                fill: @uiIcon;
+                opacity: 0.4;
+            }
+        }
+
+        .EezStudio_IconAction.EezStudio_ProjectEditor_AddButton:not(:disabled) {
+            color: @uiAccentText;
+            fill: @uiAccentText;
+        }
+    }
+}
+
 .EezStudio_ProjectEditor_ListNavigation {
     height: 100%;
 
     display: flex;
     flex-direction: column;
 
-    .EezStudio_Title {
-        display: flex;
-        flex-direction: row;
-        justify-content: space-between;
-        background-color: @panelHeaderColorInsideFlexLayout;
-        border-bottom: 1px solid @borderColor;
-        padding: 2px 4px;
-        min-height: 28px;
-    }
-
-    .EezStudio_SortControl {
-        font-weight: 600;
-        color: @darkTextColor;
-
-        width: 19px;
-
-        background-repeat: no-repeat;
-        background-position: center left;
-        background-position-y: 2px;
-        padding-left: 20px;
-        cursor: pointer;
-
-        &.sort-asc {
-            background-image: url("../_images/col_sort_asc.png");
-        }
-
-        &.sort-desc {
-            background-image: url("../_images/col_sort_desc.png");
-        }
-
-        &.sort-none {
-            background-image: url("../_images/col_sort_enabled.png");
-        }
-    }
-
-    .EezStudio_SearchInput_Container {
-        margin-left: 4px;
-        margin-right: 4px;
-    }
-
-    .btn-toolbar {
-        display: block;
-        flex-shrink: 0;
-        button {
-            margin-right: 4px !important;
-            &:last-child {
-                margin-right: 0;
-            }
-        }
-    }
+    .listNavigationToolbar();
 
     .EezStudio_Tree {
         overflow-y: auto;
@@ -640,121 +774,20 @@
     background-color: rgba(255, 255, 255, 0.35);
 }
 
-// "Project Explorer" project editor layout
+// "Project Explorer" project editor layout: the groups navigation on the left,
+// the content of the selected group on the right
 .EezStudio_ProjectExplorer {
     height: 100%;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     overflow: hidden;
 
-    .EezStudio_ProjectExplorer_Header {
-        flex-shrink: 0;
-        background-color: @panelHeaderColorInsideFlexLayout;
-        border-bottom: 1px solid @borderColor;
-        padding: 4px;
-    }
-
-    .EezStudio_ProjectExplorer_Filter {
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        min-height: 26px;
-
-        .disabled {
-            opacity: 0.4;
-            pointer-events: none;
-        }
-    }
-
-    .EezStudio_ProjectExplorer_Order {
-        flex-shrink: 0;
-        display: flex;
-        align-items: center;
-        align-self: stretch;
-        margin-left: 4px;
-    }
-
-    .EezStudio_SortControl {
-        width: 19px;
-        height: 20px;
-        background-repeat: no-repeat;
-        background-position: center left;
-        background-position-y: 2px;
-        padding-left: 20px;
-        cursor: pointer;
-
-        &.sort-asc {
-            background-image: url("../_images/col_sort_asc.png");
-        }
-
-        &.sort-desc {
-            background-image: url("../_images/col_sort_desc.png");
-        }
-
-        &.sort-none {
-            background-image: url("../_images/col_sort_enabled.png");
-        }
-    }
-
-    .EezStudio_ProjectExplorer_Search {
+    .EezStudio_ProjectExplorer_Body {
+        // the content of some groups (Styles, Bitmaps, Themes, ...) is a
+        // FlexLayout, positioned absolutely inside of this
+        position: relative;
         flex-grow: 1;
         min-width: 0;
-
-        .EezStudio_SearchInput_Container {
-            width: 100%;
-            height: 30px;
-            border: 1px solid @borderColor;
-            border-radius: 4px;
-            overflow: hidden;
-        }
-    }
-
-    // dropdown which selects the group: icon, name and chevron
-    .EezStudio_ProjectExplorer_GroupDropdown {
-        // the full group name is always shown, the search box shrinks
-        flex-shrink: 0;
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        gap: 4px;
-        height: 30px;
-        margin-right: 6px;
-        padding: 0 6px 0 0;
-        border: 1px solid @borderColor;
-        border-radius: 4px;
-        background-color: transparent;
-        color: @textColor;
-
-        &:hover,
-        &.open {
-            background-color: @hoverBackgroundColor;
-            color: @hoverColor;
-        }
-
-        & > svg {
-            flex-shrink: 0;
-            opacity: 0.8;
-        }
-    }
-
-    .EezStudio_ProjectExplorer_GroupDropdownTitle {
-        flex-grow: 1;
-        text-align: left;
-        white-space: nowrap;
-    }
-
-    .EezStudio_ProjectExplorer_Body {
-        flex-grow: 1;
-        position: relative;
-        min-height: 0;
-    }
-
-    .EezStudio_ProjectExplorer_BodyContent {
-        position: absolute;
-        left: 0;
-        top: 0;
-        right: 0;
-        bottom: 0;
         display: flex;
         flex-direction: column;
         overflow: hidden;
@@ -770,65 +803,123 @@
         font-style: italic;
         color: @darkTextColor;
     }
+}
 
-    // list header: section title (in "All" group) and list buttons
-    .EezStudio_Title.EezStudio_ProjectExplorer_ListToolbar {
+// Project Explorer groups navigation: the icon above the name, the selected
+// group tinted in the primary color, as in the sections navigation of the
+// instrument window
+.EezStudio_ProjectExplorer_Navigation {
+    --eez-nav-scrollbar-thumb: @uiBorder2;
+
+    // for offsetTop of the items
+    position: relative;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    // the items 69px wide, 4px around them: on the right side the space for
+    // the scrollbar
+    width: 78px;
+    padding: 4px 0 4px 4px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    background-color: @uiChrome;
+    border-right: 1px solid @uiBorder;
+
+    // There are more groups than fit into the height of the Project Explorer.
+    // The space for the scrollbar (4px wide) is always there, so the names
+    // don't wrap differently when it is shown, and the scrollbar is shown on
+    // hover. (The standard scrollbar-width and scrollbar-color would turn off
+    // these ::-webkit-scrollbar styles: auto, not the inherited one.)
+    scrollbar-gutter: stable;
+    scrollbar-color: auto;
+
+    &::-webkit-scrollbar {
+        width: 4px;
+    }
+
+    &::-webkit-scrollbar-track {
+        background-color: transparent;
+    }
+
+    &::-webkit-scrollbar-thumb {
+        border-radius: 2px;
+        background-color: transparent;
+    }
+
+    &:hover::-webkit-scrollbar-thumb {
+        background-color: var(--eez-nav-scrollbar-thumb);
+    }
+
+    .EezStudio_ProjectExplorer_NavigationItem {
         flex-shrink: 0;
         display: flex;
-        flex-direction: row;
+        flex-direction: column;
         align-items: center;
-        justify-content: flex-end;
-        background-color: @panelHeaderColorInsideFlexLayout;
-        border-bottom: 1px solid @borderColor;
-        padding: 2px 4px;
-        min-height: 28px;
+        gap: 1px;
+        width: 100%;
+        padding: 5px 2px 6px;
+        margin-bottom: 2px;
+        border: none;
+        border-radius: 8px;
+        background-color: transparent;
+        color: @uiIcon;
+        transition:
+            background-color 0.12s,
+            color 0.12s;
+
+        .EezStudio_ProjectExplorer_NavigationItemTitle {
+            color: @uiText2;
+        }
+
+        &:hover:not(.selected) {
+            background-color: @uiHover;
+            color: @uiText;
+
+            .EezStudio_ProjectExplorer_NavigationItemTitle {
+                color: @uiText;
+            }
+        }
+
+        // a raised pill
+        &.selected {
+            background-color: @uiRailActive;
+            color: @uiAccentText;
+            box-shadow: 0 1px 2px @uiShadow;
+
+            .EezStudio_ProjectExplorer_NavigationItemTitle {
+                color: @uiAccentText;
+            }
+        }
+
+        &:focus-visible {
+            outline: 2px solid rgba(var(--bs-primary-rgb), 0.5);
+            outline-offset: -2px;
+        }
+
+        .EezStudio_ProjectExplorer_GroupIcon {
+            height: 24px;
+        }
     }
 
-    .EezStudio_ProjectExplorer_SectionTitle {
-        margin-right: auto;
-        min-width: 0;
-        font-weight: 600;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+    .EezStudio_ProjectExplorer_NavigationItemTitle {
+        max-width: 100%;
+        font-size: 10px;
+        line-height: 1.2;
+        text-align: center;
+        overflow-wrap: break-word;
     }
 
-    // "All" group: the lists take the height of their content and are
-    // scrolled together
-    .EezStudio_ProjectExplorer_All {
-        overflow-x: hidden;
-        overflow-y: auto;
-
-        .EezStudio_ProjectEditor_ListNavigation,
-        .EezStudio_ProjectEditor_StylesTreeNavigation,
-        .EezStudio_ProjectEditor_LVGLStylesTreeNavigation {
-            height: auto;
-        }
-
-        .EezStudio_Tree {
-            height: auto;
-            flex-grow: 0;
-            overflow: visible !important;
-        }
-
-        // section title stays visible while its list is scrolled
-        .EezStudio_Title.EezStudio_ProjectExplorer_ListToolbar {
-            position: sticky;
-            top: 0;
-            z-index: 1;
-            border-top: 1px solid @borderColor;
-        }
-
-        .EezStudio_ProjectExplorer_Section:first-child
-            .EezStudio_Title.EezStudio_ProjectExplorer_ListToolbar {
-            border-top: none;
-        }
+    // between the related groups and the others
+    .EezStudio_ProjectExplorer_NavigationDivider {
+        flex-shrink: 0;
+        height: 1px;
+        margin: 2px 8px 4px;
+        background-color: @uiBorder2;
     }
 }
 
-// group icon in the Project Explorer groups dropdown and its popup
+// group icon in the Project Explorer groups navigation
 .EezStudio_ProjectExplorer_GroupIcon {
-    position: relative;
     flex-shrink: 0;
     display: flex;
     align-items: center;
@@ -842,49 +933,304 @@
         height: 20px;
         object-fit: contain;
     }
+}
 
-    .EezStudio_ProjectExplorer_GroupBadge {
-        position: absolute;
-        right: 1px;
-        bottom: 0;
-        font-size: 9px;
-        font-weight: bold;
-        line-height: 1;
+// "Project Explorer" project editor layout (ProjectExplorerLayout.tsx): the
+// panels separated by the splitters above the bottom bar, only the editors
+// are in a FlexLayout
+
+// the height of the toolbars of the lists, of the headers of the panels and
+// of the tab strip of the editors (with the bottom border)
+@panelHeaderHeight: 36px;
+
+.EezStudio_ProjectExplorerLayout {
+    flex-grow: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.EezStudio_ProjectExplorerLayout_Main {
+    // the output popup is positioned inside of this
+    position: relative;
+    flex-grow: 1;
+    min-height: 0;
+    display: flex;
+}
+
+// Project Explorer, Widgets Structure and Properties
+.EezStudio_ProjectExplorerLayout_Panel {
+    // the z-indexes inside are below the output popup
+    isolation: isolate;
+    flex-grow: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background-color: @backgroundColor;
+    color: @textColor;
+
+    & > * {
+        flex-grow: 1;
+        min-height: 0;
+    }
+
+    .EezStudio_ProjectEditor_ListNavigation,
+    .EezStudio_ProjectEditor_StylesTreeNavigation,
+    .EezStudio_ProjectEditor_LVGLStylesTreeNavigation,
+    .EezStudio_ComponentsPalette_Enclosure {
+        & > .EezStudio_Title {
+            flex-shrink: 0;
+            height: @panelHeaderHeight;
+            min-height: @panelHeaderHeight;
+        }
+    }
+
+    // taller in the taller toolbars
+    .EezStudio_ProjectEditorWrapper & .EezStudio_SearchInput_Container {
+        height: 28px;
     }
 }
 
-// popup opened from the Project Explorer groups dropdown
-.EezStudio_ProjectExplorer_GroupsPopup.dropdown-menu {
-    position: fixed;
-    max-height: calc(100vh - 8px);
-    overflow-y: auto;
-    min-width: 0;
-    margin: 0;
-    padding: 4px;
-    font-size: inherit;
+.EezStudio_ProjectExplorerLayout_Editors {
+    // the FlexLayout is positioned absolutely inside of this, its z-indexes
+    // are below the output popup
+    position: relative;
+    isolation: isolate;
+    flex-grow: 1;
 
-    .EezStudio_ProjectExplorer_GroupsPopupItem {
-        display: flex;
-        flex-direction: row;
+    // the tab strip as high as the toolbars of the lists and the headers of
+    // the panels, the tabs fill its height
+    .flexlayout__tabset_tabbar_outer_top {
+        height: @panelHeaderHeight;
+        align-items: stretch;
+    }
+    .flexlayout__tabset_tabbar_inner_tab_container_top {
+        align-items: stretch;
+    }
+}
+
+// the panel title on the left of the panel header (Widgets Structure and
+// Properties in the "Project Explorer" layout)
+.EezStudio_PanelHeader_WithTitle {
+    justify-content: space-between !important;
+    gap: 8px;
+    height: @panelHeaderHeight;
+    min-height: @panelHeaderHeight;
+    padding: 0 8px 0 10px;
+
+    // on the panel background (over the background of the header of the
+    // Properties panel)
+    .EezStudio_ProjectExplorerLayout_Panel & {
+        background-color: @uiPanel;
+        border-bottom: 1px solid @uiBorder;
+    }
+
+    // the lock and eye buttons of the Widgets Structure
+    .EezStudio_IconAction {
+        display: inline-flex;
         align-items: center;
-        gap: 4px;
-        width: 100%;
-        padding: 0 12px 0 0;
-        border: none;
-        border-radius: 4px;
-        background-color: transparent;
-        color: @textColor;
-        text-align: left;
-        white-space: nowrap;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        color: @uiAccentText;
+        fill: @uiAccentText;
 
-        &:hover {
-            background-color: @hoverBackgroundColor;
-            color: @hoverColor;
+        &:hover:not(:disabled) {
+            background-color: @uiHover;
         }
+    }
 
-        &.selected {
-            background-color: @selectionBackgroundColor;
-            color: @selectionColor;
+    & > .EezStudio_PanelTitle {
+        margin-right: 0;
+    }
+
+    // the title is shortened when the toolbar needs the space
+    & > .EezStudio_Toolbar {
+        flex-shrink: 0;
+    }
+
+    // fits into the height of the header
+    .EezStudio_PageStructure_HiddenWidgetLines select {
+        height: 24px;
+        padding-top: 0;
+        padding-bottom: 0;
+        font-size: inherit;
+    }
+
+    // the selected object is shortened first
+    &.EezStudio_PropertiesPanel_Header {
+        padding: 0 8px;
+
+        & > .EezStudio_PanelTitle {
+            flex-shrink: 0;
+            max-width: 60%;
+        }
+    }
+}
+
+.EezStudio_PanelTitle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    color: @uiText;
+    font-size: 13px;
+    font-weight: 600;
+
+    & > svg,
+    & > img {
+        flex-shrink: 0;
+        width: 16px;
+        height: 16px;
+        object-fit: contain;
+        color: @uiIcon;
+    }
+
+    & > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}
+
+// the selected object on the right of the Properties panel header
+.EezStudio_PropertiesPanel_HeaderObject {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    color: @uiText2;
+
+    & > svg,
+    & > img {
+        flex-shrink: 0;
+        width: 14px;
+        height: 14px;
+        object-fit: contain;
+    }
+
+    & > .material-icons {
+        font-size: 14px !important;
+    }
+
+    & > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}
+
+// the buttons of the Checks, Output, Search and References panels, as the
+// tabs of the bottom border of the FlexLayout in the "Classic" layout
+.EezStudio_ProjectExplorerLayout_BottomBar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px;
+    border-top: 1px solid @uiBorder;
+    background-color: @uiChrome;
+    overflow: hidden;
+}
+
+.EezStudio_ProjectExplorerLayout_BottomBarButton {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.3em;
+    padding: 3px 0.5em;
+    border: none;
+    border-radius: 4px;
+    // in the gray of the bottom bar, with a background only on hover
+    background-color: transparent;
+    color: @uiText2;
+    font-size: 13px;
+    white-space: nowrap;
+
+    &:hover {
+        background-color: @uiHover;
+        color: @uiText;
+    }
+
+    &.selected {
+        background-color: @uiAccentSoft;
+        color: @uiAccentText;
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--bs-primary);
+        outline-offset: -2px;
+    }
+
+    .EezStudio_ProjectExplorerLayout_BottomBarButtonIcon {
+        display: flex;
+        align-items: center;
+
+        .material-icons {
+            font-size: 20px;
+        }
+    }
+}
+
+// the Checks, Output, Search or References panel above the bottom bar, over
+// the other panels
+.EezStudio_ProjectExplorerLayout_OutputPopup {
+    position: absolute;
+    z-index: 10;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: calc(100% - 40px);
+    display: flex;
+    flex-direction: column;
+    background-color: @backgroundColor;
+    color: @textColor;
+    border-top: 1px solid @darkBorderColor;
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.15);
+
+    [data-bs-theme="dark"] & {
+        box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.5);
+    }
+
+    .EezStudio_ProjectExplorerLayout_OutputPopupResizer {
+        position: absolute;
+        z-index: 1;
+        left: 0;
+        right: 0;
+        top: -3px;
+        height: 6px;
+        cursor: row-resize;
+    }
+
+    .EezStudio_ProjectExplorerLayout_OutputPopupHeader {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 30px;
+        padding: 0 6px 0 10px;
+        border-bottom: 1px solid @borderColor;
+        background-color: @panelHeaderColor;
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    .EezStudio_ProjectExplorerLayout_OutputPopupBody {
+        position: relative;
+        flex-grow: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+
+        & > * {
+            flex-grow: 1;
+            min-height: 0;
         }
     }
 }
@@ -1846,11 +2192,45 @@
         min-width: 100%;
     }
 
+    // the grid dots of the editors and of the run/debug view (Settings -
+    // Project Editor - Show grid dots), their spacing and position (they
+    // follow the zoom and the pan) set by the Canvas (grid-dots.ts)
+    & > .EezStudio_FlowCanvas_GridDots {
+        background-image: radial-gradient(@uiCanvasDot 1px, transparent 1px);
+    }
+
+    // the groups of the components: a card on the canvas, the description in
+    // a tab on its top (over its top border, open into the card)
+    .eez-component-group {
+        border: 1px solid @uiBorder;
+        border-radius: 8px;
+        background-color: @uiFlowGroup;
+        box-shadow: 0 2px 8px @uiShadow;
+
+        .eez-component-group-label {
+            position: absolute;
+            left: 8px;
+            bottom: 100%;
+            padding: 3px 8px 2px;
+            border: 1px solid @uiBorder;
+            border-bottom: none;
+            border-radius: 6px 6px 0 0;
+            background-color: @uiFlowGroup;
+            color: @uiText2;
+            font-size: 12px;
+            font-weight: 500;
+            line-height: 16px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+    }
+
     &.EezStudio_FlowEditorCanvasContainer {
         position: absolute;
         width: 100%;
         height: 100%;
-        background-color: @backgroundColor;
+        background-color: @uiCanvas;
 
         cursor: default;
 
@@ -1989,6 +2369,15 @@
 
         width: 100%;
         height: 100%;
+
+        // the debug view as the editors, the Run mode plain (white or black)
+        &.inProjectEditor {
+            background-color: @uiCanvas;
+
+            &.runMode {
+                background-color: @uiRunCanvas;
+            }
+        }
 
         &.runMode {
             position: relative;
@@ -2459,8 +2848,9 @@
     &:not(.withIcon) {
         .EezStudio_Toolbar {
             position: absolute;
-            top: 3px;
+            top: 50%;
             right: 0px;
+            transform: translateY(-50%);
         }
     }
 
@@ -3622,56 +4012,7 @@
     display: flex;
     flex-direction: column;
 
-    .EezStudio_Title {
-        display: flex;
-        flex-direction: row;
-        justify-content: space-between;
-        background-color: @panelHeaderColorInsideFlexLayout;
-        border-bottom: 1px solid @borderColor;
-        padding: 2px 4px;
-        min-height: 28px;
-    }
-
-    .EezStudio_SortControl {
-        font-weight: 600;
-        color: @darkTextColor;
-
-        width: 19px;
-
-        background-repeat: no-repeat;
-        background-position: center left;
-        background-position-y: 2px;
-        padding-left: 20px;
-        cursor: pointer;
-
-        &.sort-asc {
-            background-image: url("../_images/col_sort_asc.png");
-        }
-
-        &.sort-desc {
-            background-image: url("../_images/col_sort_desc.png");
-        }
-
-        &.sort-none {
-            background-image: url("../_images/col_sort_enabled.png");
-        }
-    }
-
-    .EezStudio_SearchInput_Container {
-        margin-left: 4px;
-        margin-right: 4px;
-    }
-
-    .btn-toolbar {
-        display: block;
-        flex-shrink: 0;
-        button {
-            margin-right: 4px !important;
-            &:last-child {
-                margin-right: 0;
-            }
-        }
-    }
+    .listNavigationToolbar();
 }
 
 .EezStudio_ProjectEditor_LVGLStylesTreeNavigation {
@@ -3680,56 +4021,7 @@
     display: flex;
     flex-direction: column;
 
-    .EezStudio_Title {
-        display: flex;
-        flex-direction: row;
-        justify-content: space-between;
-        background-color: @panelHeaderColorInsideFlexLayout;
-        border-bottom: 1px solid @borderColor;
-        padding: 2px 4px;
-        min-height: 28px;
-    }
-
-    .EezStudio_SortControl {
-        font-weight: 600;
-        color: @darkTextColor;
-
-        width: 19px;
-
-        background-repeat: no-repeat;
-        background-position: center left;
-        background-position-y: 2px;
-        padding-left: 20px;
-        cursor: pointer;
-
-        &.sort-asc {
-            background-image: url("../_images/col_sort_asc.png");
-        }
-
-        &.sort-desc {
-            background-image: url("../_images/col_sort_desc.png");
-        }
-
-        &.sort-none {
-            background-image: url("../_images/col_sort_enabled.png");
-        }
-    }
-
-    .EezStudio_SearchInput_Container {
-        margin-left: 4px;
-        margin-right: 4px;
-    }
-
-    .btn-toolbar {
-        display: block;
-        flex-shrink: 0;
-        button {
-            margin-right: 4px !important;
-            &:last-child {
-                margin-right: 0;
-            }
-        }
-    }
+    .listNavigationToolbar();
 }
 
 .EezStudio_NewFontDialog {
@@ -3976,12 +4268,33 @@
     overflow-x: hidden;
     overflow-y: auto;
 
+    // the fields: rounded corners and lighter borders, darker on hover
+    --bs-border-radius: 6px;
+    --bs-border-color: @uiBorder2;
+
     select,
     input.form-control,
     textarea {
         padding: 2px 2px 2px 6px;
         height: 26px;
         min-height: 31px;
+
+        &:hover:not(:focus, :disabled) {
+            border-color: @uiText2;
+        }
+    }
+
+    // the "…" buttons as the fields, not dark
+    .input-group > .btn-secondary {
+        --bs-btn-color: @uiText2;
+        --bs-btn-bg: @uiInputBg;
+        --bs-btn-border-color: @uiBorder2;
+        --bs-btn-hover-color: @uiText;
+        --bs-btn-hover-bg: @uiHover;
+        --bs-btn-hover-border-color: @uiBorder2;
+        --bs-btn-active-color: @uiText;
+        --bs-btn-active-bg: @uiHover;
+        --bs-btn-active-border-color: @uiBorder2;
     }
 
     textarea {
@@ -4016,30 +4329,32 @@
     }
 
     & > .EezStudio_PropertyGrid_Group {
+        // sentence case on the panel background, a thin line above
         & > .EezStudio_PropertyGrid_Group_Header {
             width: 100%;
+            min-height: 30px;
 
             display: flex;
-            align-items: end;
+            align-items: center;
 
-            background-color: var(--bs-secondary-bg);
+            background-color: transparent;
             &:hover {
-                filter: brightness(90%);
-            }
-            &:active {
-                filter: brightness(80%);
+                background-color: @uiHover;
             }
 
-            border-top: 1px solid @borderColor;
-            border-bottom: 1px solid @borderColor;
+            border-top: 1px solid @uiBorder;
 
-            padding: 3px 0;
+            padding: 0 2px;
 
-            font-size: 90%;
-            text-transform: uppercase;
-            font-weight: bold;
+            color: @uiText;
+            font-size: 12px;
+            font-weight: 600;
 
             cursor: pointer;
+
+            & > .triangle {
+                color: @uiText2;
+            }
         }
 
         &:first-child {
@@ -4773,13 +5088,125 @@
     }
 }
 
-.EezStudio_PageZoomButton {
-    padding: 1px 4px;
-    width: 72px;
+// the page and action editors with the view controls floating over them
+.EezStudio_FlowViewWithControls {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+}
 
-    background-color: @selectionBackgroundColor;
-    &:hover {
-        background-color: @actionHoverColor;
+// front/back face, timeline, component descriptions and zoom, in the bottom
+// right corner of the page and action editors
+.EezStudio_FlowViewControls {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    z-index: 10;
+
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+
+    background-color: @uiPanel;
+    border: 1px solid @uiBorder;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px @uiShadow;
+
+    .EezStudio_IconAction {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: none;
+        border-radius: 6px;
+        color: @uiIcon;
+
+        &:hover:not(:disabled, .selected) {
+            background-color: @uiHover;
+            color: @uiText;
+        }
+
+        &.selected {
+            background-color: @uiAccentSoft;
+            color: @uiAccentText;
+        }
+    }
+
+    // opens the menu of the zoom levels
+    .EezStudio_FlowViewControls_ZoomLevel {
+        min-width: 46px;
+        height: 28px;
+        padding: 0 4px;
+        border: none;
+        border-radius: 6px;
+        background-color: transparent;
+        color: @uiText;
+        font-size: 12px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+
+        &:hover {
+            background-color: @uiHover;
+        }
+    }
+
+    .EezStudio_FlowViewControls_Divider {
+        width: 1px;
+        height: 18px;
+        margin: 0 4px;
+        background-color: @uiBorder;
+    }
+
+    // the preview background color of a user widget page: the swatch with
+    // the icon over it and the reset button
+    .EezStudio_FlowViewControls_PreviewBackgroundColor {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+    }
+
+    .EezStudio_FlowViewControls_PreviewBackgroundColor_Swatch {
+        position: relative;
+        width: 28px;
+        height: 28px;
+
+        .input-group {
+            width: 100%;
+            height: 100%;
+        }
+
+        input {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            cursor: pointer;
+            border-color: @uiBorder2;
+            border-radius: 6px !important;
+
+            // the accent border while the picker is open, not the glow
+            &:focus {
+                border-color: @uiAccent;
+                box-shadow: none;
+            }
+        }
+
+        .EezStudio_FlowViewControls_PreviewBackgroundColor_Icon {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: @uiIcon;
+            pointer-events: none;
+            // Bootstrap bumps a focused .form-control inside an
+            // .input-group to z-index: 3, which would otherwise
+            // paint over this icon while the swatch is focused/open.
+            z-index: 10;
+        }
     }
 }
 
@@ -5170,4 +5597,37 @@
 
 .EezStudio_ArrayElementProperty_Body_Property>.editGlyphs>div>div:first-child {
     display: none;
+}
+
+// the search box in the toolbars of the lists: filled, no border
+.EezStudio_ProjectEditorWrapper .EezStudio_SearchInput_Container {
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    margin: 0;
+    padding: 0 6px 0 8px;
+    border-radius: 6px;
+    background-color: @uiHover;
+    color: @uiText2;
+
+    .EezStudio_SearchInput_Icon {
+        flex-shrink: 0;
+        width: 14px;
+        height: 14px;
+    }
+
+    .EezStudio_SearchInput::placeholder {
+        color: @uiText2;
+        font-style: normal;
+        opacity: 1;
+    }
+
+    .EezStudio_SearchInput,
+    .EezStudio_SearchInput_Clear {
+        background-color: transparent;
+    }
+
+    .EezStudio_SearchInput {
+        padding: 0 2px;
+    }
 }

@@ -8,6 +8,12 @@ import { Draggable } from "eez-studio-ui/draggable";
 
 const SPLITTER_SIZE = 8;
 
+// as --flexlayout-splitter-size of .flexlayout__layout in app.less
+const FLEXLAYOUT_SPLITTER_SIZE = 1;
+
+// as the arrow keys move the splitters of the FlexLayout
+const KEYBOARD_STEP = 10;
+
 interface SplitterProps {
     children?: React.ReactNode;
 
@@ -29,6 +35,12 @@ interface SplitterProps {
     splitterSize?: number;
 
     resizeable?: boolean;
+
+    // The splitters look and work as the splitters of the FlexLayout
+    // (flexlayout-react): 1px (unless splitterSize is given) with the 8px
+    // pointer area, the same colors and cursors, focusable and moved with
+    // the arrow keys.
+    flexLayoutStyle?: boolean;
 
     style?: React.CSSProperties;
 }
@@ -78,8 +90,21 @@ export const Splitter = observer(
 
         componentDidMount() {
             if (this.element) {
+                // the sizes for the first paint (the ResizeObserver
+                // callback updates them after it)
+                this.resizeObserverCallback();
+
                 this.resizeObserver.observe(this.element);
             }
+        }
+
+        get splitterSize() {
+            return (
+                this.props.splitterSize ??
+                (this.props.flexLayoutStyle
+                    ? FLEXLAYOUT_SPLITTER_SIZE
+                    : SPLITTER_SIZE)
+            );
         }
 
         componentDidUpdate(prevProps: any) {
@@ -97,6 +122,14 @@ export const Splitter = observer(
         resizeObserverCallback = action(() => {
             if (this.element) {
                 let rect = this.element.getBoundingClientRect();
+
+                // Hidden, e.g. in an inactive tab (display: none): the sizes
+                // are kept, as the FlexLayout does, so the children are not
+                // shown with the sizes for the hidden splitter for a moment
+                // when it is shown again.
+                if (rect.width == 0 || rect.height == 0) {
+                    return;
+                }
 
                 const diff =
                     (this.props.type === "horizontal"
@@ -213,7 +246,7 @@ export const Splitter = observer(
 
             for (let i = 0; i < this.sizes.length - 1; i++) {
                 if (this.isSplitterAtPosition(i)) {
-                    totalSize -= this.props.splitterSize ?? SPLITTER_SIZE;
+                    totalSize -= this.splitterSize;
                 }
             }
 
@@ -279,7 +312,7 @@ export const Splitter = observer(
             for (let i = 1; i < this.sizes.length; i++) {
                 this.offsets[i] = this.offsets[i - 1] + this.sizes[i - 1];
                 if (this.isSplitterAtPosition(i - 1)) {
-                    this.offsets[i] += this.props.splitterSize ?? SPLITTER_SIZE;
+                    this.offsets[i] += this.splitterSize;
                 }
             }
         }
@@ -367,6 +400,35 @@ export const Splitter = observer(
             );
         };
 
+        onThumbKeyDown = (iSplitter: number, event: React.KeyboardEvent) => {
+            if (
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey ||
+                event.metaKey
+            ) {
+                return;
+            }
+
+            let delta = 0;
+            if (this.props.type === "horizontal") {
+                if (event.key == "ArrowLeft") delta = -KEYBOARD_STEP;
+                if (event.key == "ArrowRight") delta = KEYBOARD_STEP;
+            } else {
+                if (event.key == "ArrowUp") delta = -KEYBOARD_STEP;
+                if (event.key == "ArrowDown") delta = KEYBOARD_STEP;
+            }
+
+            if (delta != 0) {
+                event.preventDefault();
+                event.stopPropagation();
+
+                const position =
+                    this.offsets[iSplitter] + this.sizes[iSplitter] + delta;
+                this.onSplitterMove(iSplitter, position, position);
+            }
+        };
+
         render() {
             ////////////////////////////////////////////////////////////////////////////////
 
@@ -425,30 +487,42 @@ export const Splitter = observer(
                         style.backgroundImage = "none";
                     }
 
+                    const { flexLayoutStyle } = this.props;
+
                     if (this.props.type === "horizontal") {
                         if (this.props.resizeable !== false) {
-                            style.cursor = "col-resize";
+                            style.cursor = flexLayoutStyle
+                                ? "ew-resize"
+                                : "col-resize";
                         }
                         style.left = this.offsets[i] + this.sizes[i] + "px";
                         style.top = 0;
-                        style.width =
-                            this.props.splitterSize ?? SPLITTER_SIZE + "px";
+                        style.width = this.splitterSize + "px";
                         style.height = "100%";
 
-                        style.borderLeft = "1px solid " + theme().borderColor;
-                        style.borderRight = "1px solid " + theme().borderColor;
+                        if (!flexLayoutStyle) {
+                            style.borderLeft =
+                                "1px solid " + theme().borderColor;
+                            style.borderRight =
+                                "1px solid " + theme().borderColor;
+                        }
                     } else {
                         if (this.props.resizeable !== false) {
-                            style.cursor = "row-resize";
+                            style.cursor = flexLayoutStyle
+                                ? "ns-resize"
+                                : "row-resize";
                         }
                         style.left = 0;
                         style.top = this.offsets[i] + this.sizes[i] + "px";
                         style.width = "100%";
-                        style.height =
-                            this.props.splitterSize ?? SPLITTER_SIZE + "px";
+                        style.height = this.splitterSize + "px";
 
-                        style.borderTop = "1px solid " + theme().borderColor;
-                        style.borderBottom = "1px solid " + theme().borderColor;
+                        if (!flexLayoutStyle) {
+                            style.borderTop =
+                                "1px solid " + theme().borderColor;
+                            style.borderBottom =
+                                "1px solid " + theme().borderColor;
+                        }
                     }
 
                     splitterStyles.push(style);
@@ -469,11 +543,18 @@ export const Splitter = observer(
             );
 
             const className = classNames(
-                this.props.type === "horizontal"
-                    ? "EezStudio_Splitter_Horizontal"
-                    : "EezStudio_Splitter_Vertical",
+                this.props.flexLayoutStyle
+                    ? this.props.type === "horizontal"
+                        ? "EezStudio_FlexLayoutSplitter EezStudio_FlexLayoutSplitter_Horizontal"
+                        : "EezStudio_FlexLayoutSplitter EezStudio_FlexLayoutSplitter_Vertical"
+                    : this.props.type === "horizontal"
+                    ? "EezStudio_SplitterThumbDiv EezStudio_Splitter_Horizontal"
+                    : "EezStudio_SplitterThumbDiv EezStudio_Splitter_Vertical",
                 "eez-flow-editor-not-capture-pointers"
             );
+
+            const totalSize =
+                this.props.type === "horizontal" ? this.width : this.height;
 
             return (
                 <div
@@ -495,22 +576,61 @@ export const Splitter = observer(
                             cursor={splitterStyle.cursor!}
                             style={splitterStyles[i]}
                             className={className}
+                            // as the splitters of the FlexLayout, focused
+                            // only by the keyboard (otherwise the focus
+                            // outline would be shown after dragging)
+                            keepFocus={this.props.flexLayoutStyle}
+                            separatorProps={
+                                this.props.flexLayoutStyle &&
+                                this.props.resizeable !== false
+                                    ? {
+                                          role: "separator",
+                                          "aria-label": "Resize",
+                                          "aria-orientation":
+                                              this.props.type === "horizontal"
+                                                  ? "vertical"
+                                                  : "horizontal",
+                                          "aria-valuenow":
+                                              totalSize > 0
+                                                  ? Math.round(
+                                                        ((this.offsets[
+                                                            iSplitter[i]
+                                                        ] +
+                                                            this.sizes[
+                                                                iSplitter[i]
+                                                            ]) /
+                                                            totalSize) *
+                                                            100
+                                                    )
+                                                  : undefined,
+                                          "aria-valuemin": 0,
+                                          "aria-valuemax": 100,
+                                          tabIndex: 0,
+                                          onKeyDown: (
+                                              event: React.KeyboardEvent
+                                          ) =>
+                                              this.onThumbKeyDown(
+                                                  iSplitter[i],
+                                                  event
+                                              )
+                                      }
+                                    : undefined
+                            }
                             onDragStart={() => {
                                 return {
                                     iSplitter: iSplitter[i],
+                                    // the end of the child before the
+                                    // splitter, the position argument of
+                                    // onSplitterMove
                                     xOffset:
                                         this.props.type === "horizontal"
                                             ? this.offsets[iSplitter[i] + 1] -
-                                              (this.props.splitterSize ??
-                                                  SPLITTER_SIZE) /
-                                                  2
+                                              this.splitterSize
                                             : 0,
                                     yOffset:
                                         this.props.type === "vertical"
                                             ? this.offsets[iSplitter[i] + 1] -
-                                              (this.props.splitterSize ??
-                                                  SPLITTER_SIZE) /
-                                                  2
+                                              this.splitterSize
                                             : 0
                                 } as IDraggableParams;
                             }}
@@ -528,19 +648,32 @@ class SplitterThumb extends React.Component<
         className?: string;
         style?: React.CSSProperties;
         cursor: string;
+        keepFocus?: boolean;
+        separatorProps?: React.HTMLAttributes<HTMLDivElement>;
         onDragStart(e: PointerEvent, x: number, y: number): any;
         onDragMove(e: PointerEvent, x: number, y: number, params: any): void;
     },
-    {}
+    { dragging: boolean }
 > {
     draggable = new Draggable(this);
 
+    state = { dragging: false };
+
+    get keepFocus() {
+        return this.props.keepFocus;
+    }
+
     onDragStart(e: PointerEvent, x: number, y: number) {
+        this.setState({ dragging: true });
         return this.props.onDragStart(e, x, y);
     }
 
     onDragMove(e: PointerEvent, x: number, y: number, params: any) {
         this.props.onDragMove(e, x, y, params);
+    }
+
+    onDragEnd() {
+        this.setState({ dragging: false });
     }
 
     componentWillUnmount() {
@@ -553,8 +686,11 @@ class SplitterThumb extends React.Component<
         return (
             <div
                 ref={ref => this.draggable.attach(ref)}
-                className={classNames("EezStudio_SplitterThumbDiv", className)}
+                className={classNames(className, {
+                    dragging: this.state.dragging
+                })}
                 style={style}
+                {...this.props.separatorProps}
             />
         );
     }

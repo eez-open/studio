@@ -13,6 +13,7 @@ import { Flow } from "project-editor/flow/flow";
 import { FlowTabState } from "project-editor/flow/flow-tab-state";
 import { Transform } from "project-editor/flow/editor/transform";
 import { IEezObject } from "project-editor/core/object";
+import { FlowViewControls } from "project-editor/flow/editor/view-controls";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -42,21 +43,16 @@ export const ActionEditor = observer(
         render() {
             const tabState = this.props.editor.state as ActionFlowTabState;
 
-            if (this.context.runtime) {
-                return (
-                    <div
-                        style={{
-                            flexGrow: 1,
-                            position: "relative",
-                            height: "100%"
-                        }}
-                    >
+            return (
+                <div className="EezStudio_FlowViewWithControls">
+                    {this.context.runtime ? (
                         <FlowViewer tabState={tabState} />
-                    </div>
-                );
-            }
-
-            return <FlowEditor tabState={tabState} />;
+                    ) : (
+                        <FlowEditor tabState={tabState} />
+                    )}
+                    <FlowViewControls tabState={tabState} />
+                </div>
+            );
         }
     }
 );

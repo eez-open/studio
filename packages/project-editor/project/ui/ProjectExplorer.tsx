@@ -1,30 +1,14 @@
 import React from "react";
-import ReactDOM from "react-dom";
-import {
-    action,
-    computed,
-    makeObservable,
-    observable,
-    runInAction
-} from "mobx";
+import { action, computed, makeObservable } from "mobx";
 import { observer } from "mobx-react";
 import classNames from "classnames";
 
 import { Icon } from "eez-studio-ui/icon";
-import { SearchInput } from "eez-studio-ui/search-input";
 
-import type { SortDirectionType } from "project-editor/core/objectAdapter";
 import { LayoutModels, NavigationStore, ProjectStore } from "project-editor/store";
 import { ProjectContext } from "project-editor/project/context";
-import { NO_SCROLL_INTO_VIEW_ATTR } from "project-editor/ui-components/Tree";
-import {
-    ListNavigation,
-    SortControl
-} from "project-editor/ui-components/ListNavigation";
-import {
-    IProjectExplorerFilter,
-    ProjectExplorerFilterContext
-} from "project-editor/ui-components/ProjectExplorerFilter";
+import { ListNavigation } from "project-editor/ui-components/ListNavigation";
+import { PROJECT_EXPLORER_ICONS } from "project-editor/ui-components/icons";
 
 import { Page } from "project-editor/features/page/page";
 import { Action } from "project-editor/features/action/action";
@@ -48,14 +32,7 @@ import { ComponentsPalette } from "project-editor/flow/editor/ComponentsPalette"
 
 ////////////////////////////////////////////////////////////////////////////////
 
-// a titled list in the "All" group
-interface IProjectExplorerSection {
-    title: string;
-    isAvailable?: (projectStore: ProjectStore) => boolean;
-    render: (projectStore: ProjectStore) => React.ReactNode;
-}
-
-// related groups, listed together in the groups dropdown
+// related groups, listed together in the groups navigation
 type ProjectExplorerMenuId = "variables" | "resources" | "other";
 
 export interface IProjectExplorerGroup {
@@ -66,20 +43,11 @@ export interface IProjectExplorerGroup {
 
     title: string;
     icon: React.ReactNode;
-    badge?: string;
 
     menu?: ProjectExplorerMenuId;
 
-    // does the group content use the Project Explorer search and sort order
-    search: boolean;
-    order: boolean;
-
     isAvailable: (projectStore: ProjectStore) => boolean;
     render: (projectStore: ProjectStore) => React.ReactNode;
-
-    // How the group is shown in the "All" group. By default, it is one
-    // section with the group title and content.
-    allSections?: IProjectExplorerSection[];
 }
 
 const isNotIEXT = (projectStore: ProjectStore) =>
@@ -104,9 +72,7 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
     {
         tabId: LayoutModels.PAGES_TAB_ID,
         title: "Pages",
-        icon: "svg:pages",
-        search: true,
-        order: true,
+        icon: PROJECT_EXPLORER_ICONS.pages,
         isAvailable: isNotIEXT,
         render: projectStore => (
             <ListNavigation
@@ -123,9 +89,7 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
     {
         tabId: LayoutModels.USER_WIDGETS_TAB_ID,
         title: "User Widgets",
-        icon: "svg:user_widgets",
-        search: true,
-        order: true,
+        icon: PROJECT_EXPLORER_ICONS.userWidgets,
         isAvailable: isNotIEXT,
         render: projectStore => (
             <ListNavigation
@@ -143,8 +107,6 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         tabId: LayoutModels.ACTIONS_TAB_ID,
         title: "User Actions",
         icon: "material:code",
-        search: true,
-        order: true,
         isAvailable: isNotIEXT,
         render: projectStore => (
             <ListNavigation
@@ -159,15 +121,19 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         )
     },
     {
+        tabId: LayoutModels.COMPONENTS_PALETTE_TAB_ID,
+        title: "Components Palette",
+        icon: "svg:components",
+        isAvailable: isNotIEXT,
+        render: () => <ComponentsPalette />
+    },
+    {
         tabId: LayoutModels.VARIABLES_TAB_ID,
         variablesSubNavigationItem:
             NavigationStore.VARIABLES_SUB_NAVIGATION_ITEM_GLOBAL,
         title: "Global Variables",
         menu: "variables",
-        icon: "svg:variable",
-        badge: "G",
-        search: true,
-        order: true,
+        icon: PROJECT_EXPLORER_ICONS.globalVariables,
         isAvailable: isNotIEXT,
         render: projectStore => (
             <ListNavigation
@@ -190,21 +156,9 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
             NavigationStore.VARIABLES_SUB_NAVIGATION_ITEM_LOCAL,
         title: "Local Variables",
         menu: "variables",
-        icon: "svg:variable",
-        badge: "L",
-        search: true,
-        order: true,
+        icon: PROJECT_EXPLORER_ICONS.localVariables,
         isAvailable: hasFlowSupport,
-        render: () => <LocalVariables />,
-        allSections: [
-            {
-                title: "Local Variables",
-                // only when a page or an action is opened
-                isAvailable: projectStore =>
-                    getLocalVariables(projectStore) != undefined,
-                render: () => <LocalVariables />
-            }
-        ]
+        render: () => <LocalVariables />
     },
     {
         tabId: LayoutModels.VARIABLES_TAB_ID,
@@ -215,8 +169,6 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         get icon() {
             return Structure.classInfo.icon;
         },
-        search: true,
-        order: true,
         isAvailable: hasFlowSupport,
         render: projectStore => (
             <ListNavigation
@@ -237,8 +189,6 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         get icon() {
             return Enum.classInfo.icon;
         },
-        search: true,
-        order: true,
         isAvailable: isNotIEXT,
         render: projectStore => (
             <ListNavigation
@@ -257,8 +207,6 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         get icon() {
             return NamedExpression.classInfo.icon;
         },
-        search: true,
-        order: true,
         isAvailable: hasFlowSupport,
         render: projectStore => (
             <ListNavigation
@@ -276,28 +224,17 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         tabId: LayoutModels.STYLES_TAB_ID,
         title: "Styles",
         menu: "resources",
-        icon: "material:format_color_fill",
-        search: true,
-        order: true,
+        icon: PROJECT_EXPLORER_ICONS.styles,
         isAvailable: projectStore =>
             projectStore.project.styles != undefined ||
             projectStore.project.lvglStyles != undefined,
-        render: () => <StylesTab />,
-        allSections: [
-            {
-                title: "Styles",
-                // without the preview
-                render: () => <StylesTab component="styles" />
-            }
-        ]
+        render: () => <StylesTab />
     },
     {
         tabId: LayoutModels.FONTS_TAB_ID,
         title: "Fonts",
         menu: "resources",
-        icon: "material:font_download",
-        search: true,
-        order: true,
+        icon: PROJECT_EXPLORER_ICONS.fonts,
         isAvailable: projectStore => projectStore.project.fonts != undefined,
         render: () => <FontsTab />
     },
@@ -305,108 +242,48 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         tabId: LayoutModels.BITMAPS_TAB_ID,
         title: "Bitmaps",
         menu: "resources",
-        icon: "material:image",
-        search: true,
-        order: true,
+        icon: PROJECT_EXPLORER_ICONS.bitmaps,
         isAvailable: projectStore => projectStore.project.bitmaps != undefined,
-        render: () => <BitmapsTab />,
-        allSections: [
-            {
-                title: "Bitmaps",
-                // without the preview
-                render: () => <BitmapsTab component="bitmaps" />
-            }
-        ]
+        render: () => <BitmapsTab />
     },
     {
         tabId: LayoutModels.THEMES_TAB_ID,
         title: "Themes",
         menu: "resources",
-        icon: "svg:palette",
-        search: true,
-        order: true,
+        icon: PROJECT_EXPLORER_ICONS.themes,
         isAvailable: isNotIEXT,
-        render: () => <ThemesSideView />,
-        allSections: [
-            {
-                title: "Themes",
-                render: () => <ThemesSideView component="themes" />
-            },
-            {
-                title: "Colors",
-                render: () => <ThemesSideView component="colors" />
-            }
-        ]
+        render: () => <ThemesSideView />
     },
     {
         tabId: LayoutModels.TEXTS_TAB_ID,
         title: "Texts",
         menu: "resources",
         icon: "svg:language",
-        search: true,
-        order: true,
         isAvailable: projectStore => projectStore.project.texts != undefined,
-        render: () => <TextsTab />,
-        allSections: [
-            {
-                title: "Text Resources",
-                render: () => <TextsTab component="resources" />
-            },
-            {
-                title: "Languages",
-                render: () => <TextsTab component="languages" />
-            }
-        ]
+        render: () => <TextsTab />
     },
     {
         tabId: LayoutModels.LVGL_GROUPS_TAB_ID,
         title: "Groups",
         menu: "resources",
         icon: "material:view_compact",
-        search: true,
-        order: true,
         isAvailable: projectStore =>
             projectStore.project.lvglGroups != undefined,
-        render: () => <LVGLGroupsTab />,
-        allSections: [
-            {
-                title: "LVGL Groups",
-                render: () => <LVGLGroupsTab component="groups" />
-            }
-        ]
+        render: () => <LVGLGroupsTab />
     },
     {
         tabId: LayoutModels.SCPI_TAB_ID,
         title: "SCPI",
         menu: "other",
-        icon: "material:settings_ethernet",
-        search: true,
-        order: true,
+        icon: PROJECT_EXPLORER_ICONS.scpi,
         isAvailable: projectStore => projectStore.project.scpi != undefined,
-        render: () => <ScpiTab />,
-        allSections: [
-            {
-                title: "SCPI Subsystems",
-                render: () => <ScpiTab component="subsystems" />
-            },
-            {
-                title: "SCPI Commands",
-                // commands of the selected subsystem
-                render: () => <ScpiTab component="commands" />
-            },
-            {
-                title: "SCPI Enums",
-                render: () => <ScpiTab component="enums" />
-            }
-        ]
+        render: () => <ScpiTab />
     },
     {
         tabId: LayoutModels.INSTRUMENT_COMMANDS_TAB_ID,
         title: "Instrument Commands",
         menu: "other",
         icon: "material:dvr",
-        search: true,
-        order: true,
         isAvailable: projectStore =>
             projectStore.project.instrumentCommands != undefined,
         render: () => <InstrumentCommandsList />
@@ -416,8 +293,6 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         title: "IEXT",
         menu: "other",
         icon: "material:extension",
-        search: true,
-        order: true,
         isAvailable: projectStore =>
             projectStore.project.extensionDefinitions != undefined,
         render: () => <ExtensionDefinitionsTab />
@@ -427,61 +302,24 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         title: "Changes",
         menu: "other",
         icon: "svg:changes",
-        search: false,
-        order: false,
         isAvailable: projectStore => projectStore.project.changes != undefined,
-        render: () => <ChangesTab />,
-        // not project objects
-        allSections: []
+        render: () => <ChangesTab />
     },
     {
         tabId: LayoutModels.BREAKPOINTS_TAB_ID,
         title: "Breakpoints",
         menu: "other",
         icon: "svg:breakpoints_panel",
-        search: false,
-        order: false,
         isAvailable: hasFlowSupport,
-        render: () => <BreakpointsPanel />,
-        // not project objects
-        allSections: []
-    },
-    {
-        tabId: LayoutModels.COMPONENTS_PALETTE_TAB_ID,
-        title: "Components Palette",
-        icon: "svg:components",
-        search: true,
-        order: false,
-        isAvailable: isNotIEXT,
-        render: () => <ComponentsPalette />,
-        // not project objects
-        allSections: []
+        render: () => <BreakpointsPanel />
     }
 ];
 
-// shows the items of all the other groups, as titled sections
-const ALL_GROUP: IProjectExplorerGroup = {
-    tabId: LayoutModels.PROJECT_EXPLORER_ALL_GROUP_ID,
-    title: "All",
-    icon: "material:view_list",
-    search: true,
-    order: true,
-    isAvailable: () => true,
-    render: () => <AllGroups />
-};
-
-// groups available in the project, the "All" group is the first one
+// groups available in the project
 export function getProjectExplorerGroups(projectStore: ProjectStore) {
-    return [
-        ALL_GROUP,
-        ...PROJECT_EXPLORER_GROUPS.filter(group =>
-            group.isAvailable(projectStore)
-        )
-    ];
-}
-
-export function isProjectExplorerAllGroup(group: IProjectExplorerGroup) {
-    return group == ALL_GROUP;
+    return PROJECT_EXPLORER_GROUPS.filter(group =>
+        group.isAvailable(projectStore)
+    );
 }
 
 export const selectProjectExplorerGroup = action(
@@ -496,28 +334,6 @@ export const selectProjectExplorerGroup = action(
     }
 );
 
-function getAllGroupSections(projectStore: ProjectStore) {
-    const sections: IProjectExplorerSection[] = [];
-
-    for (const group of PROJECT_EXPLORER_GROUPS) {
-        if (!group.isAvailable(projectStore)) {
-            continue;
-        }
-
-        const groupSections = group.allSections ?? [
-            { title: group.title, render: group.render }
-        ];
-
-        for (const section of groupSections) {
-            if (!section.isAvailable || section.isAvailable(projectStore)) {
-                sections.push(section);
-            }
-        }
-    }
-
-    return sections;
-}
-
 function getGroupKey(group: IProjectExplorerGroup) {
     return group.tabId + "/" + (group.variablesSubNavigationItem ?? "");
 }
@@ -526,309 +342,136 @@ function GroupIcon({ group }: { group: IProjectExplorerGroup }) {
     return (
         <span className="EezStudio_ProjectExplorer_GroupIcon">
             <Icon icon={group.icon} size={20} />
-            {group.badge && (
-                <span className="EezStudio_ProjectExplorer_GroupBadge">
-                    {group.badge}
-                </span>
-            )}
         </span>
     );
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 
-// dropdown in the Project Explorer header which selects the group
-const ProjectExplorerGroupDropdown = observer(
-    class ProjectExplorerGroupDropdown extends React.Component<{
+// Vertical navigation on the left of the Project Explorer which selects the
+// group, like the sections navigation in the instrument window. Related groups
+// are separated from the others.
+const ProjectExplorerNavigation = observer(
+    class ProjectExplorerNavigation extends React.Component<{
         groups: IProjectExplorerGroup[];
         selectedGroup: IProjectExplorerGroup | undefined;
         onSelectGroup: (group: IProjectExplorerGroup) => void;
     }> {
-        buttonRef = React.createRef<HTMLButtonElement>();
-        popupRef = React.createRef<HTMLDivElement>();
+        divRef = React.createRef<HTMLDivElement>();
 
-        // undefined when the popup is closed
-        popupPosition: { left: number; top: number } | undefined = undefined;
-
-        constructor(props: any) {
-            super(props);
-
-            makeObservable(this, {
-                popupPosition: observable.ref,
-                openPopup: action.bound,
-                closePopup: action.bound
-            });
-        }
-
-        onClick = () => {
-            if (this.popupPosition) {
-                this.closePopup();
-            } else {
-                this.openPopup();
-            }
-        };
-
-        openPopup() {
-            const button = this.buttonRef.current;
-            if (!button) {
-                return;
-            }
-
-            // below the button, adjusted in componentDidUpdate if it doesn't
-            // fit into the window
-            const rect = button.getBoundingClientRect();
-            this.popupPosition = { left: rect.left, top: rect.bottom + 2 };
-
-            document.addEventListener(
-                "pointerdown",
-                this.onDocumentPointerDown,
-                true
+        getItemElements() {
+            return Array.from(
+                this.divRef.current?.querySelectorAll<HTMLElement>(
+                    ".EezStudio_ProjectExplorer_NavigationItem"
+                ) ?? []
             );
-            document.addEventListener("keydown", this.onDocumentKeyDown, true);
-            window.addEventListener("resize", this.closePopup);
         }
 
-        closePopup() {
-            this.popupPosition = undefined;
-            this.removeListeners();
-        }
-
-        removeListeners() {
-            document.removeEventListener(
-                "pointerdown",
-                this.onDocumentPointerDown,
-                true
+        // The group can be selected from elsewhere, for example from the
+        // Command Palette, and there are more groups than fit into the height
+        // of the Project Explorer. Scrolled here, not with scrollIntoView,
+        // because that would also scroll the ancestors with hidden overflow.
+        scrollSelectedItemIntoView() {
+            const div = this.divRef.current;
+            const item = this.getItemElements().find(item =>
+                item.classList.contains("selected")
             );
-            document.removeEventListener(
-                "keydown",
-                this.onDocumentKeyDown,
-                true
-            );
-            window.removeEventListener("resize", this.closePopup);
-        }
-
-        onDocumentPointerDown = (event: PointerEvent) => {
-            const target = event.target as Node;
-            if (
-                !this.buttonRef.current?.contains(target) &&
-                !this.popupRef.current?.contains(target)
-            ) {
-                this.closePopup();
-            }
-        };
-
-        onDocumentKeyDown = (event: KeyboardEvent) => {
-            if (event.key == "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                this.closePopup();
-                this.buttonRef.current?.focus();
-            }
-        };
-
-        onSelectGroup(group: IProjectExplorerGroup) {
-            this.closePopup();
-            this.props.onSelectGroup(group);
-        }
-
-        componentDidUpdate() {
-            const button = this.buttonRef.current;
-            const popup = this.popupRef.current;
-            if (!this.popupPosition || !button || !popup) {
+            if (!div || !item) {
                 return;
             }
 
             const MARGIN = 4;
-            const buttonRect = button.getBoundingClientRect();
-            const popupRect = popup.getBoundingClientRect();
-
-            let left = buttonRect.left;
-            if (left + popupRect.width > window.innerWidth - MARGIN) {
-                left = Math.max(
-                    MARGIN,
-                    window.innerWidth - MARGIN - popupRect.width
-                );
-            }
-
-            let top = buttonRect.bottom + 2;
-            if (top + popupRect.height > window.innerHeight - MARGIN) {
-                top = Math.max(MARGIN, buttonRect.top - 2 - popupRect.height);
-            }
-
-            if (
-                left != this.popupPosition.left ||
-                top != this.popupPosition.top
-            ) {
-                runInAction(() => {
-                    this.popupPosition = { left, top };
-                });
+            const top = item.offsetTop - MARGIN;
+            const bottom = item.offsetTop + item.offsetHeight + MARGIN;
+            if (top < div.scrollTop) {
+                div.scrollTop = top;
+            } else if (bottom > div.scrollTop + div.clientHeight) {
+                div.scrollTop = bottom - div.clientHeight;
             }
         }
 
-        componentWillUnmount() {
-            this.removeListeners();
+        componentDidMount() {
+            this.scrollSelectedItemIntoView();
         }
 
-        renderPopup() {
-            if (!this.popupPosition) {
-                return null;
+        componentDidUpdate(prevProps: {
+            selectedGroup: IProjectExplorerGroup | undefined;
+        }) {
+            if (prevProps.selectedGroup != this.props.selectedGroup) {
+                this.scrollSelectedItemIntoView();
             }
+        }
 
+        // arrow keys, Home and End select the previous, next, first and last
+        // group
+        onKeyDown = (event: React.KeyboardEvent) => {
             const { groups, selectedGroup } = this.props;
 
-            return ReactDOM.createPortal(
-                <div
-                    ref={this.popupRef}
-                    className="dropdown-menu show shadow EezStudio_ProjectExplorer_GroupsPopup"
-                    style={this.popupPosition}
-                    role="menu"
-                >
-                    {groups.map((group, i) => (
-                        <React.Fragment key={getGroupKey(group)}>
-                            {
-                                // related groups are separated from the others
-                                i > 0 && group.menu != groups[i - 1].menu && (
-                                    <div className="dropdown-divider" />
-                                )
-                            }
-                            <button
-                                type="button"
-                                className={classNames(
-                                    "EezStudio_ProjectExplorer_GroupsPopupItem",
-                                    { selected: group == selectedGroup }
-                                )}
-                                role="menuitem"
-                                onClick={() => this.onSelectGroup(group)}
-                            >
-                                <GroupIcon group={group} />
-                                <span className="EezStudio_ProjectExplorer_GroupsPopupItemTitle">
-                                    {group.title}
-                                </span>
-                            </button>
-                        </React.Fragment>
-                    ))}
-                </div>,
-                document.body
-            );
-        }
+            let i = selectedGroup ? groups.indexOf(selectedGroup) : -1;
+            if (event.key == "ArrowUp") {
+                i = Math.max(i - 1, 0);
+            } else if (event.key == "ArrowDown") {
+                i = Math.min(i + 1, groups.length - 1);
+            } else if (event.key == "Home") {
+                i = 0;
+            } else if (event.key == "End") {
+                i = groups.length - 1;
+            } else {
+                return;
+            }
+
+            event.preventDefault();
+            event.stopPropagation();
+
+            if (groups[i] != selectedGroup) {
+                this.props.onSelectGroup(groups[i]);
+            }
+            this.getItemElements()[i]?.focus();
+        };
 
         render() {
-            const { selectedGroup } = this.props;
-            const isOpen = this.popupPosition != undefined;
-
-            return (
-                <>
-                    <button
-                        ref={this.buttonRef}
-                        type="button"
-                        className={classNames(
-                            "EezStudio_ProjectExplorer_GroupDropdown",
-                            { open: isOpen }
-                        )}
-                        title={selectedGroup?.title}
-                        aria-haspopup="menu"
-                        aria-expanded={isOpen}
-                        onClick={this.onClick}
-                    >
-                        {selectedGroup && <GroupIcon group={selectedGroup} />}
-                        <span className="EezStudio_ProjectExplorer_GroupDropdownTitle">
-                            {selectedGroup?.title}
-                        </span>
-                        <svg viewBox="0 0 8 5" width="8" height="5">
-                            <path
-                                d="M1 1l3 3 3-3"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.5"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            />
-                        </svg>
-                    </button>
-                    {this.renderPopup()}
-                </>
-            );
-        }
-    }
-);
-
-////////////////////////////////////////////////////////////////////////////////
-
-const AllGroups = observer(
-    class AllGroups extends React.Component {
-        static contextType = ProjectContext;
-        declare context: React.ContextType<typeof ProjectContext>;
-
-        // filter (search text and sort order) for each section
-        sectionFilters = new Map<string, IProjectExplorerFilter>();
-
-        getSectionFilter(title: string) {
-            let filter = this.sectionFilters.get(title);
-            if (!filter) {
-                const getNavigationStore = () => this.context.navigationStore;
-                filter = {
-                    get searchText() {
-                        return (
-                            getNavigationStore().projectExplorerSearchTexts[
-                                getGroupKey(ALL_GROUP)
-                            ] ?? ""
-                        );
-                    },
-                    get sortDirection() {
-                        return getNavigationStore()
-                            .projectExplorerSortDirection;
-                    },
-                    title
-                };
-                this.sectionFilters.set(title, filter);
-            }
-            return filter;
-        }
-
-        divRef = React.createRef<HTMLDivElement>();
-        initialScrollTimeout: any;
-
-        // When the "All" group is shown, the selected item of each list would
-        // scroll itself into view (see TreeRow), so the group would end up
-        // scrolled somewhere in the middle. This keeps it at the top.
-        componentDidMount() {
-            const div = this.divRef.current;
-            if (div) {
-                div.setAttribute(NO_SCROLL_INTO_VIEW_ATTR, "");
-                this.initialScrollTimeout = setTimeout(() => {
-                    this.initialScrollTimeout = undefined;
-                    div.removeAttribute(NO_SCROLL_INTO_VIEW_ATTR);
-                }, 300);
-            }
-        }
-
-        componentWillUnmount() {
-            if (this.initialScrollTimeout) {
-                clearTimeout(this.initialScrollTimeout);
-                this.initialScrollTimeout = undefined;
-            }
-        }
-
-        render() {
-            const projectStore = this.context;
+            const { groups, selectedGroup, onSelectGroup } = this.props;
 
             return (
                 <div
                     ref={this.divRef}
-                    className="EezStudio_ProjectExplorer_All"
+                    className="EezStudio_ProjectExplorer_Navigation"
+                    role="tablist"
+                    aria-orientation="vertical"
+                    onKeyDown={this.onKeyDown}
                 >
-                    {getAllGroupSections(projectStore).map(section => (
-                        <div
-                            key={section.title}
-                            className="EezStudio_ProjectExplorer_Section"
-                        >
-                            <ProjectExplorerFilterContext.Provider
-                                value={this.getSectionFilter(section.title)}
-                            >
-                                {section.render(projectStore)}
-                            </ProjectExplorerFilterContext.Provider>
-                        </div>
-                    ))}
+                    {groups.map((group, i) => {
+                        const selected = group == selectedGroup;
+                        return (
+                            <React.Fragment key={getGroupKey(group)}>
+                                {i > 0 && group.menu != groups[i - 1].menu && (
+                                    <div
+                                        className="EezStudio_ProjectExplorer_NavigationDivider"
+                                        aria-hidden="true"
+                                    />
+                                )}
+                                <button
+                                    type="button"
+                                    className={classNames(
+                                        "EezStudio_ProjectExplorer_NavigationItem",
+                                        { selected }
+                                    )}
+                                    role="tab"
+                                    aria-selected={selected}
+                                    // only the selected group is in the tab
+                                    // order, the arrow keys move between groups
+                                    tabIndex={selected ? 0 : -1}
+                                    title={group.title}
+                                    onClick={() => onSelectGroup(group)}
+                                >
+                                    <GroupIcon group={group} />
+                                    <span className="EezStudio_ProjectExplorer_NavigationItemTitle">
+                                        {group.title}
+                                    </span>
+                                </button>
+                            </React.Fragment>
+                        );
+                    })}
                 </div>
             );
         }
@@ -872,33 +515,13 @@ export const ProjectExplorer = observer(
         static contextType = ProjectContext;
         declare context: React.ContextType<typeof ProjectContext>;
 
-        // search text and sort order, from the Project Explorer header, for
-        // the list and tree navigation components inside the selected group
-        filter: IProjectExplorerFilter;
-
         constructor(props: {}) {
             super(props);
-
-            const getNavigationStore = () => this.context.navigationStore;
-            const getSearchText = () => this.searchText;
-
-            this.filter = {
-                get searchText() {
-                    return getSearchText();
-                },
-                get sortDirection() {
-                    return getNavigationStore().projectExplorerSortDirection;
-                }
-            };
 
             makeObservable(this, {
                 groups: computed,
                 selectedGroup: computed,
-                searchText: computed,
-                onSelectGroup: action.bound,
-                onSearchChange: action.bound,
-                onSearchClear: action.bound,
-                onSortDirectionChanged: action.bound
+                onSelectGroup: action.bound
             });
         }
 
@@ -936,98 +559,22 @@ export const ProjectExplorer = observer(
             selectProjectExplorerGroup(this.context.navigationStore, group);
         }
 
-        // each group has its own search text
-        get searchText() {
-            const selectedGroup = this.selectedGroup;
-            return (
-                (selectedGroup &&
-                    this.context.navigationStore.projectExplorerSearchTexts[
-                        getGroupKey(selectedGroup)
-                    ]) ||
-                ""
-            );
-        }
-
-        setSearchText(searchText: string) {
-            const selectedGroup = this.selectedGroup;
-            if (selectedGroup) {
-                this.context.navigationStore.projectExplorerSearchTexts[
-                    getGroupKey(selectedGroup)
-                ] = searchText;
-            }
-        }
-
-        onSearchChange(event: any) {
-            this.setSearchText(($(event.target).val() as string).trim());
-        }
-
-        onSearchClear() {
-            this.setSearchText("");
-        }
-
-        onSortDirectionChanged(direction: SortDirectionType) {
-            this.context.navigationStore.projectExplorerSortDirection =
-                direction;
-        }
-
         render() {
-            const navigationStore = this.context.navigationStore;
             const selectedGroup = this.selectedGroup;
 
             return (
                 <div className="EezStudio_ProjectExplorer">
-                    <div className="EezStudio_ProjectExplorer_Header">
-                        <div className="EezStudio_ProjectExplorer_Filter">
-                            <ProjectExplorerGroupDropdown
-                                groups={this.groups}
-                                selectedGroup={selectedGroup}
-                                onSelectGroup={this.onSelectGroup}
-                            />
-                            <div
-                                className={classNames(
-                                    "EezStudio_ProjectExplorer_Search",
-                                    { disabled: !selectedGroup?.search }
-                                )}
-                            >
-                                <SearchInput
-                                    searchText={this.searchText}
-                                    onClear={this.onSearchClear}
-                                    onChange={this.onSearchChange}
-                                    onKeyDown={this.onSearchChange}
-                                />
-                            </div>
-                            <div
-                                className={classNames(
-                                    "EezStudio_ProjectExplorer_Order",
-                                    { disabled: !selectedGroup?.order }
-                                )}
-                                title="Order"
-                            >
-                                <SortControl
-                                    direction={
-                                        navigationStore.projectExplorerSortDirection
-                                    }
-                                    onDirectionChanged={
-                                        this.onSortDirectionChanged
-                                    }
-                                />
-                            </div>
-                        </div>
-                    </div>
+                    <ProjectExplorerNavigation
+                        groups={this.groups}
+                        selectedGroup={selectedGroup}
+                        onSelectGroup={this.onSelectGroup}
+                    />
                     <div className="EezStudio_ProjectExplorer_Body">
-                        <div className="EezStudio_ProjectExplorer_BodyContent">
-                            <ProjectExplorerFilterContext.Provider
-                                value={this.filter}
-                            >
-                                {selectedGroup && (
-                                    <React.Fragment
-                                        key={getGroupKey(selectedGroup)}
-                                    >
-                                        {selectedGroup.render(this.context)}
-                                    </React.Fragment>
-                                )}
-                            </ProjectExplorerFilterContext.Provider>
-                        </div>
+                        {selectedGroup && (
+                            <React.Fragment key={getGroupKey(selectedGroup)}>
+                                {selectedGroup.render(this.context)}
+                            </React.Fragment>
+                        )}
                     </div>
                 </div>
             );

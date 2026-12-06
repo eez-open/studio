@@ -16,10 +16,7 @@ import { EditorComponent } from "project-editor/project/ui/EditorComponent";
 ////////////////////////////////////////////////////////////////////////////////
 
 export const ScpiTab = observer(
-    class ScpiTab extends React.Component<{
-        // render only this part ("subsystems", "commands" or "enums")
-        component?: string;
-    }> {
+    class ScpiTab extends React.Component {
         static contextType = ProjectContext;
         declare context: React.ContextType<typeof ProjectContext>;
 
@@ -52,10 +49,6 @@ export const ScpiTab = observer(
         }
 
         render() {
-            if (this.props.component) {
-                return this.renderComponent(this.props.component);
-            }
-
             return (
                 <FlexLayoutContainer
                     model={this.context.layoutModels.scpi}

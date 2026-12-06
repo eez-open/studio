@@ -3,7 +3,6 @@ import { observer } from "mobx-react";
 import { getId } from "project-editor/core/object";
 import type { IFlowContext } from "project-editor/flow/flow-interfaces";
 import type { ComponentGroup } from "project-editor/flow/component-group";
-import { settingsController } from "home/settings";
 import { BoundingRectBuilder } from "eez-studio-shared/geometry";
 import type { ActionComponent } from "project-editor/flow/component";
 import { getProjectStore } from "project-editor/store";
@@ -18,7 +17,6 @@ export const ComponentGroupRenderer = observer(
         group: ComponentGroup;
         flowContext: IFlowContext;
     }) => {
-        const isDark = settingsController.isDarkTheme;
         const viewState = flowContext.viewState;
 
         // Get drag offsets
@@ -75,41 +73,20 @@ export const ComponentGroupRenderer = observer(
             : { left: 0, top: 0, width: 100, height: 100 };
 
         // Main container - covers the entire group area and is clickable
+        // (the colors in project-editor.less)
         const containerStyle: React.CSSProperties = {
             position: "absolute",
             left: rect.left,
             top: rect.top,
             width: rect.width,
             height: rect.height,
-            border: isDark ? "1px solid #555" : "1px solid #ccc",
-            borderRadius: "8px",
-            backgroundColor: isDark
-                ? "rgba(80, 80, 120, 0.15)"
-                : "rgba(200, 200, 255, 0.1)",
-            boxShadow: isDark
-                ? "0 2px 8px rgba(0, 0, 0, 0.4)"
-                : "0 2px 8px rgba(0, 0, 0, 0.15)",
             pointerEvents: "auto",
             cursor: "move",
             boxSizing: "border-box"
         };
 
         const labelTextStyle: React.CSSProperties = {
-            position: "absolute",
-            left: "8px",
-            top: "-23px",
-            padding: "4px 8px",
-            backgroundColor: isDark
-                ? "rgba(60, 60, 90, 0.95)"
-                : "rgba(200, 200, 255, 0.9)",
-            borderRadius: "0px",
-            fontSize: "12px",
-            fontWeight: "500",
-            color: isDark ? "#ddd" : "#333",
-            whiteSpace: "nowrap",
-            maxWidth: rect.width - 20,
-            overflow: "hidden",
-            textOverflow: "ellipsis"
+            maxWidth: rect.width - 20
         };
 
         return (
@@ -119,6 +96,7 @@ export const ComponentGroupRenderer = observer(
                 style={containerStyle}
             >
                 <div
+                    className="eez-component-group-label"
                     style={labelTextStyle}
                     title={group.description || "Group"}
                 >

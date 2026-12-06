@@ -17,6 +17,7 @@ import { PropertyGrid } from "project-editor/ui-components/PropertyGrid";
 import { ProjectEditor } from "project-editor/project-editor-interface";
 import { Settings } from "../project";
 import { Icon } from "eez-studio-ui/icon";
+import classNames from "classnames";
 
 // objects of the current selection shown in the Properties panel
 export function getPropertiesPanelObjects(projectStore: ProjectStore) {
@@ -29,15 +30,22 @@ export function getPropertiesPanelObjects(projectStore: ProjectStore) {
         .filter(object => isObjectExists(object));
 }
 
+interface PropertiesPanelProps {
+    // shown on the left of the header, the selected object on the right (the
+    // Properties panel of the "Project Explorer" layout, which is not in a
+    // FlexLayout tab)
+    title?: React.ReactNode;
+}
+
 export const PropertiesPanel = observer(
-    class PropertiesPanel extends React.Component {
+    class PropertiesPanel extends React.Component<PropertiesPanelProps> {
         static contextType = ProjectContext;
         declare context: React.ContextType<typeof ProjectContext>;
 
         bodyRef = React.createRef<HTMLDivElement>();
         lastObjectsKey: string | undefined;
 
-        constructor(props: { readOnly?: boolean }) {
+        constructor(props: PropertiesPanelProps) {
             super(props);
 
             makeObservable(this, {
@@ -136,12 +144,35 @@ export const PropertiesPanel = observer(
                 secondObject = objects[0].lvglScreenWidget;
             }
 
+            const objectIcon =
+                typeof icon === "string" ? <Icon icon={icon} /> : icon;
+
             return (
                 <div className="EezStudio_PropertiesPanel">
-                    <div className="EezStudio_PropertiesPanel_Header">
-                        {typeof icon === "string" ? <Icon icon={icon} /> : icon}
-                        {title}
-                    </div>
+                    {this.props.title ? (
+                        <div
+                            className={classNames(
+                                "EezStudio_PropertiesPanel_Header",
+                                "EezStudio_PanelHeader_WithTitle"
+                            )}
+                        >
+                            {this.props.title}
+                            <span
+                                className="EezStudio_PropertiesPanel_HeaderObject"
+                                title={
+                                    typeof title == "string" ? title : undefined
+                                }
+                            >
+                                {objectIcon}
+                                <span>{title}</span>
+                            </span>
+                        </div>
+                    ) : (
+                        <div className="EezStudio_PropertiesPanel_Header">
+                            {objectIcon}
+                            {title}
+                        </div>
+                    )}
                     <div
                         className="EezStudio_PropertiesPanel_Body"
                         ref={this.bodyRef}

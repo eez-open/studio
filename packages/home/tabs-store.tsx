@@ -344,7 +344,7 @@ export class InstrumentTab implements IHomeTab {
         return this.object.isConnected ? (
             <div
                 className="EezStudio_InstrumentConnectionState"
-                style={{ flexGrow: 1, paddingLeft: 5 }}
+                style={{ flexGrow: 1 }}
             >
                 {this.object.connectionState.color == "loader" ? (
                     <Loader size={20} />

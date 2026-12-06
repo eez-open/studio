@@ -43,7 +43,6 @@ import { showExportedItemsDialog } from "./ExportedItemsDialog";
 import {
     getProjectExplorerGroups,
     IProjectExplorerGroup,
-    isProjectExplorerAllGroup,
     selectProjectExplorerGroup
 } from "./ProjectExplorer";
 import { getProjectFeatureItems } from "./Toolbar";
@@ -592,6 +591,14 @@ function getTabNode(projectStore: ProjectStore, tabId: string) {
     return node instanceof FlexLayout.TabNode ? node : undefined;
 }
 
+function isOutputPanelAvailable(projectStore: ProjectStore, tabId: string) {
+    return (
+        // in the popup opened from the bottom bar
+        projectStore.layoutModels.isProjectExplorerLayoutShown ||
+        getTabNode(projectStore, tabId) != undefined
+    );
+}
+
 function isTabSelected(node: FlexLayout.TabNode) {
     const parent = node.getParent();
     return (
@@ -627,12 +634,8 @@ function showProjectExplorerGroup(
     group: IProjectExplorerGroup
 ) {
     const layoutModels = projectStore.layoutModels;
-    if (layoutModels.root == layoutModels.rootProjectExplorer) {
+    if (layoutModels.isProjectExplorerLayoutShown) {
         selectProjectExplorerGroup(projectStore.navigationStore, group);
-        layoutModels.selectTab(
-            layoutModels.root,
-            LayoutModels.PROJECT_EXPLORER_TAB_ID
-        );
     } else {
         if (group.variablesSubNavigationItem) {
             runInAction(() => {
@@ -649,16 +652,8 @@ function isProjectExplorerGroupAvailable(
     projectStore: ProjectStore,
     group: IProjectExplorerGroup
 ) {
-    const layoutModels = projectStore.layoutModels;
-    if (layoutModels.root == layoutModels.rootProjectExplorer) {
-        return (
-            getTabNode(projectStore, LayoutModels.PROJECT_EXPLORER_TAB_ID) !=
-            undefined
-        );
-    }
-    // there is no "All" group in the "Classic" layout
     return (
-        !isProjectExplorerAllGroup(group) &&
+        projectStore.layoutModels.isProjectExplorerLayoutShown ||
         getTabNode(projectStore, group.tabId) != undefined
     );
 }
@@ -875,12 +870,38 @@ function getCommandItems(projectStore: ProjectStore) {
 
     // Checks, Output, Search and References panels
     for (const panel of OUTPUT_PANELS) {
-        const node = getTabNode(projectStore, panel.tabId);
-        if (!node) {
-            continue;
-        }
+        let isSelected;
+        let hide: (() => void) | undefined;
 
-        const isSelected = isTabSelected(node);
+        if (layoutModels.isProjectExplorerLayoutShown) {
+            // in the popup opened from the bottom bar
+            isSelected = layoutModels.outputPopupTabId == panel.tabId;
+            if (isSelected) {
+                hide = () => layoutModels.hideOutputPopup();
+            }
+        } else {
+            const node = getTabNode(projectStore, panel.tabId);
+            if (!node) {
+                continue;
+            }
+
+            isSelected = isTabSelected(node);
+
+            // selecting the selected tab of the border closes the border
+            if (
+                isSelected &&
+                node.getParent() instanceof FlexLayout.BorderNode
+            ) {
+                hide = () => {
+                    const node = getTabNode(projectStore, panel.tabId);
+                    if (node && isTabSelected(node)) {
+                        layoutModels.root.doAction(
+                            FlexLayout.Actions.selectTab(panel.tabId)
+                        );
+                    }
+                };
+            }
+        }
 
         if (panel.tabId == LayoutModels.SEARCH_TAB_ID) {
             items.push({
@@ -902,24 +923,16 @@ function getCommandItems(projectStore: ProjectStore) {
             });
         }
 
-        // selecting the selected tab of the border closes the border
-        if (isSelected && node.getParent() instanceof FlexLayout.BorderNode) {
+        if (hide) {
             items.push({
                 id: "hide-panel:" + panel.tabId,
                 label: `Hide ${panel.title}`,
-                run: () => {
-                    const node = getTabNode(projectStore, panel.tabId);
-                    if (node && isTabSelected(node)) {
-                        layoutModels.root.doAction(
-                            FlexLayout.Actions.selectTab(panel.tabId)
-                        );
-                    }
-                }
+                run: hide
             });
         }
     }
 
-    if (getTabNode(projectStore, LayoutModels.REFERENCES_TAB_ID)) {
+    if (isOutputPanelAvailable(projectStore, LayoutModels.REFERENCES_TAB_ID)) {
         items.push({
             id: "find-unused-objects",
             label: "Search for Unused Items",

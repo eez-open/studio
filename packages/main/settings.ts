@@ -73,6 +73,10 @@ class Settings {
 
     propertiesEditor: PropertiesEditor = "panel";
 
+    // the canvas of the page and action editors
+    showGridDots: boolean = false;
+    showAxisLines: boolean = true;
+
     async loadSettings() {
         if (this._loaded) {
             return;
@@ -107,7 +111,9 @@ class Settings {
             isDarkTheme: observable,
             showComponentsPaletteInProjectEditor: observable,
             projectEditorLayout: observable,
-            propertiesEditor: observable
+            propertiesEditor: observable,
+            showGridDots: observable,
+            showAxisLines: observable
         });
 
         reaction(
@@ -222,6 +228,14 @@ class Settings {
             settingsJs.propertiesEditor == "dialog"
         ) {
             this.propertiesEditor = settingsJs.propertiesEditor;
+        }
+
+        if (typeof settingsJs.showGridDots == "boolean") {
+            this.showGridDots = settingsJs.showGridDots;
+        }
+
+        if (typeof settingsJs.showAxisLines == "boolean") {
+            this.showAxisLines = settingsJs.showAxisLines;
         }
     }
 }
@@ -567,6 +581,46 @@ ipcMain.on(
         BrowserWindow.getAllWindows().forEach(window => {
             if (window.webContents != event.sender) {
                 window.webContents.send("propertiesEditorChanged", value);
+            }
+        });
+    }
+);
+
+ipcMain.on("getShowGridDots", function (event: any) {
+    event.returnValue = settings.showGridDots;
+});
+
+ipcMain.on(
+    "setShowGridDots",
+    function (event: Electron.IpcMainEvent, value: boolean) {
+        runInAction(() => {
+            settings.showGridDots = value;
+        });
+
+        // let the other windows know
+        BrowserWindow.getAllWindows().forEach(window => {
+            if (window.webContents != event.sender) {
+                window.webContents.send("showGridDotsChanged", value);
+            }
+        });
+    }
+);
+
+ipcMain.on("getShowAxisLines", function (event: any) {
+    event.returnValue = settings.showAxisLines;
+});
+
+ipcMain.on(
+    "setShowAxisLines",
+    function (event: Electron.IpcMainEvent, value: boolean) {
+        runInAction(() => {
+            settings.showAxisLines = value;
+        });
+
+        // let the other windows know
+        BrowserWindow.getAllWindows().forEach(window => {
+            if (window.webContents != event.sender) {
+                window.webContents.send("showAxisLinesChanged", value);
             }
         });
     }

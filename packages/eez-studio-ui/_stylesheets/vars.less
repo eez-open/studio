@@ -1,25 +1,77 @@
+// The grey levels: one cool grey ramp, three surfaces, two borders and three
+// text levels, every grey of the app is one of these (the same names in
+// vars-dark.less)
+@uiSurface0: #ebedf0; // the backdrop: tab strips, icon rail, canvas, status bar
+@uiSurface1: #ffffff; // panels, toolbar, active tabs, menus
+@uiSurface2: #f5f6f8; // hover rows, search field, section fills, scrollbar track
+@uiBorder: #dde0e5; // panel dividers, splitters, tab outlines
+@uiBorder2: #c4c9d1; // input borders, scrollbar thumb, checkbox outlines
+@uiTextFaint: #8a919c; // placeholder and disabled text only
+@uiText2: #59616c; // labels, secondary text, icons
+@uiText: #1f2328;
+
+// the accent blues
+@uiAccent: #2563eb;
+@uiAccentSoft: #e6eefd;
+@uiAccentText: #1d4ed8;
+@uiSelectedRow: #e6eefd;
+// the icon of the Check button
+@uiSuccess: #16a34a;
+@uiShadow: rgba(16, 24, 40, 0.1);
+
+// the roles
+@uiChrome: @uiSurface0;
+@uiCanvas: @uiSurface0;
+// the grid dots of the canvas: between the border and the strong border
+@uiCanvasDot: #d0d4db;
+// the groups of the components on the canvas
+@uiFlowGroup: @uiSurface1;
+// the background of the page in the Run mode of the project editor
+@uiRunCanvas: @uiSurface1;
+@uiPanel: @uiSurface1;
+@uiHover: @uiSurface2;
+@uiIcon: @uiText2;
+@uiInputBg: @uiSurface1;
+@uiRailActive: @uiSurface1;
+
+// Bootstrap in the grey levels: loaded before this stylesheet, so these win
+:root,
+[data-bs-theme="light"] {
+    --bs-body-color: #1f2328;
+    --bs-body-color-rgb: 31, 35, 40;
+    --bs-body-bg: #ffffff;
+    --bs-body-bg-rgb: 255, 255, 255;
+    --bs-secondary-color: #59616c;
+    --bs-secondary-color-rgb: 89, 97, 108;
+    --bs-secondary-bg: #ebedf0;
+    --bs-secondary-bg-rgb: 235, 237, 240;
+    --bs-tertiary-bg: #f5f6f8;
+    --bs-tertiary-bg-rgb: 245, 246, 248;
+    --bs-border-color: #dde0e5;
+}
+
 // Cool grey ramp (hue 220) and primary blue ramp (hue 207) — every neutral
 // and accent-blue value below is drawn from these two families so borders,
 // panels, hovers and selection states read as one coherent palette instead
 // of independently-picked greys.
 @backgroundColor: var(--bs-body-bg);
 @textColor: var(--bs-body-color);
-@sectionBackgroundColor: hsl(220, 20%, 95%);
-@borderColor: hsl(220, 14%, 90%);
-@darkBorderColor: hsl(220, 10%, 78%);
+@sectionBackgroundColor: @uiSurface2;
+@borderColor: @uiBorder;
+@darkBorderColor: @uiBorder2;
 @panelHeaderColor: var(--bs-tertiary-bg);
 @selectionBackgroundColor: hsl(207, 56%, 46%);
 @selectionColor: white;
 @lightSelectionBackgroundColor: hsl(207, 60%, 72%);
 @lightSelectionColor: white;
-@tableBorderColor: hsl(220, 14%, 89%);
-@nonFocusedSelectionBackgroundColor: hsl(220, 10%, 78%);
-@nonFocusedSelectionColor: black;
-@hoverBackgroundColor: hsl(220, 10%, 78%);
-@hoverColor: black;
-@scrollTrackColor: hsl(220, 20%, 95%);
-@scrollThumbColor: hsl(220, 8%, 76%);
-@darkTextColor: hsl(220, 8%, 35%);
+@tableBorderColor: @uiBorder;
+@nonFocusedSelectionBackgroundColor: @uiSelectedRow;
+@nonFocusedSelectionColor: @uiAccentText;
+@hoverBackgroundColor: @uiHover;
+@hoverColor: @uiText;
+@scrollTrackColor: @uiSurface2;
+@scrollThumbColor: @uiBorder2;
+@darkTextColor: @uiText2;
 @focusBackgroundColor: hsl(207, 58%, 58%);
 @focusColor: hsl(220, 10%, 27%);
 @dragSourceBackgroundColor: #e040fb;
@@ -38,11 +90,17 @@
 @seqConnectionLineColor: #3fadb5;
 @activeConnectionLineColor: blue;
 @connectionLineInTheMakingColor: #337bb7;
-@activeTabBackgroundColor: #ffffff;
+@tabsBackgroundColor: @uiChrome;
+@tabsBorderColor: @uiBorder;
+@tabsColor: @uiText2;
+@tabsHoverBackgroundColor: @uiHover;
+@activeTabBackgroundColor: @uiPanel;
+@activeTabColor: @uiText;
+@activeTabAccentColor: @uiAccent;
 @disabledConnectionLineColor: #aaa;
 
 @actionSelectedTextColor: white;
-@actionDisabledColor: #ccc;
+@actionDisabledColor: @uiTextFaint;
 
 @readOnlyListItem: #f5f5f5;
 
@@ -111,7 +169,7 @@
 
 @panelHeaderColorInsideFlexLayout: var(--bs-tertiary-bg);
 
-@formControlBorderColor: #ced4da;
+@formControlBorderColor: @uiBorder2;
 
 @pageTimelineRowColor: #e0e0e0;
 @pageTimelineSelectedRowColor: #a0a0a0;

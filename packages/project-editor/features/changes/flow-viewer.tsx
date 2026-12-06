@@ -157,6 +157,20 @@ export const FlowViewer = observer(
                                 }
 
                                 {
+                                    // render the groups of the components,
+                                    // behind the connection lines
+                                    <div
+                                        style={{
+                                            position: "absolute"
+                                        }}
+                                    >
+                                        {flow.renderComponentGroups(
+                                            this.flowContext
+                                        )}
+                                    </div>
+                                }
+
+                                {
                                     // render connection lines
                                     <AllConnectionLines
                                         flowContext={this.flowContext}

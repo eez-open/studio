@@ -855,9 +855,10 @@ export class ProjectStore {
     }
 
     check() {
+        // the result of the check is written to the Output panel
         this.layoutModels.selectTab(
             this.layoutModels.root,
-            LayoutModels.CHECKS_TAB_ID
+            LayoutModels.OUTPUT_TAB_ID
         );
         ProjectEditor.build.buildProject(this, "check");
     }

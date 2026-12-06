@@ -1171,6 +1171,8 @@ export const ThemedColorInput = observer(
         dropDownOpen: boolean | undefined = undefined;
         dropDownLeft = 0;
         dropDownTop = 0;
+        // set when the picker opens above the button
+        dropDownBottom: number | undefined = undefined;
 
         // Parsed format of the current value, used to preserve format on picker changes
         currentColorFormat: ColorFormat | null = null;
@@ -1182,6 +1184,7 @@ export const ThemedColorInput = observer(
                 dropDownOpen: observable,
                 dropDownLeft: observable,
                 dropDownTop: observable,
+                dropDownBottom: observable,
                 setDropDownOpen: action
             });
         }
@@ -1234,11 +1237,26 @@ export const ThemedColorInput = observer(
             const DROP_DOWN_WIDTH = COLOR_PICKER_WIDTH;
             const DROP_DOWN_HEIGHT = SV_PICKER_HEIGHT + 280;
 
-            this.dropDownLeft = this.props.simpleMode ? rectButton.left : rectButton.right - DROP_DOWN_WIDTH;
+            // the swatch of the simple mode is a button of its own: the
+            // picker a little away from it, else over the border of the input
+            const gap = this.props.simpleMode ? 8 : -1;
 
-            this.dropDownTop = rectButton.bottom - 1;
-            if (this.dropDownTop + DROP_DOWN_HEIGHT > window.innerHeight) {
-                this.dropDownTop = window.innerHeight - DROP_DOWN_HEIGHT;
+            // aligned with the right edge of the button
+            this.dropDownLeft = Math.max(rectButton.right - DROP_DOWN_WIDTH, 0);
+
+            // below the button, above it if there is no room below and more
+            // room above (the height is an estimate: the bottom edge of the
+            // picker above the button is set, not the top)
+            const spaceBelow = window.innerHeight - rectButton.bottom - gap;
+            const spaceAbove = rectButton.top - gap;
+            if (spaceBelow >= DROP_DOWN_HEIGHT || spaceBelow >= spaceAbove) {
+                this.dropDownBottom = undefined;
+                this.dropDownTop = rectButton.bottom + gap;
+                if (this.dropDownTop + DROP_DOWN_HEIGHT > window.innerHeight) {
+                    this.dropDownTop = window.innerHeight - DROP_DOWN_HEIGHT;
+                }
+            } else {
+                this.dropDownBottom = window.innerHeight - rectButton.top + gap;
             }
         });
 
@@ -1388,8 +1406,13 @@ export const ThemedColorInput = observer(
                         className="dropdown-menu dropdown-menu-end EezStudio_ThemedColorInput_DropdownContent"
                         style={{
                             display: this.dropDownOpen ? "block" : "none",
+                            position: "fixed",
                             left: this.dropDownLeft,
-                            top: this.dropDownTop
+                            top:
+                                this.dropDownBottom == undefined
+                                    ? this.dropDownTop
+                                    : "auto",
+                            bottom: this.dropDownBottom ?? "auto"
                         }}
                     >
                         {this.dropDownOpen && (

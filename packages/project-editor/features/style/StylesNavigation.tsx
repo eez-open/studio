@@ -21,10 +21,7 @@ import { ProjectEditor } from "project-editor/project-editor-interface";
 ////////////////////////////////////////////////////////////////////////////////
 
 export const StylesTab = observer(
-    class StylesTab extends React.Component<{
-        // render only this part (e.g. "styles", without the preview)
-        component?: string;
-    }> {
+    class StylesTab extends React.Component {
         static contextType = ProjectContext;
         declare context: React.ContextType<typeof ProjectContext>;
 
@@ -36,9 +33,9 @@ export const StylesTab = observer(
 
         render() {
             return this.context.projectTypeTraits.isLVGL ? (
-                <LVGLStylesNavigation component={this.props.component} />
+                <LVGLStylesNavigation />
             ) : (
-                <StylesNavigation component={this.props.component} />
+                <StylesNavigation />
             );
         }
     }
@@ -47,9 +44,7 @@ export const StylesTab = observer(
 ////////////////////////////////////////////////////////////////////////////////
 
 const StylesNavigation = observer(
-    class StylesNavigation extends React.Component<{
-        component?: string;
-    }> {
+    class StylesNavigation extends React.Component {
         static contextType = ProjectContext;
         declare context: React.ContextType<typeof ProjectContext>;
 
@@ -91,10 +86,6 @@ const StylesNavigation = observer(
         }
 
         render() {
-            if (this.props.component) {
-                return this.renderComponent(this.props.component);
-            }
-
             return (
                 <FlexLayoutContainer
                     model={this.context.layoutModels.styles}

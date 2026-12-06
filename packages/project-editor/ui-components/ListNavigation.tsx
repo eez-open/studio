@@ -33,13 +33,11 @@ import { ProjectContext } from "project-editor/project/context";
 import classNames from "classnames";
 import { ProjectEditor } from "project-editor/project-editor-interface";
 import { getExternalItems } from "project-editor/project/helper";
-import type { Project } from "project-editor/project/project";
 import {
-    IProjectExplorerFilter,
-    isHiddenByProjectExplorerSearch,
-    ProjectExplorerListHeader,
-    withProjectExplorerFilter
-} from "project-editor/ui-components/ProjectExplorerFilter";
+    LIST_ADD_ICON,
+    LIST_DELETE_ICON
+} from "project-editor/ui-components/icons";
+import type { Project } from "project-editor/project/project";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -117,8 +115,9 @@ const AddButton = observer(
                             ? getAddItemName(this.props.navigationObject)
                             : "Item"
                     }...`}
-                    icon="material:add"
+                    icon={LIST_ADD_ICON}
                     iconSize={16}
+                    className="EezStudio_ProjectEditor_AddButton"
                     onClick={this.onAdd}
                     enabled={
                         this.props.navigationObject &&
@@ -144,7 +143,7 @@ const DeleteButton = observer(
             return (
                 <IconAction
                     title="Delete Selected Item"
-                    icon="material:delete"
+                    icon={LIST_DELETE_ICON}
                     iconSize={16}
                     onClick={this.onDelete}
                     enabled={
@@ -182,12 +181,9 @@ interface ListNavigationProps {
     // or the items of other projects to list (all master colors can be used
     // in a module project)
     externalObjects?: IEezObject[];
-    // set when rendered inside the Project Explorer, which then provides
-    // the search text and the sort direction
-    explorerFilter?: IProjectExplorerFilter;
 }
 
-export const ListNavigation = withProjectExplorerFilter(observer(
+export const ListNavigation = observer(
     class ListNavigation
         extends React.Component<ListNavigationProps>
         implements IPanel
@@ -255,10 +251,7 @@ export const ListNavigation = withProjectExplorerFilter(observer(
 
             // selected items not matching the search are deselected
             this.disposeDeselectHidden = reaction(
-                () =>
-                    this.props.explorerFilter
-                        ? this.props.explorerFilter.searchText
-                        : this.searchText,
+                () => this.searchText,
                 () => this.listAdapter.deselectItemsHiddenBySearch(),
                 { fireImmediately: true }
             );
@@ -275,19 +268,16 @@ export const ListNavigation = withProjectExplorerFilter(observer(
         }
 
         get listAdapter() {
-            const explorerFilter = this.props.explorerFilter;
             return new TreeAdapter(
                 new TreeObjectAdapter(this.props.navigationObject),
                 this.props.selectedObject,
                 undefined,
                 undefined,
-                explorerFilter
-                    ? explorerFilter.sortDirection
-                    : this.sortDirection,
+                this.sortDirection,
                 0,
                 this.onClickItem,
                 this.onDoubleClickItem,
-                explorerFilter ? explorerFilter.searchText : this.searchText,
+                this.searchText,
                 this.props.editable ?? true,
                 undefined,
                 this.props.externalObjects ??
@@ -397,15 +387,6 @@ export const ListNavigation = withProjectExplorerFilter(observer(
         render() {
             const { onEditItem, renderItem } = this.props;
 
-            if (
-                isHiddenByProjectExplorerSearch(
-                    this.props.explorerFilter,
-                    this.listAdapter.numRows
-                )
-            ) {
-                return null;
-            }
-
             const buttons: JSX.Element[] = [];
 
             if (this.props.additionalButtons) {
@@ -443,34 +424,28 @@ export const ListNavigation = withProjectExplorerFilter(observer(
                     ref={this.divRef}
                     className={classNames("EezStudio_ProjectEditor_ListNavigation", this.props.className)}
                 >
-                    {this.props.explorerFilter ? (
-                        <ProjectExplorerListHeader
-                            explorerFilter={this.props.explorerFilter}
-                            buttons={buttons}
-                        />
-                    ) : (
-                        <div className="EezStudio_Title">
-                            <SortControl
-                                direction={this.sortDirection}
-                                onDirectionChanged={action(
-                                    (direction: SortDirectionType) =>
-                                        (this.sortDirection = direction)
-                                )}
-                            />
-                            {(this.props.searchInput == undefined ||
-                                this.props.searchInput) && (
-                                <SearchInput
-                                    searchText={this.searchText}
-                                    onClear={action(() => {
-                                        this.searchText = "";
-                                    })}
-                                    onChange={this.onSearchChange}
-                                    onKeyDown={this.onSearchChange}
-                                />
+                    <div className="EezStudio_Title">
+                        <SortControl
+                            direction={this.sortDirection}
+                            onDirectionChanged={action(
+                                (direction: SortDirectionType) =>
+                                    (this.sortDirection = direction)
                             )}
-                            <div className="btn-toolbar">{buttons}</div>
-                        </div>
-                    )}
+                        />
+                        {(this.props.searchInput == undefined ||
+                            this.props.searchInput) && (
+                            <SearchInput
+                                placeholder="Search"
+                                searchText={this.searchText}
+                                onClear={action(() => {
+                                    this.searchText = "";
+                                })}
+                                onChange={this.onSearchChange}
+                                onKeyDown={this.onSearchChange}
+                            />
+                        )}
+                        <div className="btn-toolbar">{buttons}</div>
+                    </div>
                     <List
                         listAdapter={this.listAdapter}
                         tabIndex={0}
@@ -483,4 +458,4 @@ export const ListNavigation = withProjectExplorerFilter(observer(
             );
         }
     }
-));
+);

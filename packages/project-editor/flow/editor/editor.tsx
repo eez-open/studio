@@ -30,6 +30,10 @@ import { settingsController } from "home/settings";
 import { setParent, getId, getParent } from "project-editor/core/object";
 import type { TreeObjectAdapter } from "project-editor/core/objectAdapter";
 import { DragAndDropManager } from "project-editor/core/dd";
+import {
+    getGridDotsStyle,
+    GRID_DOTS_CLASS_NAME
+} from "project-editor/flow/editor/grid-dots";
 
 import {
     IPanel,
@@ -76,6 +80,7 @@ import {
 } from "project-editor/flow/editor/eez-gui-editor-boxes";
 import { isEezGuiEditorWasmProject } from "project-editor/flow/editor/eez-gui-editor-wasm-switch";
 import { Svg, ComponentEnclosure } from "project-editor/flow/editor/render";
+import { DisplayBounds } from "project-editor/flow/editor/display-bounds";
 import { ConnectionLines } from "project-editor/flow/connection-line/ConnectionLineComponent";
 import { Selection } from "project-editor/flow/editor/selection";
 import { setupDragScroll } from "project-editor/flow/editor/drag-scroll";
@@ -167,6 +172,8 @@ const AllConnectionLines = observer(
 
 ////////////////////////////////////////////////////////////////////////////////
 
+// the page rectangle and the axis lines through the center (Settings -
+// Project Editor - Show axis lines)
 const CenterLines = observer(
     class CenterLines extends React.Component<{
         flowContext: EditorFlowContext;
@@ -176,9 +183,11 @@ const CenterLines = observer(
 
             const transform = flowContext.viewState.transform;
 
+            // the strong border of the grey levels (@uiBorder2), on the
+            // background of the editor (@uiCanvas)
             const CENTER_LINES_COLOR = settingsController.isDarkTheme
-                ? "#666"
-                : "#ddd";
+                ? "#454b55"
+                : "#c4c9d1";
             const CENTER_LINES_WIDTH = 1 / transform.scale;
 
             const centerLineStyle = {
@@ -216,20 +225,28 @@ const CenterLines = observer(
                                 style={centerLineStyle}
                             />
                         )}
-                    <line
-                        x1={pageRect.left}
-                        y1={center.y}
-                        x2={pageRect.left + pageRect.width}
-                        y2={center.y}
-                        style={centerLineStyle}
-                    />
-                    <line
-                        x1={center.x}
-                        y1={pageRect.top}
-                        x2={center.x}
-                        y2={pageRect.top + pageRect.height}
-                        style={centerLineStyle}
-                    />
+                    {settingsController.showAxisLines && (
+                        <>
+                            <line
+                                x1={pageRect.left}
+                                y1={center.y}
+                                x2={pageRect.left + pageRect.width}
+                                y2={center.y}
+                                style={centerLineStyle}
+                            />
+                            <line
+                                x1={center.x}
+                                y1={pageRect.top}
+                                x2={center.x}
+                                y2={pageRect.top + pageRect.height}
+                                style={centerLineStyle}
+                            />
+                        </>
+                    )}
+                    {
+                        // over the axis lines (along its top and left side)
+                        <DisplayBounds flowContext={flowContext} />
+                    }
                 </Svg>
             );
         }
@@ -923,12 +940,23 @@ export const Canvas = observer(
                 style.pointerEvents = "none";
             }
 
+            // the grid dots follow the zoom and the pan, a dot at the page
+            // origin
+            const showGridDots = settingsController.showGridDots;
+            if (showGridDots) {
+                Object.assign(
+                    style,
+                    getGridDotsStyle(xt, yt, transform.scale)
+                );
+            }
+
             return (
                 <div
                     ref={(ref: any) => (this.div = ref!)}
                     className={classNames({
                         EezStudio_FlowCanvasContainer_DragAndDropActive:
-                            this.props.dragAndDropActive
+                            this.props.dragAndDropActive,
+                        [GRID_DOTS_CLASS_NAME]: showGridDots
                     })}
                     style={style}
                     onContextMenu={this.onContextMenu}
@@ -1375,6 +1403,24 @@ export const FlowEditor = observer(
                                             this.flowContext
                                         )}
                                     </div>
+                                }
+
+                                {
+                                    // render the groups of the components,
+                                    // behind the connection lines
+                                    !isLVGLCreateInProgress(
+                                        this.flowContext.flow
+                                    ) && (
+                                        <div
+                                            style={{
+                                                position: "absolute"
+                                            }}
+                                        >
+                                            {flow.renderComponentGroups(
+                                                this.flowContext
+                                            )}
+                                        </div>
+                                    )
                                 }
 
                                 {

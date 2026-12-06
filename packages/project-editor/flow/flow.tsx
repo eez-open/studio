@@ -338,6 +338,9 @@ export abstract class Flow extends EezObject {
     }
 
     abstract renderWidgetComponents(flowContext: IFlowContext): React.ReactNode;
+    // the groups of the components, behind the connection lines and the
+    // action components
+    abstract renderComponentGroups(flowContext: IFlowContext): React.ReactNode;
     abstract renderActionComponents(flowContext: IFlowContext): React.ReactNode;
 }
 

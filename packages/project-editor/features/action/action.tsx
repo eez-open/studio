@@ -383,24 +383,23 @@ export class Action extends Flow {
         return null;
     }
 
+    renderComponentGroups(flowContext: IFlowContext) {
+        return this.componentGroups.map(group => (
+            <ComponentGroupRenderer
+                key={getId(group)}
+                group={group}
+                flowContext={flowContext}
+            />
+        ));
+    }
+
     renderActionComponents(flowContext: IFlowContext) {
         return (
-            <>
-                {/* Render component groups first (behind components) */}
-                {this.componentGroups.map(group => (
-                    <ComponentGroupRenderer
-                        key={getId(group)}
-                        group={group}
-                        flowContext={flowContext}
-                    />
-                ))}
-
-                <ComponentsContainerEnclosure
-                    parent={this}
-                    components={this.components}
-                    flowContext={flowContext}
-                />
-            </>
+            <ComponentsContainerEnclosure
+                parent={this}
+                components={this.components}
+                flowContext={flowContext}
+            />
         );
     }
 }

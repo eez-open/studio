@@ -30,6 +30,26 @@ body {
     font-size: 0.8rem;
 }
 
+// the scrollbars in the grey levels, not the plain greys of the system
+// scrollbars (scrollbar-color is inherited: scrollbar-color: auto on the
+// elements with their own ::-webkit-scrollbar styles, which it turns off)
+:root {
+    scrollbar-color: @uiBorder2 @uiSurface2;
+}
+
+// the fields: the background of the inputs (white in the light theme, a step
+// above the panel in the dark theme), outlined with the strong border
+.form-control,
+.form-select {
+    --bs-body-bg: @uiInputBg;
+}
+
+.form-control,
+.form-select,
+.form-check-input {
+    --bs-border-color: @uiBorder2;
+}
+
 /* make font-size a little bit smaller than bootstrap default of 1rem */
 body,
 .btn,
@@ -59,8 +79,10 @@ input::-webkitcalendar-picker-indicator {
     opacity: 100;
 }
 
-input::placeholder {
+input::placeholder,
+.form-control::placeholder {
     font-style: italic;
+    color: @uiTextFaint;
 }
 
 .input-group {
@@ -646,6 +668,62 @@ button.EezStudio_Action {
     }
 }
 
+// the thumb of the Splitter with flexLayoutStyle: as .flexlayout__splitter of
+// flexlayout-react, the colors of the splitters of the FlexLayouts (below),
+// the sizes of .flexlayout__layout below (a 1px line, the 8px pointer area
+// centered over it, 3px wide on hover and while dragged)
+.EezStudio_FlexLayoutSplitter {
+    --eez-splitter-color: @uiBorder;
+    --eez-splitter-hover-color: @uiBorder2;
+    --eez-splitter-drag-color: @uiBorder2;
+
+    background-color: var(--eez-splitter-color);
+    touch-action: none;
+
+    &::before {
+        content: "";
+        position: absolute;
+        z-index: 1;
+    }
+
+    &.EezStudio_FlexLayoutSplitter_Horizontal::before {
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: 8px;
+        transform: translateX(-50%);
+    }
+
+    &.EezStudio_FlexLayoutSplitter_Vertical::before {
+        left: 0;
+        right: 0;
+        top: 50%;
+        height: 8px;
+        transform: translateY(-50%);
+    }
+
+    @media (hover: hover) {
+        &:hover {
+            background-color: var(--eez-splitter-hover-color);
+            box-shadow: 0 0 0 1px var(--eez-splitter-hover-color);
+            transition:
+                background-color ease-in 0.1s,
+                box-shadow ease-in 0.1s;
+            transition-delay: 0.05s;
+        }
+    }
+
+    &.dragging {
+        background-color: var(--eez-splitter-drag-color);
+        box-shadow: 0 0 0 1px var(--eez-splitter-drag-color);
+    }
+
+    &:focus-visible {
+        outline: 2px solid #3b7de7;
+        outline-offset: -2px;
+    }
+}
+
 .EezStudio_Table {
     cursor: default;
 
@@ -726,27 +804,35 @@ button.EezStudio_Action {
     }
 }
 
-.EezStudio_TabsView {
-    flex-grow: 1;
+@tabsPaddingTop: 7px;
+@tabPaddingX: 14px;
+@tabCloseSize: 20px;
 
-    height: 37px;
+.EezStudio_TabsView {
+    flex: 1;
+    min-width: 0;
+
+    height: 44px;
     margin: 0;
+    padding: @tabsPaddingTop 0 0 2px;
 
     display: flex;
-    min-width: 0;
-    flex: 1;
+    align-items: flex-end;
+    overflow: hidden;
 
     & > div.EezStudio_Tab {
+        flex: 0 1 auto;
         min-width: 0;
-        max-width: 200px;
-        flex: 1;
+        max-width: 240px;
+        height: 100%;
 
         overflow: hidden;
 
-        height: 37px;
-        border-right: 1px solid @borderColor;
-        padding-left: 10px;
-        padding-right: 5px;
+        padding: 0 @tabPaddingX;
+        border: 1px solid transparent;
+        border-bottom: none;
+        border-radius: 6px 6px 0 0;
+        color: @tabsColor;
         cursor: pointer;
         font-style: italic;
 
@@ -754,45 +840,100 @@ button.EezStudio_Action {
             font-style: normal;
         }
 
+        &:not(.active):hover {
+            background-color: @tabsHoverBackgroundColor;
+            color: @activeTabColor;
+        }
+
         &.active {
             background-color: @activeTabBackgroundColor;
+            border-color: @tabsBorderColor;
+            // the accent line under the top border, it follows the rounded
+            // corners
+            box-shadow: inset 0 2px 0 @activeTabAccentColor;
+            color: @activeTabColor;
             font-weight: bold;
-            border-bottom: 3px solid @selectionBackgroundColor;
         }
 
         & > div {
             display: flex;
             align-items: center;
-            height: 30px;
-            padding-top: 4px;
-            align-content: space-between;
+            gap: 8px;
+            height: 100%;
             white-space: nowrap;
 
-            & > img:first-child {
+            & > span.icon {
+                display: inline-flex;
+                align-items: center;
                 flex-shrink: 0;
             }
 
-            & > svg:first-child {
-                flex-shrink: 0;
-            }
-
-            & > span.title {
-                padding-left: 5px;
+            // the visible title and its hidden bold copy in the same grid
+            // cell: the cell is as wide as the bold title
+            & > .title {
                 flex-grow: 1;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                text-align: left;
+                min-width: 0;
+                display: grid;
+                grid-template-columns: minmax(0, max-content);
+
+                & > .text,
+                & > .sizer {
+                    grid-row: 1;
+                    grid-column: 1;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    text-align: left;
+                }
+
+                & > .sizer {
+                    font-weight: bold;
+                    visibility: hidden;
+                }
             }
 
             & > i.close {
-                position: relative;
+                flex-shrink: 0;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: @tabCloseSize;
+                height: @tabCloseSize;
+                border-radius: @borderRadiusSmall;
                 font-size: 14px;
-                padding-top: 3px;
+                font-style: normal;
+                line-height: 1;
+                color: @tabsColor;
 
                 &:hover {
-                    color: red;
+                    background-color: rgba(var(--bs-emphasis-color-rgb), 0.08);
+                    color: @activeTabColor;
                 }
             }
+        }
+
+        &.active > div > span.icon {
+            color: @activeTabAccentColor;
+        }
+
+        &:not(.active) > div > span.icon {
+            filter: grayscale(1);
+            opacity: 0.6;
+        }
+
+        &:not(.active):hover > div > span.icon {
+            filter: none;
+            opacity: 1;
+        }
+
+        // In an inactive tab the close button keeps its place, so the tabs
+        // don't move, but it is shown only on hover.
+        &:not(.active) > div > i.close {
+            visibility: hidden;
+        }
+
+        &:not(.active):hover > div > i.close {
+            visibility: visible;
         }
     }
 
@@ -842,6 +983,9 @@ button.EezStudio_Action {
             }
         }
     }
+
+    // its own ::-webkit-scrollbar below
+    scrollbar-color: auto;
 
     &::-webkit-scrollbar {
         width: 0;
@@ -935,7 +1079,8 @@ button.EezStudio_Action {
 
 .EezStudio_SessionInfoContainer {
     flex-grow: 0;
-    padding: 0 10px;
+    // centered with the tabs
+    padding: @tabsPaddingTop 10px 0;
 }
 
 .EezStudio_TabContainer {
@@ -959,8 +1104,10 @@ button.EezStudio_Action {
 .EezStudio_AppHeader {
     display: flex;
     flex-direction: row;
-    background-color: @panelHeaderColor;
-    border-bottom: 1px solid @borderColor;
+    background-color: @tabsBackgroundColor;
+    // the bottom line as a shadow inside, the active tab covers it and is
+    // joined with the toolbar below it
+    box-shadow: inset 0 -1px 0 @tabsBorderColor;
 }
 
 .EezStudio_CompactDatabaseDialogTable {
@@ -1100,6 +1247,8 @@ button.EezStudio_Action {
 
     .tree-row {
         display: flex;
+        align-items: center;
+        min-height: 24px;
         white-space: nowrap;
         position: relative;
         border-radius: @borderRadiusSmall;
@@ -1116,7 +1265,6 @@ button.EezStudio_Action {
 
         .tree-row-triangle {
             color: @textColor;
-            padding-top: 2px;
         }
 
         .tree-row-triangle:hover {
@@ -1175,6 +1323,8 @@ button.EezStudio_Action {
     // are listed under
     .tree-group-row {
         display: flex;
+        align-items: center;
+        min-height: 24px;
         white-space: nowrap;
         border-radius: @borderRadiusSmall;
         cursor: pointer;
@@ -1192,10 +1342,6 @@ button.EezStudio_Action {
 
         & > * {
             opacity: 0.75;
-        }
-
-        .tree-row-triangle {
-            padding-top: 2px;
         }
 
         & > .tree-row-marker {
@@ -1427,11 +1573,60 @@ button.EezStudio_Action {
     height: 100%;
 }
 
+// the colors of flexlayout-react (its light.css and dark.css read these) in
+// the grey levels: the tab strips on the backdrop, the selected tab on the
+// panel color, the splitters in the border color
+:root {
+    --flexlayout-color-text: @uiText;
+    --flexlayout-color-background: @uiPanel;
+    --flexlayout-color-base: @uiPanel;
+    --flexlayout-color-6: @uiHover;
+    --flexlayout-color-icon: @uiText2;
+    --flexlayout-color-overflow: @uiText2;
+    --flexlayout-color-tabset-background: @uiChrome;
+    --flexlayout-color-tabset-background-selected: @uiChrome;
+    --flexlayout-color-tabset-background-maximized: @uiChrome;
+    --flexlayout-color-tabset-divider-line: @uiBorder;
+    --flexlayout-color-border-background: @uiChrome;
+    --flexlayout-color-border-divider-line: @uiBorder;
+    --flexlayout-color-tab-selected: @uiText;
+    --flexlayout-color-tab-selected-background: @uiPanel;
+    --flexlayout-color-tab-unselected: @uiText2;
+    --flexlayout-color-border-tab-selected: @uiText;
+    --flexlayout-color-border-tab-selected-background: @uiPanel;
+    --flexlayout-color-border-tab-unselected: @uiText2;
+    --flexlayout-color-border-tab-unselected-background: transparent;
+    --flexlayout-color-splitter: @uiBorder;
+    --flexlayout-color-splitter-hover: @uiBorder2;
+    --flexlayout-color-splitter-drag: @uiBorder2;
+    --flexlayout-color-splitter-handle: @uiBorder2;
+    --flexlayout-color-drag-rect-border: @uiBorder2;
+    --flexlayout-color-drag-rect-background: @uiSurface2;
+    --flexlayout-color-popup-border: @uiBorder;
+    --flexlayout-color-popup-unselected-background: @uiPanel;
+    --flexlayout-color-popup-selected-background: @uiHover;
+    --flexlayout-color-toolbar-button-hover: @uiHover;
+}
+
 .flexlayout__layout {
     // flexlayout-react >= 0.9 configures splitters via CSS variables instead
     // of the splitterSize/splitterExtra global model attributes
-    --flexlayout-splitter-size: 4px;
+    --flexlayout-splitter-size: 1px;
     --flexlayout-splitter-active-size: 8px;
+}
+
+// the 1px splitters 3px wide on hover and while dragged, as the splitters of
+// the Splitter with flexLayoutStyle (above)
+@media (hover: hover) {
+    .flexlayout__splitter:hover {
+        box-shadow: 0 0 0 1px var(--color-splitter-hover);
+        border-radius: 0;
+    }
+}
+
+.flexlayout__splitter_drag {
+    box-shadow: 0 0 0 1px var(--color-splitter-drag);
+    border-radius: 0;
 }
 
 .flexlayout__layout .EezStudio_PanelHeader {
@@ -1440,10 +1635,6 @@ button.EezStudio_Action {
 
 .flexlayout__tabset {
     background-color: var(--color-tabset-background);
-
-    .flexlayout__tab_button--selected {
-        background-color: @panelHeaderColorInsideFlexLayout;
-    }
 }
 
 .flexlayout__tabset-selected {

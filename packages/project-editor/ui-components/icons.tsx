@@ -3984,3 +3984,277 @@ export const LITERAL_ENUM_ICON = (
         />
     </svg>
 );
+
+////////////////////////////////////////////////////////////////////////////////
+
+// Icons of the Project Explorer groups: outlined, 2px strokes in a 24x24 box,
+// in the current text color
+
+const OUTLINE_ICON_PROPS = {
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const
+};
+
+// the buttons in the toolbars of the lists
+export const LIST_ADD_ICON = (
+    <svg {...OUTLINE_ICON_PROPS}>
+        <path d="M12 5v14M5 12h14" />
+    </svg>
+);
+
+// a trash can
+export const LIST_DELETE_ICON = (
+    <svg {...OUTLINE_ICON_PROPS}>
+        <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+    </svg>
+);
+
+// the icons of the project editor toolbar, outlined with a little thinner
+// lines than the other outline icons
+const TOOLBAR_ICON_PROPS = { ...OUTLINE_ICON_PROPS, strokeWidth: 1.75 };
+
+export const TOOLBAR_ICONS = {
+    save: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+            <path d="M7 3v5h8V3M7 21v-7h10v7" />
+        </svg>
+    ),
+    undo: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M9 14L4 9l5-5" />
+            <path d="M4 9h11a5 5 0 0 1 0 10h-3" />
+        </svg>
+    ),
+    redo: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M15 14l5-5-5-5" />
+            <path d="M20 9H9a5 5 0 0 0 0 10h3" />
+        </svg>
+    ),
+    cut: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <circle cx="6" cy="6" r="3" />
+            <circle cx="6" cy="18" r="3" />
+            <path d="M8.5 7.8L20 18M8.5 16.2L20 6" />
+        </svg>
+    ),
+    copy: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <rect x="9" y="9" width="12" height="12" rx="2" />
+            <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+        </svg>
+    ),
+    paste: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <rect x="5" y="4" width="14" height="17" rx="2" />
+            <rect x="9" y="2" width="6" height="4" rx="1" />
+        </svg>
+    ),
+    // a bookmark
+    scrapbook: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M7 3h10v18l-5-4-5 4z" />
+        </svg>
+    ),
+    check: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M20 6L9 17l-5-5" />
+        </svg>
+    ),
+    // a wrench
+    build: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" />
+        </svg>
+    ),
+    // an arrow up to a line
+    exportedItems: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M5 4h14M12 20V9M7 14l5-5 5 5" />
+        </svg>
+    ),
+    // the play triangle
+    run: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M7 4.5l12 7.5-12 7.5z" />
+        </svg>
+    ),
+    // two squares, the front one whole
+    frontFace: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <rect x="3" y="7" width="12" height="12" rx="1.5" />
+            <path d="M8 7V4h12v12h-5" />
+        </svg>
+    ),
+    // two squares, the back one whole
+    backFace: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <rect x="8" y="4" width="12" height="12" rx="1.5" />
+            <path d="M8 7H3v12h12v-3" />
+        </svg>
+    ),
+    // three staggered bars, as in a Gantt chart
+    timeline: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <rect x="3" y="3.5" width="10" height="3" rx="1" />
+            <rect x="8" y="10.5" width="13" height="3" rx="1" />
+            <rect x="5" y="17.5" width="9" height="3" rx="1" />
+        </svg>
+    ),
+    // a speech bubble with text
+    componentDescriptions: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z" />
+            <path d="M8 8h8M8 12h5" />
+        </svg>
+    ),
+    // a list with the play triangle
+    shortcuts: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M4 6h12M4 12h9M4 18h7" />
+            <path d="M16 14v6l5-3z" />
+        </svg>
+    ),
+    // an open book
+    readme: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M12 7.5v13" />
+            <path d="M3 5.5a1 1 0 0 1 1-1h4a4 4 0 0 1 4 3 4 4 0 0 1 4-3h4a1 1 0 0 1 1 1V17a1 1 0 0 1-1 1h-5a3 3 0 0 0-3 2.5A3 3 0 0 0 9 18H4a1 1 0 0 1-1-1z" />
+        </svg>
+    ),
+    settings: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <circle cx="12" cy="12" r="2.8" />
+            <path d="M9.79 5.57L10.19 2.67L13.81 2.67L14.21 5.57A6.8 6.8 0 0 1 16.46 6.87L19.17 5.77L20.98 8.91L18.68 10.70A6.8 6.8 0 0 1 18.68 13.30L20.98 15.09L19.17 18.23L16.46 17.13A6.8 6.8 0 0 1 14.21 18.43L13.81 21.33L10.19 21.33L9.79 18.43A6.8 6.8 0 0 1 7.54 17.13L4.83 18.23L3.02 15.09L5.32 13.30A6.8 6.8 0 0 1 5.32 10.70L3.02 8.91L4.83 5.77L7.54 6.87A6.8 6.8 0 0 1 9.79 5.57z" />
+        </svg>
+    ),
+    // a drop
+    previewBackgroundColor: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M12 3.5s6 6.2 6 10.5a6 6 0 0 1-12 0c0-4.3 6-10.5 6-10.5z" />
+        </svg>
+    ),
+    close: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+    ),
+    edit: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M4 20h4L19 9l-4-4L4 16z" />
+        </svg>
+    ),
+    debug: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M9 7.5a3 3 0 0 1 6 0" />
+            <rect x="7" y="8" width="10" height="12" rx="5" />
+            <path d="M12 12v8M3 13h4M17 13h4M4.5 19l2.7-1.8M19.5 19l-2.7-1.8M4.5 7l2.7 1.8M19.5 7l-2.7 1.8" />
+        </svg>
+    ),
+    // a monitor
+    fullSimulator: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <rect x="3" y="4" width="18" height="12" rx="2" />
+            <path d="M8 20h8M12 16v4" />
+        </svg>
+    ),
+    zoomOut: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M5 12h14" />
+        </svg>
+    ),
+    zoomIn: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M12 5v14M5 12h14" />
+        </svg>
+    ),
+    // four corners
+    zoomToFit: (
+        <svg {...TOOLBAR_ICON_PROPS}>
+            <path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" />
+        </svg>
+    ),
+};
+
+export const PROJECT_EXPLORER_ICONS = {
+    // a document with the folded corner
+    pages: (
+        <svg {...OUTLINE_ICON_PROPS}>
+            <path d="M14 2.5H7a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7.5z" />
+            <path d="M14 2.5v5h5" />
+        </svg>
+    ),
+
+    // a window with the title bar
+    userWidgets: (
+        <svg {...OUTLINE_ICON_PROPS}>
+            <rect x="3" y="4.5" width="18" height="15" rx="2" />
+            <path d="M3 9.5h18" />
+        </svg>
+    ),
+
+    // "xG", "G" a little smaller than the capital letter next to "x"
+    globalVariables: (
+        <svg {...OUTLINE_ICON_PROPS}>
+            <path d="M3.4 10l6 8M9.4 10l-6 8" />
+            <path d="M19.26 8.29A3.38 5.5 0 1 0 20.43 13.38H17.49" />
+        </svg>
+    ),
+
+    // "xL", as "xG"
+    localVariables: (
+        <svg {...OUTLINE_ICON_PROPS}>
+            <path d="M3.4 10l6 8M9.4 10l-6 8" />
+            <path d="M14 7v11h6" />
+        </svg>
+    ),
+
+    // underlined "A"
+    styles: (
+        <svg {...OUTLINE_ICON_PROPS}>
+            <path d="M4 20.5h16" />
+            <path d="M6.5 16.5 12 4l5.5 12.5" />
+            <path d="M8.5 12h7" />
+        </svg>
+    ),
+
+    // "T" with serifs
+    fonts: (
+        <svg {...OUTLINE_ICON_PROPS}>
+            <path d="M4 7V4h16v3" />
+            <path d="M12 4v16" />
+            <path d="M9 20h6" />
+        </svg>
+    ),
+
+    // a picture with the sun and a hill
+    bitmaps: (
+        <svg {...OUTLINE_ICON_PROPS}>
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <circle cx="9" cy="9" r="2" />
+            <path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21" />
+        </svg>
+    ),
+
+    // a circle, half filled
+    themes: (
+        <svg {...OUTLINE_ICON_PROPS}>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" />
+        </svg>
+    ),
+
+    // a terminal prompt
+    scpi: (
+        <svg {...OUTLINE_ICON_PROPS}>
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <path d="m7 9 3 3-3 3" />
+            <path d="M12.5 15h4.5" />
+        </svg>
+    )
+};

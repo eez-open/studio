@@ -6,8 +6,6 @@ import { action, computed, makeObservable, runInAction } from "mobx";
 
 import { Messages } from "project-editor/ui-components/Output";
 import { Toolbar } from "project-editor/project/ui/Toolbar";
-import { Icon } from "eez-studio-ui/icon";
-import { Loader } from "eez-studio-ui/loader";
 import { Button } from "eez-studio-ui/button";
 import { IExtension } from "eez-studio-shared/extensions/extension";
 import * as notification from "eez-studio-ui/notification";
@@ -45,10 +43,12 @@ import {
     extensionsManagerStore
 } from "home/extensions-manager/extensions-manager";
 import { LVGLGroupsTab } from "project-editor/lvgl/groups";
-import { settingsController } from "home/settings";
 import { popupMenu } from "project-editor/core/menu";
 import { PageStructure } from "project-editor/features/page/PagesNavigation";
-import { ProjectExplorer } from "project-editor/project/ui/ProjectExplorer";
+import {
+    getOutputTabLeadingAndContent,
+    ProjectExplorerLayout
+} from "project-editor/project/ui/ProjectExplorerLayout";
 import { ProjectEditor } from "project-editor/project-editor-interface";
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -154,10 +154,6 @@ const Content = observer(
 
             if (component === "flow-structure") {
                 return <PageStructure />;
-            }
-
-            if (component === "projectExplorer") {
-                return <ProjectExplorer />;
             }
 
             if (component === "variables") {
@@ -316,73 +312,13 @@ const Content = observer(
             node: FlexLayout.TabNode,
             renderValues: FlexLayout.ITabRenderValues
         ) => {
-            if (
-                node.getId() == LayoutModels.CHECKS_TAB_ID ||
-                node.getId() == LayoutModels.OUTPUT_TAB_ID
-            ) {
-                const section = this.context.outputSectionsStore.getSection(
-                    node.getId() == LayoutModels.CHECKS_TAB_ID
-                        ? Section.CHECKS
-                        : Section.OUTPUT
-                );
-
-                let icon;
-                let numMessages;
-                if (section.numErrors > 0) {
-                    icon = <Icon icon="material:error" className="error" />;
-                    numMessages = section.numErrors;
-                } else if (section.numWarnings > 0) {
-                    icon = <Icon icon="material:warning" className="warning" />;
-                    numMessages = section.numWarnings;
-                } else {
-                    icon = (
-                        <Icon
-                            icon="material:check"
-                            className="info"
-                            style={
-                                node.getId() == LayoutModels.OUTPUT_TAB_ID &&
-                                this.context.lastSuccessfulBuildRevision ==
-                                    this.context.lastRevision
-                                    ? {
-                                          color: settingsController.isDarkTheme
-                                              ? "#27FB2C"
-                                              : "#00FF21",
-                                          fontWeight: "bold"
-                                      }
-                                    : undefined
-                            }
-                        />
-                    );
-                    numMessages = 0;
-                }
-
-                renderValues.leading = section.loading ? (
-                    <Loader size={20} />
-                ) : (
-                    icon
-                );
-
-                renderValues.content =
-                    section.name + (numMessages > 0 ? ` (${numMessages})` : "");
-            } else if (
-                node.getId() == LayoutModels.SEARCH_TAB_ID ||
-                node.getId() == LayoutModels.REFERENCES_TAB_ID
-            ) {
-                const section = this.context.outputSectionsStore.getSection(
-                    node.getId() == LayoutModels.SEARCH_TAB_ID
-                        ? Section.SEARCH
-                        : Section.REFERENCES
-                );
-
-                renderValues.leading = section.loading ? (
-                    <Loader size={20} />
-                ) : null;
-
-                renderValues.content =
-                    section.name +
-                    (section.messages.searchResults.length > 0
-                        ? ` (${section.messages.searchResults.length})`
-                        : "");
+            const outputTab = getOutputTabLeadingAndContent(
+                this.context,
+                node.getId()
+            );
+            if (outputTab) {
+                renderValues.leading = outputTab.leading;
+                renderValues.content = outputTab.content;
             } else if (node.getId() == LayoutModels.DEBUGGER_LOGS_TAB_ID) {
                 if (this.context.runtime && this.context.runtime.error) {
                     renderValues.leading = (
@@ -542,6 +478,25 @@ const Content = observer(
 
             this.context.runtime && this.context.runtime.error;
 
+            const editors = (
+                <FlexLayoutContainer
+                    model={this.context.layoutModels.root}
+                    factory={this.factory}
+                    onRenderTab={this.onRenderTab}
+                    iconFactory={LayoutModels.iconFactory}
+                    onAuxMouseClick={this.onAuxMouseClick}
+                    onContextMenu={this.onContextMenu}
+                    onModelChange={this.onModelChange}
+                    font={{
+                        size: "small"
+                    }}
+                />
+            );
+
+            if (this.context.layoutModels.isProjectExplorerLayoutShown) {
+                return <ProjectExplorerLayout editors={editors} />;
+            }
+
             return (
                 <div
                     style={{
@@ -556,18 +511,7 @@ const Content = observer(
                             flexGrow: 1
                         }}
                     >
-                        <FlexLayoutContainer
-                            model={this.context.layoutModels.root}
-                            factory={this.factory}
-                            onRenderTab={this.onRenderTab}
-                            iconFactory={LayoutModels.iconFactory}
-                            onAuxMouseClick={this.onAuxMouseClick}
-                            onContextMenu={this.onContextMenu}
-                            onModelChange={this.onModelChange}
-                            font={{
-                                size: "small"
-                            }}
-                        />
+                        {editors}
                     </div>
                 </div>
             );

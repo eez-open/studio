@@ -818,10 +818,7 @@ export class LVGLStyles extends EezObject {
 registerClass("LVGLStyles", LVGLStyles);
 
 export const LVGLStylesNavigation = observer(
-    class LVGLStylesNavigation extends React.Component<{
-        // render only this part (e.g. "styles", without the preview)
-        component?: string;
-    }> {
+    class LVGLStylesNavigation extends React.Component {
         static contextType = ProjectContext;
         declare context: React.ContextType<typeof ProjectContext>;
 
@@ -852,10 +849,6 @@ export const LVGLStylesNavigation = observer(
         }
 
         render() {
-            if (this.props.component) {
-                return this.renderComponent(this.props.component);
-            }
-
             return (
                 <FlexLayoutContainer
                     model={this.context.layoutModels.lvglStyles}

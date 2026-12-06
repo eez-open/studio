@@ -449,10 +449,7 @@ const WidgetsInGroup = observer(
 );
 
 export const LVGLGroupsTab = observer(
-    class LVGLGroupsTab extends React.Component<{
-        // render only this part ("groups" or "order")
-        component?: string;
-    }> {
+    class LVGLGroupsTab extends React.Component {
         static contextType = ProjectContext;
         declare context: React.ContextType<typeof ProjectContext>;
 
@@ -473,10 +470,6 @@ export const LVGLGroupsTab = observer(
         }
 
         render() {
-            if (this.props.component) {
-                return this.renderComponent(this.props.component);
-            }
-
             return (
                 <FlexLayoutContainer
                     model={this.context.layoutModels.lvglGroups}

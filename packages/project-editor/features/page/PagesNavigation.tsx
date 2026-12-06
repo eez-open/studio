@@ -54,7 +54,15 @@ const EYE_CLOSE_ICON = (
 );
 
 export const PageStructure = observer(
-    class PageStructure extends React.Component implements IPanel {
+    class PageStructure
+        extends React.Component<{
+            // shown on the left of the toolbar, also when no page is
+            // selected (the Widgets Structure panel of the "Project Explorer"
+            // layout, which is not in a FlexLayout tab)
+            title?: React.ReactNode;
+        }>
+        implements IPanel
+    {
         static contextType = ProjectContext;
         declare context: React.ContextType<typeof ProjectContext>;
 
@@ -367,10 +375,33 @@ export const PageStructure = observer(
         };
 
         render() {
+            const { title } = this.props;
+
+            if (!this.treeAdapter && title) {
+                return (
+                    <VerticalHeaderWithBody
+                        className="EezStudio_PageStructure"
+                        onContextMenu={e => e.preventDefault()}
+                    >
+                        <ToolbarHeader className="EezStudio_PanelHeader_WithTitle">
+                            {title}
+                        </ToolbarHeader>
+                        <Body className="EezStudio_PageStructure_NoPageSelected" />
+                    </VerticalHeaderWithBody>
+                );
+            }
+
             return this.treeAdapter ? (
                 <VerticalHeaderWithBody className="EezStudio_PageStructure">
-                    <ToolbarHeader>
-                        <Toolbar style={{ minHeight: 38 }}>
+                    <ToolbarHeader
+                        className={classNames({
+                            EezStudio_PanelHeader_WithTitle: title
+                        })}
+                    >
+                        {title}
+                        <Toolbar
+                            style={title ? undefined : { minHeight: 38 }}
+                        >
                             {this.isAnyHidden ? (
                                 <label className="EezStudio_PageStructure_HiddenWidgetLines">
                                     <span>Hidden widget lines</span>

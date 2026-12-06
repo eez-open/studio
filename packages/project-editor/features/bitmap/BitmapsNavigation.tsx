@@ -11,10 +11,7 @@ import { Bitmap, createBitmapFromFile } from "./bitmap";
 ////////////////////////////////////////////////////////////////////////////////
 
 export const BitmapsTab = observer(
-    class BitmapsTab extends React.Component<{
-        // render only this part (e.g. "bitmaps", without the preview)
-        component?: string;
-    }> {
+    class BitmapsTab extends React.Component {
         static contextType = ProjectContext;
         declare context: React.ContextType<typeof ProjectContext>;
 
@@ -88,10 +85,6 @@ export const BitmapsTab = observer(
         }
 
         render() {
-            if (this.props.component) {
-                return this.renderComponent(this.props.component);
-            }
-
             return (
                 <FlexLayoutContainer
                     model={this.context.layoutModels.bitmaps}

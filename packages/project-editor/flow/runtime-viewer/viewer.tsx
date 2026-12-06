@@ -29,6 +29,12 @@ import type { IFlowContext } from "project-editor/flow/flow-interfaces";
 import { RuntimeFlowContext } from "project-editor/flow/runtime-viewer/context";
 
 import { Svg } from "project-editor/flow/editor/render";
+import { DisplayBounds } from "project-editor/flow/editor/display-bounds";
+import {
+    getGridDotsStyle,
+    GRID_DOTS_CLASS_NAME
+} from "project-editor/flow/editor/grid-dots";
+import { settingsController } from "home/settings";
 import {
     ConnectionLineDebugValues,
     ConnectionLines
@@ -568,9 +574,25 @@ export const Canvas = observer(
                     ProjectEditor.PageClass &&
                 isLVGLCreateInProgress(this.props.flowContext.flowState.flow);
 
+            // the grid dots as in the editors, only in the debug view of the
+            // project editor (not in the Run mode and not in the running
+            // dashboards)
+            const projectStore = this.props.flowContext.projectStore;
+            const inProjectEditor =
+                projectStore.context.type == "project-editor" &&
+                !projectStore.project._isDashboardBuild;
+            const showGridDots =
+                settingsController.showGridDots && inProjectEditor && !runMode;
+            if (showGridDots) {
+                Object.assign(style, getGridDotsStyle(xt, yt, scale));
+            }
+
             return (
                 <div
                     ref={(ref: any) => (this.div = ref!)}
+                    className={classNames({
+                        [GRID_DOTS_CLASS_NAME]: showGridDots
+                    })}
                     style={style}
                     onContextMenu={this.onContextMenu}
                 >
@@ -582,6 +604,16 @@ export const Canvas = observer(
                         }}
                     >
                         {this.props.children}
+                        {
+                            // as in the page editor, in the debug view
+                            !runMode && inProjectEditor && (
+                                <Svg flowContext={this.props.flowContext}>
+                                    <DisplayBounds
+                                        flowContext={this.props.flowContext}
+                                    />
+                                </Svg>
+                            )
+                        }
                     </div>
                     {!runMode &&
                         (runtime.isPaused || runtime.isStopped) &&
@@ -781,12 +813,21 @@ export const FlowViewer = observer(
             const drawConnectionLines =
                 !this.props.tabState.frontFace && !lvglCreateInProgress;
 
+            // the run/debug view of the project editor has the background of
+            // the editors, the running dashboards (run tab, embedded, ...)
+            // stay as they are
+            const projectStore = this.flowContext.projectStore;
+            const inProjectEditor =
+                projectStore.context.type == "project-editor" &&
+                !projectStore.project._isDashboardBuild;
+
             return (
                 <div
                     className={classNames(
                         "EezStudio_FlowCanvasContainer EezStudio_FlowViewerCanvasContainer",
                         {
-                            runMode
+                            runMode,
+                            inProjectEditor
                         }
                     )}
                     ref={this.divRef}
@@ -807,6 +848,22 @@ export const FlowViewer = observer(
                                     >
                                         {renderParts &&
                                             flow.renderWidgetComponents(
+                                                this.flowContext
+                                            )}
+                                    </div>
+                                }
+
+                                {
+                                    // render the groups of the components,
+                                    // behind the connection lines
+                                    <div
+                                        style={{
+                                            position: "absolute"
+                                        }}
+                                    >
+                                        {renderParts &&
+                                            !this.props.tabState.frontFace &&
+                                            flow.renderComponentGroups(
                                                 this.flowContext
                                             )}
                                     </div>

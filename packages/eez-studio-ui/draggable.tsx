@@ -11,6 +11,9 @@ interface DraggableConfig {
     onDragEnd?(e: PointerEvent | undefined, cancel: boolean, params: any): void;
     onMove?(e: PointerEvent): void;
     onDraggableWheel?(event: WheelEvent): void;
+    // the focus is not changed when the dragging starts, otherwise the
+    // element, or its first parent, with the tabindex attribute is focused
+    keepFocus?: boolean;
 }
 
 export class Draggable {
@@ -68,12 +71,14 @@ export class Draggable {
         }
 
         // put in focus first parent with tabindex attribute
-        const parentWithTabindex = closestBySelector(
-            this.element,
-            "[tabindex]"
-        );
-        if (parentWithTabindex) {
-            parentWithTabindex.focus();
+        if (!this.config.keepFocus) {
+            const parentWithTabindex = closestBySelector(
+                this.element,
+                "[tabindex]"
+            );
+            if (parentWithTabindex) {
+                parentWithTabindex.focus();
+            }
         }
 
         event.preventDefault();

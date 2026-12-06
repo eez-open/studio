@@ -72,9 +72,28 @@ export class LayoutModels extends AbstractLayoutModels {
     static DOCKER_SIMULATOR_PREVIEW_LOGS_TAB_ID =
         "DOCKER_SIMULATOR_PREVIEW_LOGS";
 
-    static PROJECT_EXPLORER_TAB_ID = "PROJECT_EXPLORER";
-    // "Widgets Structure" tab in the "Project Explorer" layout
-    static FLOW_STRUCTURE_TAB_ID = "FLOW_STRUCTURE";
+    static OUTPUT_TAB_IDS = [
+        LayoutModels.CHECKS_TAB_ID,
+        LayoutModels.OUTPUT_TAB_ID,
+        LayoutModels.SEARCH_TAB_ID,
+        LayoutModels.REFERENCES_TAB_ID
+    ];
+
+    // The "Project Explorer" layout: only the editors are in its FlexLayout
+    // model (rootProjectExplorer), the Project Explorer is on the left and
+    // the Widgets Structure and the Properties on the right of the editors,
+    // separated by the splitters. The Checks, Output, Search and References
+    // panels are in the popup opened from the bottom bar. These are the
+    // localStorage keys of the sizes of the panels, removed by reset().
+    static PROJECT_EXPLORER_LAYOUT_STORAGE_KEYS = {
+        splitter: "project-editor/project-explorer-layout/splitter",
+        splitterWithoutRightPanel:
+            "project-editor/project-explorer-layout/splitter-without-right-panel",
+        rightPanelSplitter:
+            "project-editor/project-explorer-layout/right-panel-splitter",
+        outputPopupHeight:
+            "project-editor/project-explorer-layout/output-popup-height"
+    };
 
     // Tabs of the "Classic" layout which are groups in the Project Explorer,
     // selectTab() with one of these ids selects the Project Explorer group
@@ -93,15 +112,6 @@ export class LayoutModels extends AbstractLayoutModels {
         LayoutModels.SCPI_TAB_ID,
         LayoutModels.INSTRUMENT_COMMANDS_TAB_ID,
         LayoutModels.EXTENSION_DEFINITIONS_TAB_ID,
-        LayoutModels.CHANGES_TAB_ID,
-        LayoutModels.BREAKPOINTS_TAB_ID,
-        LayoutModels.COMPONENTS_PALETTE_TAB_ID
-    ];
-
-    // Project Explorer group which shows the items of all the other groups,
-    // except these
-    static PROJECT_EXPLORER_ALL_GROUP_ID = "ALL";
-    static PROJECT_EXPLORER_GROUP_TAB_IDS_NOT_IN_ALL = [
         LayoutModels.CHANGES_TAB_ID,
         LayoutModels.BREAKPOINTS_TAB_ID,
         LayoutModels.COMPONENTS_PALETTE_TAB_ID
@@ -249,24 +259,6 @@ export class LayoutModels extends AbstractLayoutModels {
         icon: "svg:components"
     };
 
-    static PROJECT_EXPLORER_TAB: FlexLayout.IJsonTabNode = {
-        type: "tab",
-        enableClose: false,
-        name: "Project Explorer",
-        id: LayoutModels.PROJECT_EXPLORER_TAB_ID,
-        component: "projectExplorer",
-        icon: "material:folder_open"
-    };
-
-    static FLOW_STRUCTURE_TAB: FlexLayout.IJsonTabNode = {
-        type: "tab",
-        enableClose: false,
-        name: "Widgets Structure",
-        id: LayoutModels.FLOW_STRUCTURE_TAB_ID,
-        component: "flow-structure",
-        icon: "svg:hierarchy"
-    };
-
     static get OUTPUT_TABS(): FlexLayout.IJsonTabNode[] {
         return [
             {
@@ -317,6 +309,14 @@ export class LayoutModels extends AbstractLayoutModels {
     // Track if docker simulator mode is active
     isDockerSimulatorMode: boolean = false;
 
+    // the Checks, Output, Search or References panel shown in the popup
+    // of the "Project Explorer" layout, undefined if the popup is closed
+    outputPopupTabId: string | undefined = undefined;
+
+    // incremented by reset(), the "Project Explorer" layout is created again
+    // with the default sizes of the panels
+    projectExplorerLayoutResetCount: number = 0;
+
     dispose1: IReactionDisposer | undefined;
     dispose2: IReactionDisposer | undefined;
 
@@ -354,6 +354,12 @@ export class LayoutModels extends AbstractLayoutModels {
         return this.rootEditorModel;
     }
 
+    // the "Project Explorer" layout is used and shown (i.e. not in runtime
+    // mode)
+    get isProjectExplorerLayoutShown() {
+        return this.root == this.rootProjectExplorer;
+    }
+
     styles: FlexLayout.Model;
     lvglStyles: FlexLayout.Model;
     bitmaps: FlexLayout.Model;
@@ -374,11 +380,16 @@ export class LayoutModels extends AbstractLayoutModels {
             rootDockerSimulator: observable,
 
             isDockerSimulatorMode: observable,
+            outputPopupTabId: observable,
+            projectExplorerLayoutResetCount: observable,
             isProjectExplorerLayout: computed,
             isPropertiesDialogUsed: computed,
             rootEditorClassic: computed,
             rootEditorModel: computed,
             root: computed,
+            isProjectExplorerLayoutShown: computed,
+            showOutputPopup: action,
+            hideOutputPopup: action,
 
             styles: observable,
             lvglStyles: observable,
@@ -573,52 +584,21 @@ export class LayoutModels extends AbstractLayoutModels {
         return borders;
     }
 
-    get bordersProjectExplorer() {
-        const borders: FlexLayout.IJsonBorderNode[] = [
-            {
-                type: "border",
-                location: "bottom",
-                children: LayoutModels.OUTPUT_TABS
-            }
-        ];
-
-        return borders;
-    }
-
     get models(): ILayoutModel[] {
         return [
             {
                 name: "rootProjectExplorer",
-                version: 1,
+                version: 3,
                 json: {
                     global: LayoutModels.GLOBAL_OPTIONS,
-                    borders: this.bordersProjectExplorer,
+                    borders: [],
+                    // only the editors, see PROJECT_EXPLORER_LAYOUT_STORAGE_KEYS
                     layout: {
                         type: "row",
                         children: [
                             {
-                                type: "row",
-                                weight: 20,
-                                children: [
-                                    {
-                                        type: "tabset",
-                                        weight: 2,
-                                        children: [
-                                            LayoutModels.PROJECT_EXPLORER_TAB
-                                        ]
-                                    },
-                                    {
-                                        type: "tabset",
-                                        weight: 1,
-                                        children: [
-                                            LayoutModels.FLOW_STRUCTURE_TAB
-                                        ]
-                                    }
-                                ]
-                            },
-                            {
                                 type: "tabset",
-                                weight: 80,
+                                weight: 100,
                                 enableDeleteWhenEmpty: false,
                                 enableClose: false,
                                 id: LayoutModels.EDITOR_MODE_EDITORS_TABSET_ID,
@@ -1374,7 +1354,6 @@ export class LayoutModels extends AbstractLayoutModels {
     load(layoutModels: any) {
         super.load(layoutModels);
         this.projectStore.project.enableTabs();
-        this.enableProjectExplorerTabs();
         this.enablePropertiesTabs();
 
         // The project editor layout could be changed in the settings since
@@ -1391,29 +1370,12 @@ export class LayoutModels extends AbstractLayoutModels {
         }
     }
 
-    enableProjectExplorerTabs() {
-        // IEXT projects have no pages, so no widgets structure
-        if (
-            this.projectStore.projectTypeTraits.isIEXT &&
-            this.rootProjectExplorer?.getNodeById(
-                LayoutModels.FLOW_STRUCTURE_TAB_ID
-            )
-        ) {
-            this.rootProjectExplorer.doAction(
-                FlexLayout.Actions.deleteTab(LayoutModels.FLOW_STRUCTURE_TAB_ID)
-            );
-        }
-    }
-
     // Properties panel is in its own tab, except when the Properties dialog
-    // is used (selected in the settings)
+    // is used (selected in the settings), in the "Project Explorer" layout
+    // the Properties panel is not in the FlexLayout model
     enablePropertiesTabs() {
         const enabled = !this.isPropertiesDialogUsed;
-        for (const model of [
-            this.rootEditor,
-            this.rootEditorForIEXT,
-            this.rootProjectExplorer
-        ]) {
+        for (const model of [this.rootEditor, this.rootEditorForIEXT]) {
             if (model) {
                 this.enablePropertiesTab(model, enabled);
             }
@@ -1506,27 +1468,22 @@ export class LayoutModels extends AbstractLayoutModels {
     }
 
     selectTab(model: FlexLayout.Model, tabId: string) {
-        if (
-            model &&
-            model == this.rootProjectExplorer &&
-            LayoutModels.PROJECT_EXPLORER_GROUP_TAB_IDS.indexOf(tabId) != -1
-        ) {
-            // there are no such tabs in the Project Explorer layout,
-            // select the Project Explorer group with the same items (unless
-            // the "All" group, which also shows these items, is selected)
-            const navigationStore = this.projectStore.navigationStore;
-            if (
-                navigationStore.projectExplorerSelectedGroup !=
-                    LayoutModels.PROJECT_EXPLORER_ALL_GROUP_ID ||
-                LayoutModels.PROJECT_EXPLORER_GROUP_TAB_IDS_NOT_IN_ALL.indexOf(
-                    tabId
-                ) != -1
-            ) {
+        if (model && model == this.rootProjectExplorer) {
+            // there are no such tabs in the Project Explorer layout ...
+            if (LayoutModels.PROJECT_EXPLORER_GROUP_TAB_IDS.includes(tabId)) {
+                // ... select the Project Explorer group with the same items
+                const navigationStore = this.projectStore.navigationStore;
                 runInAction(() => {
                     navigationStore.projectExplorerSelectedGroup = tabId;
                 });
+                return;
             }
-            tabId = LayoutModels.PROJECT_EXPLORER_TAB_ID;
+
+            if (LayoutModels.OUTPUT_TAB_IDS.includes(tabId)) {
+                // ... show the panel in the popup
+                this.showOutputPopup(tabId);
+                return;
+            }
         }
 
         const node = model.getNodeById(tabId);
@@ -1546,6 +1503,14 @@ export class LayoutModels extends AbstractLayoutModels {
         }
     }
 
+    showOutputPopup(tabId: string) {
+        this.outputPopupTabId = tabId;
+    }
+
+    hideOutputPopup() {
+        this.outputPopupTabId = undefined;
+    }
+
     toggleComponentsPalette() {
         settingsController.showComponentsPaletteInProjectEditor =
             !settingsController.showComponentsPaletteInProjectEditor;
@@ -1558,8 +1523,17 @@ export class LayoutModels extends AbstractLayoutModels {
         }
 
         this.projectStore.project.enableTabs();
-        this.enableProjectExplorerTabs();
         this.enablePropertiesTabs();
+
+        for (const key of Object.values(
+            LayoutModels.PROJECT_EXPLORER_LAYOUT_STORAGE_KEYS
+        )) {
+            localStorage.removeItem(key);
+        }
+        runInAction(() => {
+            this.outputPopupTabId = undefined;
+            this.projectExplorerLayoutResetCount++;
+        });
     }
 
     unmount() {

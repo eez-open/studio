@@ -33,11 +33,9 @@ import { ProjectEditor } from "project-editor/project-editor-interface";
 import { Tree } from "project-editor/ui-components/Tree";
 import { SortControl } from "project-editor/ui-components/ListNavigation";
 import {
-    IProjectExplorerFilter,
-    isHiddenByProjectExplorerSearch,
-    ProjectExplorerListHeader,
-    withProjectExplorerFilter
-} from "project-editor/ui-components/ProjectExplorerFilter";
+    LIST_ADD_ICON,
+    LIST_DELETE_ICON
+} from "project-editor/ui-components/icons";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -75,8 +73,9 @@ const AddButton = observer(
             return (
                 <IconAction
                     title="Add Style..."
-                    icon="material:add"
+                    icon={LIST_ADD_ICON}
                     iconSize={16}
+                    className="EezStudio_ProjectEditor_AddButton"
                     onClick={this.onAdd}
                     enabled={
                         this.props.navigationObject &&
@@ -102,7 +101,7 @@ const DeleteButton = observer(
             return (
                 <IconAction
                     title="Delete Selected Item"
-                    icon="material:delete"
+                    icon={LIST_DELETE_ICON}
                     iconSize={16}
                     onClick={this.onDelete}
                     enabled={this.props.treeAdapter.anySelected()}
@@ -128,11 +127,9 @@ interface LVGLStylesTreeNavigationProps {
     searchInput?: boolean;
     editable?: boolean;
     onFilesDrop?: (files: File[], filePaths: string[]) => void;
-    // set when rendered inside the Project Explorer
-    explorerFilter?: IProjectExplorerFilter;
 }
 
-export const LVGLStylesTreeNavigation = withProjectExplorerFilter(observer(
+export const LVGLStylesTreeNavigation = observer(
     class LVGLStylesTreeNavigation
         extends React.Component<LVGLStylesTreeNavigationProps>
         implements IPanel
@@ -212,10 +209,7 @@ export const LVGLStylesTreeNavigation = withProjectExplorerFilter(observer(
 
             // selected items not matching the search are deselected
             this.disposeDeselectHidden = reaction(
-                () =>
-                    this.props.explorerFilter
-                        ? this.props.explorerFilter.searchText
-                        : this.searchText,
+                () => this.searchText,
                 () => this.treeAdapter.deselectItemsHiddenBySearch(),
                 { fireImmediately: true }
             );
@@ -250,19 +244,16 @@ export const LVGLStylesTreeNavigation = withProjectExplorerFilter(observer(
         }
 
         get treeAdapter() {
-            const explorerFilter = this.props.explorerFilter;
             return new TreeAdapter(
                 this.treeObjectAdapter,
                 undefined,
                 undefined,
                 true,
-                explorerFilter
-                    ? explorerFilter.sortDirection
-                    : this.sortDirection,
+                this.sortDirection,
                 undefined,
                 this.onClickItem,
                 this.onDoubleClickItem,
-                explorerFilter ? explorerFilter.searchText : this.searchText,
+                this.searchText,
                 this.props.editable ?? true
             );
         }
@@ -349,15 +340,6 @@ export const LVGLStylesTreeNavigation = withProjectExplorerFilter(observer(
         render() {
             const { onEditItem, renderItem } = this.props;
 
-            if (
-                isHiddenByProjectExplorerSearch(
-                    this.props.explorerFilter,
-                    this.treeAdapter.allRows.length
-                )
-            ) {
-                return null;
-            }
-
             const buttons: JSX.Element[] = [];
 
             if (this.props.additionalButtons) {
@@ -380,34 +362,28 @@ export const LVGLStylesTreeNavigation = withProjectExplorerFilter(observer(
 
             return (
                 <div className="EezStudio_ProjectEditor_LVGLStylesTreeNavigation">
-                    {this.props.explorerFilter ? (
-                        <ProjectExplorerListHeader
-                            explorerFilter={this.props.explorerFilter}
-                            buttons={buttons}
-                        />
-                    ) : (
-                        <div className="EezStudio_Title">
-                            <SortControl
-                                direction={this.sortDirection}
-                                onDirectionChanged={action(
-                                    (direction: SortDirectionType) =>
-                                        (this.sortDirection = direction)
-                                )}
-                            />
-                            {(this.props.searchInput == undefined ||
-                                this.props.searchInput) && (
-                                <SearchInput
-                                    searchText={this.searchText}
-                                    onClear={action(() => {
-                                        this.searchText = "";
-                                    })}
-                                    onChange={this.onSearchChange}
-                                    onKeyDown={this.onSearchChange}
-                                />
+                    <div className="EezStudio_Title">
+                        <SortControl
+                            direction={this.sortDirection}
+                            onDirectionChanged={action(
+                                (direction: SortDirectionType) =>
+                                    (this.sortDirection = direction)
                             )}
-                            <div className="btn-toolbar">{buttons}</div>
-                        </div>
-                    )}
+                        />
+                        {(this.props.searchInput == undefined ||
+                            this.props.searchInput) && (
+                            <SearchInput
+                                placeholder="Search"
+                                searchText={this.searchText}
+                                onClear={action(() => {
+                                    this.searchText = "";
+                                })}
+                                onChange={this.onSearchChange}
+                                onKeyDown={this.onSearchChange}
+                            />
+                        )}
+                        <div className="btn-toolbar">{buttons}</div>
+                    </div>
                     <Tree
                         treeAdapter={this.treeAdapter}
                         tabIndex={0}
@@ -420,4 +396,4 @@ export const LVGLStylesTreeNavigation = withProjectExplorerFilter(observer(
             );
         }
     }
-));
+);

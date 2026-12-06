@@ -94,6 +94,12 @@ export const TabView = observer(
             }
         };
 
+        // closing an inactive tab doesn't activate it (and render its content)
+        // first
+        onCloseMouseDown = (e: React.MouseEvent) => {
+            e.stopPropagation();
+        };
+
         render() {
             const { tab } = this.props;
 
@@ -107,6 +113,7 @@ export const TabView = observer(
                 closeIcon = (
                     <i
                         className="close material-icons"
+                        onMouseDown={this.onCloseMouseDown}
                         onClick={this.onClose}
                         title="Close tab"
                     >
@@ -116,33 +123,39 @@ export const TabView = observer(
             }
 
             let icon;
-            if (typeof tab.icon == "string") {
-                icon = <Icon icon={tab.icon} />;
-            } else {
-                icon = tab.icon;
+            if (tab.icon) {
+                icon = (
+                    <span className="icon">
+                        {typeof tab.icon == "string" ? (
+                            <Icon icon={tab.icon} />
+                        ) : (
+                            tab.icon
+                        )}
+                    </span>
+                );
             }
 
-            let title;
-            if (typeof tab.title === "string") {
-                title = (
-                    <>
-                        {icon}
-                        <span
-                            className="title"
-                            title={tab.tooltipTitle || tab.title}
-                        >
+            // The title is also rendered bold and hidden in the same place, so
+            // the tab is always as wide as when it is active (with a bold
+            // title) and no tab moves when another one is selected.
+            const title = (
+                <>
+                    {icon}
+                    <div
+                        className="title"
+                        title={
+                            typeof tab.title === "string"
+                                ? tab.tooltipTitle || tab.title
+                                : undefined
+                        }
+                    >
+                        <div className="text">{tab.title}</div>
+                        <div className="sizer" aria-hidden="true">
                             {tab.title}
-                        </span>
-                    </>
-                );
-            } else {
-                title = (
-                    <>
-                        {icon}
-                        {tab.title}
-                    </>
-                );
-            }
+                        </div>
+                    </div>
+                </>
+            );
 
             const opacity = 1;
 

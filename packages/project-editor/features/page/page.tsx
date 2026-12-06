@@ -839,28 +839,31 @@ export class Page extends Flow {
         );
     }
 
+    renderComponentGroups(flowContext: IFlowContext) {
+        if (flowContext.frontFace) {
+            return null;
+        }
+
+        return this.componentGroups.map(group => (
+            <ComponentGroupRenderer
+                key={getId(group)}
+                group={group}
+                flowContext={flowContext}
+            />
+        ));
+    }
+
     renderActionComponents(flowContext: IFlowContext) {
         return (
             <>
                 {!flowContext.frontFace && (
-                    <>
-                        {/* Render component groups first (behind components) */}
-                        {this.componentGroups.map(group => (
-                            <ComponentGroupRenderer
-                                key={getId(group)}
-                                group={group}
-                                flowContext={flowContext}
-                            />
-                        ))}
-
-                        <ComponentsContainerEnclosure
-                            parent={this}
-                            components={this.components.filter(
-                                component => !(component instanceof Widget)
-                            )}
-                            flowContext={flowContext}
-                        />
-                    </>
+                    <ComponentsContainerEnclosure
+                        parent={this}
+                        components={this.components.filter(
+                            component => !(component instanceof Widget)
+                        )}
+                        flowContext={flowContext}
+                    />
                 )}
             </>
         );

@@ -238,10 +238,7 @@ const ColorItem = observer(
 );
 
 export const ThemesSideView = observer(
-    class ThemesSideView extends React.Component<{
-        // render only this part ("themes" or "colors")
-        component?: string;
-    }> {
+    class ThemesSideView extends React.Component {
         static contextType = ProjectContext;
         declare context: React.ContextType<typeof ProjectContext>;
 
@@ -426,10 +423,6 @@ export const ThemesSideView = observer(
         }
 
         render() {
-            if (this.props.component) {
-                return this.renderComponent(this.props.component);
-            }
-
             return (
                 <FlexLayoutContainer
                     model={this.context.layoutModels.themes}
