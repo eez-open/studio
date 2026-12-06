@@ -985,9 +985,12 @@
     position: relative;
     isolation: isolate;
     flex-grow: 1;
+}
 
-    // the tab strip as high as the toolbars of the lists and the headers of
-    // the panels, the tabs fill its height
+// the tab strip as high as the toolbars of the lists and the headers of the
+// panels, the tabs fill its height (in both layouts)
+.EezStudio_ProjectExplorerLayout_Editors,
+.EezStudio_ClassicLayout_Editors {
     .flexlayout__tabset_tabbar_outer_top {
         height: @panelHeaderHeight;
         align-items: stretch;

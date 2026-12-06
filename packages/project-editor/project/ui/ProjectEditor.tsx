@@ -506,6 +506,7 @@ const Content = observer(
                     }}
                 >
                     <div
+                        className="EezStudio_ClassicLayout_Editors"
                         style={{
                             position: "relative",
                             flexGrow: 1
