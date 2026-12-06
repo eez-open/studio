@@ -1112,7 +1112,8 @@
 }
 
 // the buttons of the Checks, Output, Search and References panels, as the
-// tabs of the bottom border of the FlexLayout in the "Classic" layout
+// tabs of the bottom border of the FlexLayout in the "Classic" layout; on
+// the background of the groups navigation
 .EezStudio_ProjectExplorerLayout_BottomBar {
     flex-shrink: 0;
     display: flex;
@@ -1120,7 +1121,7 @@
     gap: 4px;
     padding: 2px;
     border-top: 1px solid @uiBorder;
-    background-color: @uiChrome;
+    background-color: @backgroundColor;
     overflow: hidden;
 }
 
@@ -1132,7 +1133,7 @@
     padding: 3px 0.5em;
     border: none;
     border-radius: 4px;
-    // in the gray of the bottom bar, with a background only on hover
+    // on the background of the bottom bar, with a background only on hover
     background-color: transparent;
     color: @uiText2;
     font-size: 13px;
