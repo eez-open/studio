@@ -12,9 +12,11 @@ import { settingsController } from "home/settings";
 import { LayoutModels, Section, type ProjectStore } from "project-editor/store";
 import { ProjectContext } from "project-editor/project/context";
 import { Messages } from "project-editor/ui-components/Output";
-import { PageStructure } from "project-editor/features/page/PagesNavigation";
 import { PropertiesPanel } from "project-editor/project/ui/PropertiesPanel";
-import { ProjectExplorer } from "project-editor/project/ui/ProjectExplorer";
+import {
+    PanelTitle,
+    ProjectExplorer
+} from "project-editor/project/ui/ProjectExplorer";
 import { SearchPanel } from "project-editor/project/ui/SearchPanel";
 import { ReferencesPanel } from "project-editor/project/ui/ReferencesPanel";
 
@@ -95,22 +97,11 @@ export function getOutputTabLeadingAndContent(
 
 ////////////////////////////////////////////////////////////////////////////////
 
-function PanelTitle({ icon, title }: { icon: string; title: string }) {
-    return (
-        <div className="EezStudio_PanelTitle">
-            <Icon icon={icon} size={20} />
-            <span>{title}</span>
-        </div>
-    );
-}
-
-////////////////////////////////////////////////////////////////////////////////
-
 // The "Project Explorer" layout of the project editor in the editor mode: the
-// Project Explorer on the left, the editors (FlexLayout) in the middle, the
-// Widgets Structure above the Properties on the right, separated by the
-// splitters, and the bottom bar which opens the Checks, Output, Search and
-// References panels in the popup.
+// Project Explorer on the left (in Pages and User Widgets with the Widgets
+// Structure below the list), the editors (FlexLayout) in the middle, the
+// Properties on the right, separated by the splitters, and the bottom bar
+// which opens the Checks, Output, Search and References panels in the popup.
 export const ProjectExplorerLayout = observer(
     class ProjectExplorerLayout extends React.Component<{
         editors: React.ReactNode;
@@ -122,47 +113,13 @@ export const ProjectExplorerLayout = observer(
             const layoutModels = this.context.layoutModels;
             const storageKeys = LayoutModels.PROJECT_EXPLORER_LAYOUT_STORAGE_KEYS;
 
-            // IEXT projects have no pages, so no widgets structure
-            const hasWidgetsStructure =
-                !this.context.projectTypeTraits.isIEXT;
-            const hasProperties = !layoutModels.isPropertiesDialogUsed;
-
-            const widgetsStructure = hasWidgetsStructure && (
-                <PageStructure
-                    title={
-                        <PanelTitle
-                            icon="svg:hierarchy"
-                            title="Widgets Structure"
-                        />
-                    }
-                />
-            );
-
-            const properties = hasProperties && (
+            const rightPanel = !layoutModels.isPropertiesDialogUsed && (
                 <PropertiesPanel
                     title={
                         <PanelTitle icon="svg:properties" title="Properties" />
                     }
                 />
             );
-
-            let rightPanel;
-            if (widgetsStructure && properties) {
-                rightPanel = (
-                    <Splitter
-                        type="vertical"
-                        sizes="40%|60%"
-                        persistId={storageKeys.rightPanelSplitter}
-                        childrenOverflow="hidden|hidden"
-                        flexLayoutStyle
-                    >
-                        {widgetsStructure}
-                        {properties}
-                    </Splitter>
-                );
-            } else {
-                rightPanel = widgetsStructure || properties;
-            }
 
             return (
                 <div

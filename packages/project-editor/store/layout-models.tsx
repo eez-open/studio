@@ -80,17 +80,18 @@ export class LayoutModels extends AbstractLayoutModels {
     ];
 
     // The "Project Explorer" layout: only the editors are in its FlexLayout
-    // model (rootProjectExplorer), the Project Explorer is on the left and
-    // the Widgets Structure and the Properties on the right of the editors,
-    // separated by the splitters. The Checks, Output, Search and References
-    // panels are in the popup opened from the bottom bar. These are the
-    // localStorage keys of the sizes of the panels, removed by reset().
+    // model (rootProjectExplorer), the Project Explorer is on the left (in
+    // Pages and User Widgets the list above the Widgets Structure) and the
+    // Properties on the right of the editors, separated by the splitters. The
+    // Checks, Output, Search and References panels are in the popup opened
+    // from the bottom bar. These are the localStorage keys of the sizes of
+    // the panels, removed by reset().
     static PROJECT_EXPLORER_LAYOUT_STORAGE_KEYS = {
         splitter: "project-editor/project-explorer-layout/splitter",
         splitterWithoutRightPanel:
             "project-editor/project-explorer-layout/splitter-without-right-panel",
-        rightPanelSplitter:
-            "project-editor/project-explorer-layout/right-panel-splitter",
+        widgetsStructureSplitter:
+            "project-editor/project-explorer-layout/widgets-structure-splitter",
         outputPopupHeight:
             "project-editor/project-explorer-layout/output-popup-height"
     };

@@ -4,6 +4,7 @@ import { observer } from "mobx-react";
 import classNames from "classnames";
 
 import { Icon } from "eez-studio-ui/icon";
+import { Splitter } from "eez-studio-ui/splitter";
 
 import { LayoutModels, NavigationStore, ProjectStore } from "project-editor/store";
 import { ProjectContext } from "project-editor/project/context";
@@ -11,6 +12,7 @@ import { ListNavigation } from "project-editor/ui-components/ListNavigation";
 import { PROJECT_EXPLORER_ICONS } from "project-editor/ui-components/icons";
 
 import { Page } from "project-editor/features/page/page";
+import { PageStructure } from "project-editor/features/page/PagesNavigation";
 import { Action } from "project-editor/features/action/action";
 import {
     Enum,
@@ -60,6 +62,45 @@ const hasFlowSupport = (projectStore: ProjectStore) =>
     projectStore.projectTypeTraits.hasFlowSupport &&
     !projectStore.projectTypeTraits.isIEXT;
 
+// the title on the left of the header of a panel of the "Project Explorer"
+// layout (Widgets Structure and Properties)
+export function PanelTitle({ icon, title }: { icon: string; title: string }) {
+    return (
+        <div className="EezStudio_PanelTitle">
+            <Icon icon={icon} size={20} />
+            <span>{title}</span>
+        </div>
+    );
+}
+
+// the list of the pages or of the user widgets above the Widgets Structure of
+// the page or of the user widget in the active editor, separated by the
+// splitter
+function ListWithWidgetsStructure({ list }: { list: React.ReactNode }) {
+    return (
+        <Splitter
+            type="vertical"
+            sizes="50%|50%"
+            persistId={
+                LayoutModels.PROJECT_EXPLORER_LAYOUT_STORAGE_KEYS
+                    .widgetsStructureSplitter
+            }
+            childrenOverflow="hidden|hidden"
+            flexLayoutStyle
+        >
+            {list}
+            <PageStructure
+                title={
+                    <PanelTitle
+                        icon="svg:hierarchy"
+                        title="Widgets Structure"
+                    />
+                }
+            />
+        </Splitter>
+    );
+}
+
 function getLocalVariables(projectStore: ProjectStore) {
     const editor = projectStore.editorsStore.activeEditor;
     if (editor) {
@@ -78,14 +119,18 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         icon: PROJECT_EXPLORER_ICONS.pages,
         isAvailable: isNotIEXT,
         render: projectStore => (
-            <ListNavigation
-                id="pages"
-                navigationObject={projectStore.project.userPages}
-                selectedObject={
-                    projectStore.navigationStore.selectedUserPageObject
+            <ListWithWidgetsStructure
+                list={
+                    <ListNavigation
+                        id="pages"
+                        navigationObject={projectStore.project.userPages}
+                        selectedObject={
+                            projectStore.navigationStore.selectedUserPageObject
+                        }
+                        editable={!projectStore.runtime}
+                        externalCollection={project => project.userPages}
+                    />
                 }
-                editable={!projectStore.runtime}
-                externalCollection={project => project.userPages}
             />
         )
     },
@@ -95,14 +140,19 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
         icon: PROJECT_EXPLORER_ICONS.userWidgets,
         isAvailable: isNotIEXT,
         render: projectStore => (
-            <ListNavigation
-                id="widgets"
-                navigationObject={projectStore.project.userWidgets}
-                selectedObject={
-                    projectStore.navigationStore.selectedUserWidgetObject
+            <ListWithWidgetsStructure
+                list={
+                    <ListNavigation
+                        id="widgets"
+                        navigationObject={projectStore.project.userWidgets}
+                        selectedObject={
+                            projectStore.navigationStore
+                                .selectedUserWidgetObject
+                        }
+                        editable={!projectStore.runtime}
+                        externalCollection={project => project.userWidgets}
+                    />
                 }
-                editable={!projectStore.runtime}
-                externalCollection={project => project.userWidgets}
             />
         )
     },
