@@ -14,6 +14,14 @@ export interface IFontValues {
     family?: string;
 }
 
+// the id of the tab button of a tab: the id of the tab, the white space
+// replaced with "_" (domId in flexlayout-react)
+const TAB_BUTTON_ID_PREFIX = "flexlayout-tabbutton-";
+
+function getTabButtonId(node: FlexLayout.TabNode) {
+    return TAB_BUTTON_ID_PREFIX + node.getId().replace(/\s/g, "_");
+}
+
 export class FlexLayoutContainer extends React.Component<{
     model: FlexLayout.Model;
     factory: (node: FlexLayout.TabNode) => React.ReactNode;
@@ -29,6 +37,13 @@ export class FlexLayoutContainer extends React.Component<{
         action: FlexLayout.Action
     ) => void;
     font?: IFontValues;
+    // a double click on the tab button, before flexlayout-react handles it
+    // (it renames the tab or maximizes the tabset): stopPropagation on the
+    // event to prevent that
+    onTabDoubleClick?: (
+        node: FlexLayout.TabNode,
+        event: React.MouseEvent<HTMLElement, MouseEvent>
+    ) => void;
 }> {
     onRenderTab = (
         node: FlexLayout.TabNode,
@@ -39,6 +54,38 @@ export class FlexLayoutContainer extends React.Component<{
         }
         if (this.props.onRenderTab) {
             this.props.onRenderTab(node, renderValues);
+        }
+    };
+
+    onDoubleClickCapture = (
+        event: React.MouseEvent<HTMLElement, MouseEvent>
+    ) => {
+        if (!this.props.onTabDoubleClick) {
+            return;
+        }
+
+        const tabButton =
+            event.target instanceof Element
+                ? event.target.closest(`[id^="${TAB_BUTTON_ID_PREFIX}"]`)
+                : null;
+        if (!tabButton) {
+            return;
+        }
+
+        // the tab of this layout (not of a layout inside of one of its tabs)
+        let tabNode: FlexLayout.TabNode | undefined;
+        this.props.model.visitNodes(node => {
+            if (
+                !tabNode &&
+                node instanceof FlexLayout.TabNode &&
+                getTabButtonId(node) == tabButton.id
+            ) {
+                tabNode = node;
+            }
+        });
+
+        if (tabNode) {
+            this.props.onTabDoubleClick(tabNode, event);
         }
     };
 
@@ -56,17 +103,28 @@ export class FlexLayoutContainer extends React.Component<{
         );
 
         const font = this.props.font;
-        if (!font) {
+        if (!font && !this.props.onTabDoubleClick) {
             return layout;
         }
 
         const style: React.CSSProperties = { display: "contents" };
-        if (font.size) {
+        if (font?.size) {
             (style as any)["--flexlayout-font-size"] = font.size;
         }
-        if (font.family) {
+        if (font?.family) {
             (style as any)["--flexlayout-font-family"] = font.family;
         }
-        return <div style={style}>{layout}</div>;
+        return (
+            <div
+                style={style}
+                onDoubleClickCapture={
+                    this.props.onTabDoubleClick
+                        ? this.onDoubleClickCapture
+                        : undefined
+                }
+            >
+                {layout}
+            </div>
+        );
     }
 }

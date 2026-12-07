@@ -386,23 +386,40 @@ const Content = observer(
                     popupMenu([
                         {
                             label: "Keep Tab Open",
-                            click: () => {
-                                runInAction(() => (editor.permanent = true));
-
-                                this.context.editorsStore.tabsModel.doAction(
-                                    FlexLayout.Actions.updateNodeAttributes(
-                                        node.getId(),
-                                        {
-                                            config: editor.getConfig()
-                                        }
-                                    )
-                                );
-                            }
+                            click: () => this.keepTabOpen(editor)
                         }
                     ]);
                 }
             }
         };
+
+        // a double click on the tab of a temporary editor keeps it open (as
+        // the Keep Tab Open of the context menu), on the tab of a permanent
+        // editor it maximizes the tabset as before
+        onTabDoubleClick = (
+            node: FlexLayout.TabNode,
+            event: React.MouseEvent<HTMLElement, MouseEvent>
+        ) => {
+            if (node.getComponent() == "editor") {
+                const editor = this.context.editorsStore.tabIdToEditorMap.get(
+                    node.getId()
+                );
+                if (editor && !editor.permanent) {
+                    event.stopPropagation();
+                    this.keepTabOpen(editor);
+                }
+            }
+        };
+
+        keepTabOpen(editor: Editor) {
+            runInAction(() => (editor.permanent = true));
+
+            this.context.editorsStore.tabsModel.doAction(
+                FlexLayout.Actions.updateNodeAttributes(editor.tabId, {
+                    config: editor.getConfig()
+                })
+            );
+        }
 
         onModelChange = (
             model: FlexLayout.Model,
@@ -487,6 +504,7 @@ const Content = observer(
                     onAuxMouseClick={this.onAuxMouseClick}
                     onContextMenu={this.onContextMenu}
                     onModelChange={this.onModelChange}
+                    onTabDoubleClick={this.onTabDoubleClick}
                     font={{
                         size: "small"
                     }}
