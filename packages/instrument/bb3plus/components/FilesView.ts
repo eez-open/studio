@@ -1918,8 +1918,15 @@ export class FilesView extends BB3PlusView {
                 })
             );
         } else if (looksLikeText(data)) {
+            // Not data.toString("utf8"): from about 1 MB on Node gives an
+            // external string, and the renderer crashes when it goes into the
+            // DOM (Electron 43).
             content.replaceChildren(
-                h("pre", { className: "text" }, data.toString("utf8"))
+                h(
+                    "pre",
+                    { className: "text" },
+                    new TextDecoder("utf-8").decode(data)
+                )
             );
         } else {
             noPreview("A binary file, there is no preview.");
