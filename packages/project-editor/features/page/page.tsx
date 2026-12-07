@@ -74,7 +74,7 @@ import { visitObjects } from "project-editor/core/search";
 import type { LVGLWidget } from "project-editor/lvgl/widgets";
 import { lvglBuildPageTimeline } from "project-editor/flow/timeline";
 import type { ProjectEditorFeature } from "project-editor/store/features";
-import { PAGES_ICON } from "project-editor/ui-components/icons";
+import { PROJECT_EXPLORER_ICONS } from "project-editor/ui-components/icons";
 import { ProjectContext } from "project-editor/project/context";
 import { Property } from "project-editor/ui-components/PropertyGrid/Property";
 import { EezGuiLitePage } from "project-editor/eez-gui-lite/Page";
@@ -392,7 +392,7 @@ export class Page extends Flow {
             createAtStart: true,
             deleteOnScreenUnload: false
         },
-        icon: PAGES_ICON,
+        icon: PROJECT_EXPLORER_ICONS.pages,
         label: (page: Page) => {
             return page.name;
         },
