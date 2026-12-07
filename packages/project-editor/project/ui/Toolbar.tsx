@@ -33,7 +33,7 @@ import { showExportedItemsDialog } from "./ExportedItemsDialog";
 // buttons with a text after the icon (Edit, Run, Debug, Full sim, Check and
 // Build)
 const TOOLBAR_ICON_SIZE = 22;
-const TEXT_BUTTON_ICON_SIZE = 16;
+const TEXT_BUTTON_ICON_SIZE = 20;
 
 ////////////////////////////////////////////////////////////////////////////////
 
