@@ -41,7 +41,13 @@ export const TabView = observer(
             }
         };
 
-        onMouseDown = () => {
+        onMouseDown = (e: React.MouseEvent<HTMLElement>) => {
+            // the middle button closes the tab (onMouseUp) without activating
+            // it (and rendering its content) first, as the close button
+            if (e.button === 1) {
+                return;
+            }
+
             const { tab } = this.props;
             tab.makeActive();
         };
