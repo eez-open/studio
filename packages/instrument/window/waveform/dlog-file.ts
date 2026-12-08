@@ -43,7 +43,9 @@ export enum Unit {
     UNIT_MILLI_VOLT_PP,
     UNIT_AMPER_PP,
     UNIT_MILLI_AMPER_PP,
-    UNIT_MICRO_AMPER_PP
+    UNIT_MICRO_AMPER_PP,
+    UNIT_MICRO_SECOND,
+    UNIT_NANO_SECOND
 }
 
 enum Fields {

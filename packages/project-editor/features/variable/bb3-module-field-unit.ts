@@ -16,12 +16,36 @@ interface BB3ModuleFieldProperties {
     bb3ModuleFieldSampled: boolean | undefined;
     bb3ModuleFieldMaxSampleRate: number | undefined;
     bb3ModuleFieldTrackingRole: string | undefined;
+    bb3ModuleFieldTrace: boolean | undefined;
 }
 
 // The "Module field" switch is on. Without a direction (a check error) the
 // field is built as input-output.
 export function isBB3ModuleField(variable: { bb3ModuleField: boolean | undefined }) {
     return variable.bb3ModuleField === true;
+}
+
+// The most points of a trace (BB3_TRACE_MAX_POINTS in bb3-protocol.h).
+export const BB3_MODULE_FIELD_TRACE_MAX_POINTS = 2048;
+
+// A field that can be a trace: an uint32 output field. BB3+ sets its value to
+// the number of the capture it shows.
+export function isBB3ModuleFieldTraceAllowed(field: {
+    type: string;
+    bb3ModuleFieldDirection: string | undefined;
+}) {
+    return field.type == "uint32" && field.bb3ModuleFieldDirection == "output";
+}
+
+// A trace field (BB3_FIELD_FLAG_TRACE): the Trace switch is on in a field that
+// can be a trace. The module sends a trace of it with each capture, not its
+// value, and the ScopeChart widget draws it.
+export function isBB3ModuleFieldTrace(field: {
+    type: string;
+    bb3ModuleFieldDirection: string | undefined;
+    bb3ModuleFieldTrace: boolean | undefined;
+}) {
+    return field.bb3ModuleFieldTrace === true && isBB3ModuleFieldTraceAllowed(field);
 }
 
 // The type of a field that can be sampled: float, or an integer for the bit
@@ -59,13 +83,14 @@ export function getBB3ModuleFieldItemLabels(variable: {
 }
 
 // The module streams the samples of the field: the Sampled switch is on, the
-// field is not input only, it has a type that can be sampled and the max
-// sample rate is set (the check reports Sampled without it).
+// field is not input only and not a trace, it has a type that can be sampled
+// and the max sample rate is set (the check reports Sampled without it).
 export function isBB3ModuleFieldSampled(variable: BB3ModuleFieldProperties) {
     return (
         isBB3ModuleField(variable) &&
         variable.bb3ModuleFieldSampled === true &&
         variable.bb3ModuleFieldDirection != "input" &&
+        !isBB3ModuleFieldTrace(variable) &&
         isBB3ModuleFieldSampledType(variable.type) &&
         variable.bb3ModuleFieldMaxSampleRate != undefined &&
         variable.bb3ModuleFieldMaxSampleRate > 0

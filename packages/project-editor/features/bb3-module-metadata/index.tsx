@@ -36,7 +36,8 @@ import {
     getBB3ModuleFieldTrackingRoleValue,
     getBB3ModuleFieldUnitValue,
     isBB3ModuleField,
-    isBB3ModuleFieldSampled
+    isBB3ModuleFieldSampled,
+    isBB3ModuleFieldTrace
 } from "project-editor/features/variable/bb3-module-field-unit";
 import {
     getBB3ModuleActionCName,
@@ -52,6 +53,7 @@ import {
     BB3_MODULE_FIELD_FLAG_SAMPLED,
     BB3_MODULE_FIELD_FLAG_COUPLING_FROM_LEADER,
     BB3_MODULE_FIELD_FLAG_COUPLING_FROM_FOLLOWER,
+    BB3_MODULE_FIELD_FLAG_TRACE,
     SCPI_DEFAULT_TIMEOUT_MS,
     SCPI_PARAM_FLAG_CALIBRATION_PASSWORD,
     SCPI_PARAM_FLAG_LIST,
@@ -364,7 +366,7 @@ registerClass("BB3ModuleMetadata", BB3ModuleMetadata);
 // BB3+). BB3+ starts a module only if it is the number BB3+ knows
 // (MODULE_METADATA_VERSION in bb3/module/module-metadata.h): add one when one
 // of them changes.
-export const BB3_MODULE_METADATA_VERSION = 6;
+export const BB3_MODULE_METADATA_VERSION = 7;
 
 // the color of a field without one (TRANSPARENT_COLOR_INDEX of eez-framework)
 const BB3_MODULE_FIELD_NO_COLOR = 0xffff;
@@ -389,7 +391,8 @@ export function writeBB3ModuleMetadata(
     // becomes a custom color of the assets, and the colors are written before
     // the field records
     const fieldColors = metadata.bb3ModuleFields.map(variable =>
-        isBB3ModuleFieldSampled(variable) && variable.bb3ModuleFieldColor
+        (isBB3ModuleFieldSampled(variable) || isBB3ModuleFieldTrace(variable)) &&
+        variable.bb3ModuleFieldColor
             ? getColorIndex(variable.bb3ModuleFieldColor)
             : BB3_MODULE_FIELD_NO_COLOR
     );
@@ -412,6 +415,7 @@ export function writeBB3ModuleMetadata(
         let offset = 0;
         dataBuffer.writeArray(metadata.bb3ModuleFields, (variable, fieldIndex) => {
             const sampled = isBB3ModuleFieldSampled(variable);
+            const trace = isBB3ModuleFieldTrace(variable);
 
             // valueType
             dataBuffer.writeUint16(getValueType(variable.type as ValueType));
@@ -438,7 +442,8 @@ export function writeBB3ModuleMetadata(
                         : 0) |
                     (variable.bb3ModuleFieldDirection == "input-output" && variable.bb3ModuleFieldCoupling == "follower"
                         ? BB3_MODULE_FIELD_FLAG_COUPLING_FROM_FOLLOWER
-                        : 0)
+                        : 0) |
+                    (trace ? BB3_MODULE_FIELD_FLAG_TRACE : 0)
             );
 
             // offset
@@ -494,9 +499,16 @@ export function writeBB3ModuleMetadata(
                     ? variable.bb3ModuleFieldBits ?? BB3_MODULE_FIELD_MAX_BITS
                     : 0
             );
-            // color: the color of a sampled field, the index in the assets
-            // as the widgets have it
+            // color: the color of a sampled field or a trace, the index in
+            // the assets as the widgets have it
             dataBuffer.writeUint16(fieldColors[fieldIndex]);
+            // tracePoints: the number of points of a trace, 0 for the other
+            // fields
+            dataBuffer.writeUint16(
+                trace ? variable.bb3ModuleFieldTracePoints ?? 0 : 0
+            );
+            // reserved1
+            dataBuffer.writeUint16(0);
 
             offset += size;
         })

@@ -111,11 +111,13 @@ import {
     BB3_MODULE_FIELD_DIRECTIONS,
     BB3_MODULE_FIELD_LABEL_MAX_LENGTH,
     BB3_MODULE_FIELD_MAX_BITS,
+    BB3_MODULE_FIELD_TRACE_MAX_POINTS,
     BB3_MODULE_FIELD_TRACKING_ROLES,
     BB3_MODULE_FIELD_UNITS,
     getBB3ModuleFieldItemLabels,
     isBB3ModuleField,
-    isBB3ModuleFieldSampledType
+    isBB3ModuleFieldSampledType,
+    isBB3ModuleFieldTrace
 } from "project-editor/features/variable/bb3-module-field-unit";
 import {
     BB3_MODULE_FIELD_ELEMENT_PROPERTIES,
@@ -472,12 +474,26 @@ function isBB3ModuleFieldStructGroup(variable: Variable) {
     );
 }
 
-// Sampled: a field that the module changes, with a type that can be sampled
+// Sampled: a field that the module changes, with a type that can be sampled,
+// not a trace
 function isBB3ModuleFieldSampledDisabled(object: BB3ModuleFieldObject) {
     return (
         isBB3ModuleFieldPropertyDisabled(object) ||
         object.bb3ModuleFieldDirection == "input" ||
-        !isBB3ModuleFieldSampledType(getBB3ModuleFieldObjectType(object))
+        !isBB3ModuleFieldSampledType(getBB3ModuleFieldObjectType(object)) ||
+        isBB3ModuleFieldTraceOn(object)
+    );
+}
+
+// the Trace switch is on in a field that can be a trace
+function isBB3ModuleFieldTraceOn(object: BB3ModuleFieldObject) {
+    return (
+        !isBB3ModuleFieldPropertyDisabled(object) &&
+        isBB3ModuleFieldTrace({
+            type: getBB3ModuleFieldObjectType(object),
+            bb3ModuleFieldDirection: object.bb3ModuleFieldDirection,
+            bb3ModuleFieldTrace: object.bb3ModuleFieldTrace
+        })
     );
 }
 
@@ -494,7 +510,8 @@ export function makeBB3ModuleFieldProperties(): PropertyInfo[] {
                 bb3ModuleFieldDirection: object.bb3ModuleFieldDirection,
                 bb3ModuleFieldSampled: object.bb3ModuleFieldSampled,
                 bb3ModuleFieldMaxSampleRate: object.bb3ModuleFieldMaxSampleRate,
-                bb3ModuleFieldTrackingRole: object.bb3ModuleFieldTrackingRole
+                bb3ModuleFieldTrackingRole: object.bb3ModuleFieldTrackingRole,
+                bb3ModuleFieldTrace: object.bb3ModuleFieldTrace
             },
             propertyName
         );
@@ -618,6 +635,22 @@ export function makeBB3ModuleFieldProperties(): PropertyInfo[] {
             ],
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
             disabled: disabled("bb3ModuleFieldCoupling")
+        },
+        {
+            name: "bb3ModuleFieldTrace",
+            displayName: "Trace (drawn by the ScopeChart widget)",
+            type: PropertyType.Boolean,
+            checkboxStyleSwitch: true,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: disabled("bb3ModuleFieldTrace")
+        },
+        {
+            name: "bb3ModuleFieldTracePoints",
+            displayName: `Trace points (2 - ${BB3_MODULE_FIELD_TRACE_MAX_POINTS})`,
+            type: PropertyType.Number,
+            isOptional: true,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: disabled("bb3ModuleFieldTracePoints")
         }
     ];
 }
@@ -635,8 +668,42 @@ function isBB3ModuleFieldSampledOnInField(field: BB3ModuleField) {
     return (
         !!field.bb3ModuleFieldSampled &&
         field.bb3ModuleFieldDirection != "input" &&
-        isBB3ModuleFieldSampledType(field.type)
+        isBB3ModuleFieldSampledType(field.type) &&
+        !isBB3ModuleFieldTrace(field)
     );
+}
+
+// the checks of the Trace points and Color of a trace field
+function checkBB3ModuleFieldTrace(
+    field: BB3ModuleField,
+    report: BB3ModuleFieldReport,
+    checkColor: (messages: IMessage[]) => void
+) {
+    const points = field.bb3ModuleFieldTracePoints;
+    if (points == undefined) {
+        report("Trace points not set", "bb3ModuleFieldTracePoints", true);
+    } else if (
+        !(
+            Number.isInteger(points) &&
+            points >= 2 &&
+            points <= BB3_MODULE_FIELD_TRACE_MAX_POINTS
+        )
+    ) {
+        report(
+            `Trace points must be an integer from 2 to ${BB3_MODULE_FIELD_TRACE_MAX_POINTS}`,
+            "bb3ModuleFieldTracePoints"
+        );
+    }
+
+    if (!field.bb3ModuleFieldColor) {
+        report("Color not set", "bb3ModuleFieldColor", true);
+    } else {
+        const messages: IMessage[] = [];
+        checkColor(messages);
+        for (const message of messages) {
+            report(message.text, "bb3ModuleFieldColor");
+        }
+    }
 }
 
 // The checks of the module field properties of a field: a variable outside a
@@ -673,6 +740,10 @@ function checkBB3ModuleFieldProperties(
 
     if (isBB3ModuleFieldSampledOnInField(field)) {
         checkBB3ModuleFieldSampled(project, field, report, checkColor);
+    }
+
+    if (isBB3ModuleFieldTrace(field)) {
+        checkBB3ModuleFieldTrace(field, report, checkColor);
     }
 
     if (
@@ -953,6 +1024,8 @@ export class BB3ModuleFieldValue extends EezObject {
     bb3ModuleFieldChannel: number | undefined;
     bb3ModuleFieldTrackingRole: string | undefined;
     bb3ModuleFieldCoupling: string | undefined;
+    bb3ModuleFieldTrace: boolean | undefined;
+    bb3ModuleFieldTracePoints: number | undefined;
 
     static classInfo: ClassInfo = {
         properties: [
@@ -963,7 +1036,9 @@ export class BB3ModuleFieldValue extends EezObject {
             ...BB3_MODULE_FIELD_ELEMENT_PROPERTIES.map(name => ({
                 name,
                 type:
-                    name == "persistent" || name == "bb3ModuleFieldSampled"
+                    name == "persistent" ||
+                    name == "bb3ModuleFieldSampled" ||
+                    name == "bb3ModuleFieldTrace"
                         ? PropertyType.Boolean
                         : name == "defaultValue" || name == "bb3ModuleFieldLabel"
                         ? PropertyType.String
@@ -1001,7 +1076,9 @@ export class BB3ModuleFieldValue extends EezObject {
             bb3ModuleFieldBits: observable,
             bb3ModuleFieldChannel: observable,
             bb3ModuleFieldTrackingRole: observable,
-            bb3ModuleFieldCoupling: observable
+            bb3ModuleFieldCoupling: observable,
+            bb3ModuleFieldTrace: observable,
+            bb3ModuleFieldTracePoints: observable
         });
     }
 }
@@ -1062,6 +1139,11 @@ export class Variable extends EezObject {
     // module with this role ("leader" or "follower") to the field with the
     // same name in the other one (BB3_FIELD_FLAG_COUPLING_FROM_...)
     bb3ModuleFieldCoupling: string | undefined;
+    // an uint32 output field that is a trace (BB3_FIELD_FLAG_TRACE): the module
+    // sends a trace of this many points with each capture, not its value; BB3+
+    // sets the value to the number of the capture it shows
+    bb3ModuleFieldTrace: boolean | undefined;
+    bb3ModuleFieldTracePoints: number | undefined;
     // a group: the module field properties set per field (the others come
     // from the members of the structure, for an array of a scalar from the
     // variable)
@@ -1116,6 +1198,8 @@ export class Variable extends EezObject {
             bb3ModuleFieldMax: observable,
             bb3ModuleFieldUpdatePeriod: observable,
             bb3ModuleFieldCoupling: observable,
+            bb3ModuleFieldTrace: observable,
+            bb3ModuleFieldTracePoints: observable,
             bb3ModuleFieldValues: observable,
             bb3ScriptLabel: observable,
             bb3ScriptUnit: observable,
@@ -1391,6 +1475,9 @@ export class Variable extends EezObject {
                                 SAMPLED
                             </span>
                         )}
+                    {isBB3ModuleFieldTraceOn(variable) && (
+                        <span className="EezStudio_ListLabel_Badge">TRACE</span>
+                    )}
                     <span>{variable.name}</span>
                     <em
                         className="font-monospace"
@@ -2212,6 +2299,8 @@ export class StructureField extends EezObject implements IStructureField {
     bb3ModuleFieldMax: number | undefined;
     bb3ModuleFieldUpdatePeriod: number | undefined;
     bb3ModuleFieldCoupling: string | undefined;
+    bb3ModuleFieldTrace: boolean | undefined;
+    bb3ModuleFieldTracePoints: number | undefined;
 
     static classInfo: ClassInfo = {
         properties: [
@@ -2393,7 +2482,9 @@ export class StructureField extends EezObject implements IStructureField {
             bb3ModuleFieldMin: observable,
             bb3ModuleFieldMax: observable,
             bb3ModuleFieldUpdatePeriod: observable,
-            bb3ModuleFieldCoupling: observable
+            bb3ModuleFieldCoupling: observable,
+            bb3ModuleFieldTrace: observable,
+            bb3ModuleFieldTracePoints: observable
         });
     }
 }

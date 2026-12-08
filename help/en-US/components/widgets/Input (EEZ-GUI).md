@@ -40,6 +40,8 @@ If `Input type` is set to `Number` then this property defines the unit that will
 
 If `Input type` is set to `Number` then this property defines the unit in which the number is shown in the Widget, as an expression with the name of a unit, e.g. `"mA"`. The number is shown with the decimals of `Precision` in that unit, and it is not scaled to another unit, e.g. with `Unit` set to `A`, `Precision` to `0.001` and `Display unit` to `"mA"`, the number `0.123` is shown as `123 mA`. If not set, the number is shown in `Unit`. The number is still entered in `Unit`.
 
+Set it to `"auto"` to show the number in the unit that fits it, with as many decimals as it needs, e.g. a timebase with `Unit` set to `s`: `0.0005` is shown as `500 us` and `0.00000002` as `20 ns`. `Precision` is then used only to enter the number and as the encoder step.
+
 ## Info
 
 If `Input type` is set to `Number` then this property is a text (an expression) that describes the number, e.g. `"Output voltage"`. The firmware can show it while the number is entered, e.g. the number keypad of BB3+ shows it in its info line, before the range `[Min - Max]`.

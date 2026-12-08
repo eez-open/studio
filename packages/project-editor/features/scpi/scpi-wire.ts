@@ -55,6 +55,9 @@ export const BB3_MODULE_FIELD_FLAG_SAMPLED = 1 << 1;
 // field with the same name in the other module of the pair
 export const BB3_MODULE_FIELD_FLAG_COUPLING_FROM_LEADER = 1 << 4;
 export const BB3_MODULE_FIELD_FLAG_COUPLING_FROM_FOLLOWER = 1 << 5;
+// a trace field: the module sends a trace of it with each capture, not its
+// value, see "Traces" in modules/interface/docs/module_protocol.md
+export const BB3_MODULE_FIELD_FLAG_TRACE = 1 << 6;
 
 export const SCPI_ENUM_INDEX_NONE = 0xffff;
 

@@ -64,7 +64,9 @@ const UNIT_NAMES = [
     "mVpp",
     "App",
     "mApp",
-    "uApp"
+    "uApp",
+    "us",
+    "ns"
 ];
 
 export function getUnitName(unit: number) {

@@ -37,7 +37,10 @@ import {
 } from "project-editor/features/variable/value-type";
 import { evalConstantExpression } from "project-editor/flow/expression";
 import { BB3_MODULE_METADATA_VERSION } from "project-editor/features/bb3-module-metadata";
-import { isBB3ModuleFieldSampled } from "project-editor/features/variable/bb3-module-field-unit";
+import {
+    isBB3ModuleFieldSampled,
+    isBB3ModuleFieldTrace
+} from "project-editor/features/variable/bb3-module-field-unit";
 import {
     type BB3ModuleField,
     getBB3ModuleCEnums,
@@ -134,6 +137,9 @@ function getFieldComment(field: BB3ModuleField) {
     }
     if (isBB3ModuleFieldSampled(field)) {
         parts.push(`sampled up to ${field.bb3ModuleFieldMaxSampleRate} S/s`);
+    }
+    if (isBB3ModuleFieldTrace(field)) {
+        parts.push(`trace of ${field.bb3ModuleFieldTracePoints} points`);
     }
     return parts.join(", ");
 }
@@ -508,6 +514,10 @@ function buildDef(project: Project, fields: BB3ModuleField[]) {
         if (isBB3ModuleFieldSampled(field)) {
             flags.push("BB3_FIELD_FLAG_SAMPLED");
         }
+        const trace = isBB3ModuleFieldTrace(field);
+        if (trace) {
+            flags.push("BB3_FIELD_FLAG_TRACE");
+        }
         const hasMin = field.bb3ModuleFieldMin != undefined && field.type != "boolean";
         const hasMax = field.bb3ModuleFieldMax != undefined && field.type != "boolean";
         if (hasMin) {
@@ -531,7 +541,7 @@ function buildDef(project: Project, fields: BB3ModuleField[]) {
             : "{ 0 }";
 
         const period =
-            field.bb3ModuleFieldUpdatePeriod && field.bb3ModuleFieldUpdatePeriod > 0
+            !trace && field.bb3ModuleFieldUpdatePeriod && field.bb3ModuleFieldUpdatePeriod > 0
                 ? Math.round(field.bb3ModuleFieldUpdatePeriod)
                 : 0;
 

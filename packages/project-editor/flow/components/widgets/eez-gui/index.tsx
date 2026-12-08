@@ -107,6 +107,7 @@ import {
     WIDGET_TYPE_TEXT,
     WIDGET_TYPE_RECTANGLE,
     WIDGET_TYPE_SPACER,
+    WIDGET_TYPE_SCOPE_CHART,
     WIDGET_TYPE_BITMAP
 } from "project-editor/flow/components/component-types";
 import {
@@ -146,7 +147,10 @@ const BAR_GRAPH_DO_NOT_DISPLAY_VALUE = 1 << 4;
 
 import { isArray } from "eez-studio-shared/util";
 import type { IMenuItem } from "project-editor/core/menu";
-import { isBB3ModuleFieldSampled } from "project-editor/features/variable/bb3-module-field-unit";
+import {
+    isBB3ModuleFieldSampled,
+    isBB3ModuleFieldTrace
+} from "project-editor/features/variable/bb3-module-field-unit";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -2662,6 +2666,428 @@ export class YTChartWidget extends Widget {
 }
 
 registerClass("YTChartWidget", YTChartWidget);
+
+////////////////////////////////////////////////////////////////////////////////
+
+// trace fields of the module project (BB3 module fields with Trace on)
+function getTraceBB3ModuleFields(object: IEezObject) {
+    const bb3ModuleMetadata = ProjectEditor.getProject(object).bb3ModuleMetadata;
+    if (!bb3ModuleMetadata) {
+        return [];
+    }
+    return bb3ModuleMetadata.bb3ModuleFields.filter(variable =>
+        isBB3ModuleFieldTrace(variable)
+    );
+}
+
+// the expressions of a trace or a marker of the ScopeChart widget
+function checkScopeChartExpressions(
+    object: IEezObject,
+    propertyNames: string[],
+    messages: IMessage[]
+) {
+    const widget = getParent(getParent(object)!)! as ScopeChartWidget;
+    for (const propertyName of propertyNames) {
+        try {
+            checkExpression(widget, (object as any)[propertyName]);
+        } catch (err) {
+            messages.push(
+                new Message(
+                    MessageType.ERROR,
+                    `Invalid expression: ${err}`,
+                    getChildOfObject(object, propertyName)
+                )
+            );
+        }
+    }
+}
+
+class ScopeChartTrace extends EezObject {
+    field: string;
+    // empty: the color of the field (BB3 module field Color)
+    color: string | undefined;
+    visible: string;
+
+    static classInfo: ClassInfo = {
+        listLabel: (trace: ScopeChartTrace) => trace.field || "",
+        properties: [
+            {
+                name: "field",
+                displayName: "Trace field",
+                type: PropertyType.Enum,
+                enumItems: (trace: ScopeChartTrace) =>
+                    getTraceBB3ModuleFields(trace).map(variable => ({
+                        id: variable.name
+                    }))
+            },
+            {
+                name: "color",
+                displayName: "Color (empty: the color of the field)",
+                type: PropertyType.ThemedColor,
+                propertyGridGroup: specificGroup
+            },
+            makeExpressionProperty(
+                {
+                    name: "visible",
+                    type: PropertyType.MultilineText
+                },
+                "boolean"
+            )
+        ],
+        check: (trace: ScopeChartTrace, messages: IMessage[]) => {
+            if (!trace.field) {
+                messages.push(propertyNotSetMessage(trace, "field"));
+            } else if (
+                !getTraceBB3ModuleFields(trace).find(
+                    variable => variable.name == trace.field
+                )
+            ) {
+                messages.push(
+                    new Message(
+                        MessageType.ERROR,
+                        `"${trace.field}" is not a trace field (an uint32 output BB3 module field with "Trace" turned on)`,
+                        getChildOfObject(trace, "field")
+                    )
+                );
+            }
+
+            checkModuleColorProperty(trace, "color", messages);
+
+            checkScopeChartExpressions(trace, ["visible"], messages);
+        },
+        defaultValue: {
+            visible: "true"
+        }
+    };
+
+    override makeEditable() {
+        super.makeEditable();
+
+        makeObservable(this, {
+            field: observable,
+            color: observable,
+            visible: observable
+        });
+    }
+}
+
+// ScopeChartMarker.side, the values are the SCOPE_CHART_MARKER_SIDE_... of
+// the framework (scope_chart_widget.h)
+const SCOPE_CHART_MARKER_SIDES = [
+    { id: "left", label: "Left (position up from the middle)", value: 0 },
+    { id: "right", label: "Right (position up from the middle)", value: 1 },
+    { id: "top", label: "Top (position right from the middle)", value: 2 },
+    { id: "bottom", label: "Bottom (position right from the middle)", value: 3 }
+];
+
+// SCOPE_CHART_MARKER_FLAG_LINE
+const SCOPE_CHART_MARKER_FLAG_LINE = 1;
+
+class ScopeChartMarker extends EezObject {
+    side: string;
+    position: string;
+    color: string;
+    label: string;
+    line: boolean;
+    visible: string;
+
+    static classInfo: ClassInfo = {
+        listLabel: (marker: ScopeChartMarker) =>
+            `${marker.label || ""} (${marker.side || ""})`,
+        properties: [
+            {
+                name: "side",
+                type: PropertyType.Enum,
+                enumItems: SCOPE_CHART_MARKER_SIDES.map(side => ({
+                    id: side.id,
+                    label: side.label
+                }))
+            },
+            makeExpressionProperty(
+                {
+                    name: "position",
+                    displayName: "Position (divisions from the middle)",
+                    type: PropertyType.MultilineText
+                },
+                "float"
+            ),
+            {
+                name: "color",
+                type: PropertyType.ThemedColor,
+                propertyGridGroup: specificGroup
+            },
+            {
+                name: "label",
+                type: PropertyType.String
+            },
+            {
+                name: "line",
+                displayName: "Line across the chart",
+                type: PropertyType.Boolean,
+                checkboxStyleSwitch: true
+            },
+            makeExpressionProperty(
+                {
+                    name: "visible",
+                    type: PropertyType.MultilineText
+                },
+                "boolean"
+            )
+        ],
+        check: (marker: ScopeChartMarker, messages: IMessage[]) => {
+            if (!SCOPE_CHART_MARKER_SIDES.find(side => side.id == marker.side)) {
+                messages.push(propertyNotSetMessage(marker, "side"));
+            }
+
+            if (!marker.color) {
+                messages.push(propertyNotSetMessage(marker, "color"));
+            }
+            checkModuleColorProperty(marker, "color", messages);
+
+            checkScopeChartExpressions(
+                marker,
+                ["position", "visible"],
+                messages
+            );
+        },
+        defaultValue: {
+            side: "left",
+            position: "0",
+            label: "",
+            line: false,
+            visible: "true"
+        }
+    };
+
+    override makeEditable() {
+        super.makeEditable();
+
+        makeObservable(this, {
+            side: observable,
+            position: observable,
+            color: observable,
+            label: observable,
+            line: observable,
+            visible: observable
+        });
+    }
+}
+
+// The most divisions across or down the ScopeChart widget.
+const SCOPE_CHART_MAX_DIVISIONS = 50;
+
+// The screen of an oscilloscope: a graticule of divisions, the traces of the
+// trace fields of the module (the shown capture, sent by the module) and the
+// markers at the edges.
+export class ScopeChartWidget extends Widget {
+    horizontalDivisions: number;
+    verticalDivisions: number;
+    traces: ScopeChartTrace[];
+    markers: ScopeChartMarker[];
+
+    static classInfo = makeDerivedClassInfo(Widget.classInfo, {
+        enabledInComponentPalette: (
+            projectType: ProjectType,
+            projectStore?: ProjectStore
+        ) =>
+            projectType !== ProjectType.LVGL &&
+            projectType !== ProjectType.DASHBOARD &&
+            projectType !== ProjectType.EEZ_GUI_LITE &&
+            !!projectStore?.project.bb3ModuleMetadata,
+
+        componentPaletteGroupName: "!1Visualiser",
+
+        flowComponentId: WIDGET_TYPE_SCOPE_CHART,
+
+        properties: [
+            Object.assign(makeDataPropertyInfo("data"), {
+                hideInPropertyGrid: true
+            }),
+            {
+                name: "horizontalDivisions",
+                type: PropertyType.Number,
+                propertyGridGroup: specificGroup
+            },
+            {
+                name: "verticalDivisions",
+                type: PropertyType.Number,
+                propertyGridGroup: specificGroup
+            },
+            {
+                name: "traces",
+                type: PropertyType.Array,
+                typeClass: ScopeChartTrace,
+                propertyGridGroup: specificGroup,
+                partOfNavigation: false,
+                enumerable: false,
+                defaultValue: []
+            },
+            {
+                name: "markers",
+                type: PropertyType.Array,
+                typeClass: ScopeChartMarker,
+                propertyGridGroup: specificGroup,
+                partOfNavigation: false,
+                enumerable: false,
+                defaultValue: []
+            }
+        ],
+
+        defaultValue: {
+            left: 0,
+            top: 0,
+            width: 500,
+            height: 400,
+            horizontalDivisions: 10,
+            verticalDivisions: 8,
+            traces: [],
+            markers: []
+        },
+
+        icon: (
+            <svg
+                viewBox="0 0 24 24"
+                strokeWidth="2"
+                stroke="currentColor"
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+            >
+                <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
+                <rect x="3" y="4" width="18" height="16" rx="1"></rect>
+                <line x1="12" y1="4" x2="12" y2="20" strokeWidth="0.75"></line>
+                <line x1="3" y1="12" x2="21" y2="12" strokeWidth="0.75"></line>
+                <polyline points="5 15 8 15 8 8 12 8 12 15 16 15 16 8 19 8"></polyline>
+            </svg>
+        ),
+
+        check: (object: ScopeChartWidget, messages: IMessage[]) => {
+            if (!getProject(object).bb3ModuleMetadata) {
+                messages.push(
+                    new Message(
+                        MessageType.ERROR,
+                        "ScopeChart widget is supported only in the module projects",
+                        object
+                    )
+                );
+            }
+
+            for (const propertyName of [
+                "horizontalDivisions",
+                "verticalDivisions"
+            ]) {
+                const value = (object as any)[propertyName];
+                if (
+                    !Number.isInteger(value) ||
+                    value < 1 ||
+                    value > SCOPE_CHART_MAX_DIVISIONS
+                ) {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            `Must be an integer from 1 to ${SCOPE_CHART_MAX_DIVISIONS}`,
+                            getChildOfObject(object, propertyName)
+                        )
+                    );
+                }
+            }
+        }
+    });
+
+    override makeEditable() {
+        super.makeEditable();
+
+        makeObservable(this, {
+            horizontalDivisions: observable,
+            verticalDivisions: observable,
+            traces: observable,
+            markers: observable
+        });
+    }
+
+    buildFlowWidgetSpecific(assets: Assets, dataBuffer: DataBuffer) {
+        const getDivisions = (value: number) =>
+            Number.isInteger(value) &&
+            value >= 1 &&
+            value <= SCOPE_CHART_MAX_DIVISIONS
+                ? value
+                : 0;
+
+        // horizontalDivisions, verticalDivisions (0: the default)
+        dataBuffer.writeUint8(getDivisions(this.horizontalDivisions));
+        dataBuffer.writeUint8(getDivisions(this.verticalDivisions));
+
+        // component index
+        dataBuffer.writeUint16(assets.getComponentIndex(this));
+    }
+
+    buildFlowComponentSpecific(assets: Assets, dataBuffer: DataBuffer) {
+        const bb3ModuleMetadata = assets.projectStore.project.bb3ModuleMetadata;
+
+        const getColor = (colorValue: string | undefined) => {
+            const color = colorValue
+                ? assets.getColorIndexFromColorValue(colorValue)
+                : NaN;
+            return isNaN(color) ? 0 : color;
+        };
+
+        // traces
+        dataBuffer.writeArray(this.traces, trace => {
+            // fieldIndex
+            const fieldIndex = bb3ModuleMetadata
+                ? bb3ModuleMetadata.getBB3ModuleFieldIndex(trace.field)
+                : -1;
+            dataBuffer.writeUint16(fieldIndex != -1 ? fieldIndex : 0);
+
+            // color: its own, else the color of the field
+            dataBuffer.writeUint16(
+                getColor(
+                    trace.color ||
+                        bb3ModuleMetadata?.bb3ModuleFields.find(
+                            variable => variable.name == trace.field
+                        )?.bb3ModuleFieldColor
+                )
+            );
+
+            // visible
+            dataBuffer.writeObjectOffset(() =>
+                buildExpression(assets, dataBuffer, this, trace.visible)
+            );
+        });
+
+        // markers
+        dataBuffer.writeArray(this.markers, marker => {
+            // side
+            const side = SCOPE_CHART_MARKER_SIDES.find(
+                side => side.id == marker.side
+            );
+            dataBuffer.writeUint8(side ? side.value : 0);
+
+            // flags
+            dataBuffer.writeUint8(
+                marker.line ? SCOPE_CHART_MARKER_FLAG_LINE : 0
+            );
+
+            // color
+            dataBuffer.writeUint16(getColor(marker.color));
+
+            // label
+            dataBuffer.writeStringPtr(marker.label || "");
+
+            // position
+            dataBuffer.writeObjectOffset(() =>
+                buildExpression(assets, dataBuffer, this, marker.position)
+            );
+
+            // visible
+            dataBuffer.writeObjectOffset(() =>
+                buildExpression(assets, dataBuffer, this, marker.visible)
+            );
+        });
+    }
+}
+
+registerClass("ScopeChartWidget", ScopeChartWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
