@@ -49,7 +49,7 @@ const WHEEL_PIXELS_PER_STEP = 100;
 const USER_SWITCHES = [
     "User switch 1: the main menu",
     "User switch 2: the slot view settings",
-    "User switch 3: the debug info",
+    "User switch 3: the module settings of the first slot shown (clicked again within 2 s: the next slot)",
     "User switch 4: the user switch action (a long press chooses it; with the encoder switch pressed it stops the script)"
 ];
 
