@@ -366,7 +366,7 @@ registerClass("BB3ModuleMetadata", BB3ModuleMetadata);
 // BB3+). BB3+ starts a module only if it is the number BB3+ knows
 // (MODULE_METADATA_VERSION in bb3/module/module-metadata.h): add one when one
 // of them changes.
-export const BB3_MODULE_METADATA_VERSION = 7;
+export const BB3_MODULE_METADATA_VERSION = 8;
 
 // the color of a field without one (TRANSPARENT_COLOR_INDEX of eez-framework)
 const BB3_MODULE_FIELD_NO_COLOR = 0xffff;
@@ -420,30 +420,25 @@ export function writeBB3ModuleMetadata(
             // valueType
             dataBuffer.writeUint16(getValueType(variable.type as ValueType));
 
-            // direction
-            const BB3_MODULE_FIELD_DIRECTION_INPUT = 0;
-            const BB3_MODULE_FIELD_DIRECTION_OUTPUT = 1;
-            const BB3_MODULE_FIELD_DIRECTION_INPUT_OUTPUT = 2;
-            dataBuffer.writeUint8(
-                variable.bb3ModuleFieldDirection == "input"
-                    ? BB3_MODULE_FIELD_DIRECTION_INPUT
-                    : variable.bb3ModuleFieldDirection == "output"
-                      ? BB3_MODULE_FIELD_DIRECTION_OUTPUT
-                      : BB3_MODULE_FIELD_DIRECTION_INPUT_OUTPUT
-            );
-
             // flags
             const maxSampleRate = getBB3ModuleFieldMaxSampleRate(variable);
             dataBuffer.writeUint8(
                 (variable.persistent ? BB3_MODULE_FIELD_FLAG_PERSISTENT : 0) |
                     (maxSampleRate > 0 ? BB3_MODULE_FIELD_FLAG_SAMPLED : 0) |
-                    (variable.bb3ModuleFieldDirection == "input-output" && variable.bb3ModuleFieldCoupling == "leader"
+                    (variable.bb3ModuleFieldCoupling == "leader"
                         ? BB3_MODULE_FIELD_FLAG_COUPLING_FROM_LEADER
                         : 0) |
-                    (variable.bb3ModuleFieldDirection == "input-output" && variable.bb3ModuleFieldCoupling == "follower"
+                    (variable.bb3ModuleFieldCoupling == "follower"
                         ? BB3_MODULE_FIELD_FLAG_COUPLING_FROM_FOLLOWER
                         : 0) |
                     (trace ? BB3_MODULE_FIELD_FLAG_TRACE : 0)
+            );
+            // channel: the module channel of a sampled field or a field with
+            // a tracking role
+            dataBuffer.writeUint8(
+                hasBB3ModuleFieldChannel(variable)
+                    ? variable.bb3ModuleFieldChannel ?? 0
+                    : 0
             );
 
             // offset
@@ -461,13 +456,15 @@ export function writeBB3ModuleMetadata(
 
             // unit
             dataBuffer.writeUint16(getBB3ModuleFieldUnitValue(variable.bb3ModuleFieldUnit));
-            // reserved0
-            dataBuffer.writeUint8(0);
-            // channel: the module channel of a sampled field or a field with
-            // a tracking role
+            // trackingRole (BB3_TRACKING_ROLE_...)
             dataBuffer.writeUint8(
-                hasBB3ModuleFieldChannel(variable)
-                    ? variable.bb3ModuleFieldChannel ?? 0
+                getBB3ModuleFieldTrackingRoleValue(variable.bb3ModuleFieldTrackingRole)
+            );
+            // bits: the number of bits of a sampled bit field (an integer
+            // field), 0 for the other fields
+            dataBuffer.writeUint8(
+                sampled && isIntegerType(variable.type)
+                    ? variable.bb3ModuleFieldBits ?? BB3_MODULE_FIELD_MAX_BITS
                     : 0
             );
 
@@ -484,21 +481,6 @@ export function writeBB3ModuleMetadata(
                     : 0;
             dataBuffer.writeFloat(resolution);
 
-            // trackingRole (BB3_TRACKING_ROLE_...)
-            dataBuffer.writeUint8(
-                variable.bb3ModuleFieldDirection != "output"
-                    ? getBB3ModuleFieldTrackingRoleValue(
-                          variable.bb3ModuleFieldTrackingRole
-                      )
-                    : 0
-            );
-            // bits: the number of bits of a sampled bit field (an integer
-            // field), 0 for the other fields
-            dataBuffer.writeUint8(
-                sampled && isIntegerType(variable.type)
-                    ? variable.bb3ModuleFieldBits ?? BB3_MODULE_FIELD_MAX_BITS
-                    : 0
-            );
             // color: the color of a sampled field or a trace, the index in
             // the assets as the widgets have it
             dataBuffer.writeUint16(fieldColors[fieldIndex]);
@@ -507,8 +489,6 @@ export function writeBB3ModuleMetadata(
             dataBuffer.writeUint16(
                 trace ? variable.bb3ModuleFieldTracePoints ?? 0 : 0
             );
-            // reserved1
-            dataBuffer.writeUint16(0);
 
             offset += size;
         })

@@ -1,26 +1,16 @@
 import { isIntegerType } from "project-editor/features/variable/value-type";
 
-// Direction of a BB3 module field: who changes it (input: BB3+, output: the
-// module, input-output: both).
-export const BB3_MODULE_FIELD_DIRECTIONS = [
-    { id: "input", label: "Input" },
-    { id: "output", label: "Output" },
-    { id: "input-output", label: "Input-output" }
-];
-
 // The properties of a variable that say what kind of BB3 module field it is.
 interface BB3ModuleFieldProperties {
     type: string;
     bb3ModuleField: boolean | undefined;
-    bb3ModuleFieldDirection: string | undefined;
     bb3ModuleFieldSampled: boolean | undefined;
     bb3ModuleFieldMaxSampleRate: number | undefined;
     bb3ModuleFieldTrackingRole: string | undefined;
     bb3ModuleFieldTrace: boolean | undefined;
 }
 
-// The "Module field" switch is on. Without a direction (a check error) the
-// field is built as input-output.
+// The "Module field" switch is on.
 export function isBB3ModuleField(variable: { bb3ModuleField: boolean | undefined }) {
     return variable.bb3ModuleField === true;
 }
@@ -28,13 +18,10 @@ export function isBB3ModuleField(variable: { bb3ModuleField: boolean | undefined
 // The most points of a trace (BB3_TRACE_MAX_POINTS in bb3-protocol.h).
 export const BB3_MODULE_FIELD_TRACE_MAX_POINTS = 2048;
 
-// A field that can be a trace: an uint32 output field. BB3+ sets its value to
-// the number of the capture it shows.
-export function isBB3ModuleFieldTraceAllowed(field: {
-    type: string;
-    bb3ModuleFieldDirection: string | undefined;
-}) {
-    return field.type == "uint32" && field.bb3ModuleFieldDirection == "output";
+// A field that can be a trace: an uint32 field. BB3+ sets its value to the
+// number of the capture it shows.
+export function isBB3ModuleFieldTraceAllowed(field: { type: string }) {
+    return field.type == "uint32";
 }
 
 // A trace field (BB3_FIELD_FLAG_TRACE): the Trace switch is on in a field that
@@ -42,7 +29,6 @@ export function isBB3ModuleFieldTraceAllowed(field: {
 // value, and the ScopeChart widget draws it.
 export function isBB3ModuleFieldTrace(field: {
     type: string;
-    bb3ModuleFieldDirection: string | undefined;
     bb3ModuleFieldTrace: boolean | undefined;
 }) {
     return field.bb3ModuleFieldTrace === true && isBB3ModuleFieldTraceAllowed(field);
@@ -83,13 +69,12 @@ export function getBB3ModuleFieldItemLabels(variable: {
 }
 
 // The module streams the samples of the field: the Sampled switch is on, the
-// field is not input only and not a trace, it has a type that can be sampled
-// and the max sample rate is set (the check reports Sampled without it).
+// field is not a trace, it has a type that can be sampled and the max sample
+// rate is set (the check reports Sampled without it).
 export function isBB3ModuleFieldSampled(variable: BB3ModuleFieldProperties) {
     return (
         isBB3ModuleField(variable) &&
         variable.bb3ModuleFieldSampled === true &&
-        variable.bb3ModuleFieldDirection != "input" &&
         !isBB3ModuleFieldTrace(variable) &&
         isBB3ModuleFieldSampledType(variable.type) &&
         variable.bb3ModuleFieldMaxSampleRate != undefined &&
@@ -179,7 +164,6 @@ export function getBB3ModuleFieldTrackingRoleValue(role: string | undefined) {
 export function hasBB3ModuleFieldChannel(variable: BB3ModuleFieldProperties) {
     const hasTrackingRole =
         isBB3ModuleField(variable) &&
-        variable.bb3ModuleFieldDirection != "output" &&
         !!variable.bb3ModuleFieldTrackingRole &&
         variable.bb3ModuleFieldTrackingRole != "none";
     return isBB3ModuleFieldSampled(variable) || hasTrackingRole;

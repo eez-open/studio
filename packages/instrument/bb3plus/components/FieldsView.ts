@@ -8,10 +8,8 @@ import {
     formatFieldValue,
     formatFieldNumber,
     getFieldTypeName,
-    getFieldDirectionName,
     getUnitName,
     isFieldFloat,
-    isFieldSettable,
     formatNumber,
     FIELD_FLAG_PERSISTENT,
     FIELD_FLAG_SAMPLED
@@ -201,6 +199,12 @@ class SlotSection {
     // the rows that pass the filter
     visibleCount = 0;
 
+    // the fields of a module can be set (DEBUg:MODule:FIELd), the BB3+ fields
+    // can't
+    private get fieldsSettable() {
+        return this.slot != BB3_SLOT;
+    }
+
     constructor(
         private view: FieldsView,
         public slot: number,
@@ -342,11 +346,6 @@ class SlotSection {
                         { className: "muted" },
                         getFieldTypeName(field.type)
                     ),
-                    h(
-                        "td",
-                        { className: "muted" },
-                        getFieldDirectionName(field.direction)
-                    ),
                     h("td", { className: "flags" }, ...createFlags(field)),
                     h("td", { className: "muted" }, getSampled(field))
                 ),
@@ -356,7 +355,7 @@ class SlotSection {
                 editing: false,
                 visible: true
             };
-            if (isFieldSettable(field)) {
+            if (this.fieldsSettable) {
                 valueCell.addEventListener("dblclick", () =>
                     this.startEdit(row)
                 );
@@ -382,7 +381,6 @@ class SlotSection {
                         "Double click a value of a field the module accepts to set it"
                     ),
                     columnTitle("Type"),
-                    columnTitle("Dir", "Direction"),
                     columnTitle(
                         "Flags",
                         "P: persistent (saved in the profiles), S: sampled (streamed)"
@@ -491,7 +489,7 @@ class SlotSection {
                 }
             }
 
-            const rowSettable = settable && isFieldSettable(row.field);
+            const rowSettable = settable && this.fieldsSettable;
             if (row.valueCell.classList.contains("settable") != rowSettable) {
                 setClass(row.valueCell, "settable", rowSettable);
                 row.valueCell.title = rowSettable ? "Double click to set" : "";

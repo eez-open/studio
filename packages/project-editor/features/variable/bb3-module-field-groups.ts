@@ -39,7 +39,6 @@ import { getName, NamingConvention } from "project-editor/project/assets";
 
 // The module field properties, the ones a field in a group can have per field.
 export const BB3_MODULE_FIELD_ELEMENT_PROPERTIES = [
-    "bb3ModuleFieldDirection",
     "bb3ModuleFieldUnit",
     "bb3ModuleFieldResolution",
     "bb3ModuleFieldMin",
@@ -71,7 +70,6 @@ export interface BB3ModuleField {
     bb3ModuleField: boolean | undefined;
     defaultValue: string;
     persistent: boolean;
-    bb3ModuleFieldDirection: "input" | "output" | "input-output" | undefined;
     bb3ModuleFieldUnit: string | undefined;
     bb3ModuleFieldResolution: number | undefined;
     bb3ModuleFieldSampled: boolean | undefined;
@@ -102,7 +100,6 @@ export interface BB3ModuleField {
 // scalar type).
 export interface BB3ModuleFieldRuleValues {
     type: string;
-    bb3ModuleFieldDirection: string | undefined;
     bb3ModuleFieldSampled: boolean | undefined;
     bb3ModuleFieldMaxSampleRate: number | undefined;
     bb3ModuleFieldTrackingRole: string | undefined;
@@ -117,10 +114,7 @@ export function isBB3ModuleFieldPropertyUnused(
     propertyName: string
 ) {
     const traceOn = isBB3ModuleFieldTrace(field);
-    const sampledUnused =
-        field.bb3ModuleFieldDirection == "input" ||
-        !isBB3ModuleFieldSampledType(field.type) ||
-        traceOn;
+    const sampledUnused = !isBB3ModuleFieldSampledType(field.type) || traceOn;
     const sampledOn = !sampledUnused && !!field.bb3ModuleFieldSampled;
 
     switch (propertyName) {
@@ -129,13 +123,9 @@ export function isBB3ModuleFieldPropertyUnused(
             return !isBB3ModuleFieldFloatType(field.type);
         case "bb3ModuleFieldMin":
         case "bb3ModuleFieldMax":
-            return (
-                field.bb3ModuleFieldDirection == "output" ||
-                field.type == "boolean" ||
-                !isBB3ModuleFieldType(field.type)
-            );
+            return field.type == "boolean" || !isBB3ModuleFieldType(field.type);
         case "bb3ModuleFieldUpdatePeriod":
-            return field.bb3ModuleFieldDirection == "input" || traceOn;
+            return traceOn;
         case "bb3ModuleFieldSampled":
             return sampledUnused;
         case "bb3ModuleFieldMaxSampleRate":
@@ -155,10 +145,6 @@ export function isBB3ModuleFieldPropertyUnused(
                 sampledOn ||
                 hasBB3ModuleFieldChannel({ ...field, bb3ModuleField: true })
             );
-        case "bb3ModuleFieldTrackingRole":
-            return field.bb3ModuleFieldDirection == "output";
-        case "bb3ModuleFieldCoupling":
-            return field.bb3ModuleFieldDirection != "input-output";
         default:
             return false;
     }

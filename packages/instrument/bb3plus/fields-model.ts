@@ -19,11 +19,6 @@ export const FIELD_TYPE_UINT64 = 10;
 export const FIELD_TYPE_FLOAT = 11;
 export const FIELD_TYPE_DOUBLE = 12;
 
-// bb3_field_direction_t
-export const FIELD_DIRECTION_INPUT = 0;
-export const FIELD_DIRECTION_OUTPUT = 1;
-export const FIELD_DIRECTION_INPUT_OUTPUT = 2;
-
 // BB3_FIELD_FLAG_...
 export const FIELD_FLAG_PERSISTENT = 1 << 0;
 export const FIELD_FLAG_SAMPLED = 1 << 1;
@@ -91,24 +86,10 @@ export function getFieldTypeName(type: number) {
     return TYPE_NAMES[type] ?? "";
 }
 
-export function getFieldDirectionName(direction: number) {
-    switch (direction) {
-        case FIELD_DIRECTION_INPUT:
-            return "in";
-        case FIELD_DIRECTION_OUTPUT:
-            return "out";
-        case FIELD_DIRECTION_INPUT_OUTPUT:
-            return "in/out";
-        default:
-            return "";
-    }
-}
-
 export interface FieldInfo {
     index: number;
     name: string;
     type: number;
-    direction: number;
     flags: number;
     size: number;
     unit: number;
@@ -148,14 +129,6 @@ export function isFieldFloat(field: FieldInfo) {
 
 export function isFieldSampled(field: FieldInfo) {
     return (field.flags & FIELD_FLAG_SAMPLED) != 0;
-}
-
-// BB3+ sets it (input, input/output), so it can be set from Studio
-export function isFieldSettable(field: FieldInfo) {
-    return (
-        field.direction == FIELD_DIRECTION_INPUT ||
-        field.direction == FIELD_DIRECTION_INPUT_OUTPUT
-    );
 }
 
 export class SlotFields {
@@ -228,7 +201,6 @@ export class ModuleFields {
                 index: getNumber(item, "index", i),
                 name: getString(item, "name"),
                 type: getNumber(item, "type", 0),
-                direction: getNumber(item, "direction", 0),
                 flags: getNumber(item, "flags", 0),
                 size: getNumber(item, "size", 0),
                 unit: getNumber(item, "unit", 255),

@@ -108,7 +108,6 @@ import { IconAction } from "eez-studio-ui/action";
 import { CodeEditor } from "eez-studio-ui/code-editor";
 import { Icon } from "eez-studio-ui/icon";
 import {
-    BB3_MODULE_FIELD_DIRECTIONS,
     BB3_MODULE_FIELD_LABEL_MAX_LENGTH,
     BB3_MODULE_FIELD_MAX_BITS,
     BB3_MODULE_FIELD_TRACE_MAX_POINTS,
@@ -384,8 +383,6 @@ export const NativeVariableImplementationInfoPropertyUI = observer(
 
 ////////////////////////////////////////////////////////////////////////////////
 
-type BB3ModuleFieldDirection = "input" | "output" | "input-output" | undefined;
-
 // The BB3 module field properties of a global variable in a project with BB3
 // module metadata, and of a member of a BB3 field structure. No position:
 // after the properties without a group.
@@ -474,12 +471,10 @@ function isBB3ModuleFieldStructGroup(variable: Variable) {
     );
 }
 
-// Sampled: a field that the module changes, with a type that can be sampled,
-// not a trace
+// Sampled: a field with a type that can be sampled, not a trace
 function isBB3ModuleFieldSampledDisabled(object: BB3ModuleFieldObject) {
     return (
         isBB3ModuleFieldPropertyDisabled(object) ||
-        object.bb3ModuleFieldDirection == "input" ||
         !isBB3ModuleFieldSampledType(getBB3ModuleFieldObjectType(object)) ||
         isBB3ModuleFieldTraceOn(object)
     );
@@ -491,7 +486,6 @@ function isBB3ModuleFieldTraceOn(object: BB3ModuleFieldObject) {
         !isBB3ModuleFieldPropertyDisabled(object) &&
         isBB3ModuleFieldTrace({
             type: getBB3ModuleFieldObjectType(object),
-            bb3ModuleFieldDirection: object.bb3ModuleFieldDirection,
             bb3ModuleFieldTrace: object.bb3ModuleFieldTrace
         })
     );
@@ -507,8 +501,7 @@ export function makeBB3ModuleFieldProperties(): PropertyInfo[] {
         isBB3ModuleFieldPropertyUnused(
             {
                 type: getBB3ModuleFieldObjectType(object),
-                bb3ModuleFieldDirection: object.bb3ModuleFieldDirection,
-                bb3ModuleFieldSampled: object.bb3ModuleFieldSampled,
+                    bb3ModuleFieldSampled: object.bb3ModuleFieldSampled,
                 bb3ModuleFieldMaxSampleRate: object.bb3ModuleFieldMaxSampleRate,
                 bb3ModuleFieldTrackingRole: object.bb3ModuleFieldTrackingRole,
                 bb3ModuleFieldTrace: object.bb3ModuleFieldTrace
@@ -517,14 +510,6 @@ export function makeBB3ModuleFieldProperties(): PropertyInfo[] {
         );
 
     return [
-        {
-            name: "bb3ModuleFieldDirection",
-            displayName: "Direction",
-            type: PropertyType.Enum,
-            enumItems: BB3_MODULE_FIELD_DIRECTIONS,
-            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
-            disabled: disabled("bb3ModuleFieldDirection")
-        },
         {
             name: "bb3ModuleFieldUnit",
             displayName: "Unit",
@@ -667,7 +652,6 @@ type BB3ModuleFieldReport = (
 function isBB3ModuleFieldSampledOnInField(field: BB3ModuleField) {
     return (
         !!field.bb3ModuleFieldSampled &&
-        field.bb3ModuleFieldDirection != "input" &&
         isBB3ModuleFieldSampledType(field.type) &&
         !isBB3ModuleFieldTrace(field)
     );
@@ -719,10 +703,6 @@ function checkBB3ModuleFieldProperties(
             `A module field name can have at most ${BB3_MODULE_FIELD_NAME_MAX_LENGTH} characters`,
             "name"
         );
-    }
-
-    if (!field.bb3ModuleFieldDirection) {
-        report("Direction not set", "bb3ModuleFieldDirection", true);
     }
 
     if (
@@ -1008,7 +988,6 @@ export function isBB3ScriptVariableNumber(variable: Variable) {
 // ones are saved.
 export class BB3ModuleFieldValue extends EezObject {
     path: string;
-    bb3ModuleFieldDirection: BB3ModuleFieldDirection;
     bb3ModuleFieldUnit: string | undefined;
     bb3ModuleFieldResolution: number | undefined;
     bb3ModuleFieldMin: number | undefined;
@@ -1044,8 +1023,7 @@ export class BB3ModuleFieldValue extends EezObject {
                         ? PropertyType.String
                         : name == "bb3ModuleFieldColor"
                         ? PropertyType.ThemedColor
-                        : name == "bb3ModuleFieldDirection" ||
-                          name == "bb3ModuleFieldUnit" ||
+                        : name == "bb3ModuleFieldUnit" ||
                           name == "bb3ModuleFieldTrackingRole" ||
                           name == "bb3ModuleFieldCoupling"
                         ? PropertyType.Enum
@@ -1061,7 +1039,6 @@ export class BB3ModuleFieldValue extends EezObject {
 
         makeObservable(this, {
             path: observable,
-            bb3ModuleFieldDirection: observable,
             bb3ModuleFieldUnit: observable,
             bb3ModuleFieldResolution: observable,
             bb3ModuleFieldMin: observable,
@@ -1102,7 +1079,6 @@ export class Variable extends EezObject {
     // the "Module field" switch: the variable is a BB3 module field
     bb3ModuleField: boolean | undefined;
     // who changes the field, required while the switch is on
-    bb3ModuleFieldDirection: BB3ModuleFieldDirection;
     bb3ModuleFieldUnit: string | undefined;
     // the smallest step of a float field in its unit: BB3+ shows its values
     // with the decimals of it (0.005 -> 3), the default of the widgets that
@@ -1184,7 +1160,6 @@ export class Variable extends EezObject {
             persistent: observable,
             native: observable,
             bb3ModuleField: observable,
-            bb3ModuleFieldDirection: observable,
             bb3ModuleFieldUnit: observable,
             bb3ModuleFieldResolution: observable,
             bb3ModuleFieldSampled: observable,
@@ -1455,8 +1430,7 @@ export class Variable extends EezObject {
                             <span className="EezStudio_ListLabel_Badge">
                                 {(isBB3ModuleFieldStructGroup(variable)
                                     ? "field group"
-                                    : variable.bb3ModuleFieldDirection ??
-                                      "module field"
+                                    : "module field"
                                 ).toUpperCase()}
                             </span>
                         )}
@@ -1503,7 +1477,6 @@ export class Variable extends EezObject {
             // "BB3 module field" was the direction, and a field was sampled
             // when its max sample rate was greater than 0
             if (typeof objectJS.bb3ModuleField == "string") {
-                objectJS.bb3ModuleFieldDirection = objectJS.bb3ModuleField;
                 objectJS.bb3ModuleField = true;
                 if (objectJS.bb3ModuleFieldMaxSampleRate > 0) {
                     objectJS.bb3ModuleFieldSampled = true;
@@ -2285,7 +2258,6 @@ export class StructureField extends EezObject implements IStructureField {
     size: number | undefined;
     defaultValue: string;
     persistent: boolean;
-    bb3ModuleFieldDirection: BB3ModuleFieldDirection;
     bb3ModuleFieldUnit: string | undefined;
     bb3ModuleFieldResolution: number | undefined;
     bb3ModuleFieldSampled: boolean | undefined;
@@ -2469,7 +2441,6 @@ export class StructureField extends EezObject implements IStructureField {
             size: observable,
             defaultValue: observable,
             persistent: observable,
-            bb3ModuleFieldDirection: observable,
             bb3ModuleFieldUnit: observable,
             bb3ModuleFieldResolution: observable,
             bb3ModuleFieldSampled: observable,
