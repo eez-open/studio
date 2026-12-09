@@ -84,6 +84,10 @@ export class Editor implements IEditor {
             return `Style: ${(this.subObject as LVGLStyle).name}`;
         }
 
+        if (this.object == this.projectStore.project.bb3ModuleMetadata) {
+            return "BB3+ Module Metadata";
+        }
+
         return objectToString(this.object);
     }
 

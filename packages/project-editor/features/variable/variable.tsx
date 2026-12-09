@@ -388,7 +388,7 @@ export const NativeVariableImplementationInfoPropertyUI = observer(
 // after the properties without a group.
 const bb3ModuleFieldPropertyGridGroup: IPropertyGridGroupDefinition = {
     id: "bb3-module-field",
-    title: "BB3 Module Field"
+    title: "BB3+ Module Field"
 };
 
 // A module field variable or a member of a BB3 field structure: the objects
@@ -1325,7 +1325,8 @@ export class Variable extends EezObject {
                     isLVGLProject(variable) ||
                     !variable.persistent ||
                     !isGlobalVariable(variable) ||
-                    variable.type == "object:TCPSocket"
+                    variable.type == "object:TCPSocket" ||
+                    !!variable.bb3ModuleField
             },
             {
                 name: "bb3ModuleField",
@@ -1475,28 +1476,6 @@ export class Variable extends EezObject {
             if (isNativeVariableDisabled(object, objectJS.type)) {
                 objectJS.native = false;
             }
-
-            // "BB3 module field" was the direction, and a field was sampled
-            // when its max sample rate was greater than 0
-            if (typeof objectJS.bb3ModuleField == "string") {
-                objectJS.bb3ModuleField = true;
-                if (objectJS.bb3ModuleFieldMaxSampleRate > 0) {
-                    objectJS.bb3ModuleFieldSampled = true;
-                }
-            }
-
-            // the channel was only for a measurement or a tracking role
-            if (objectJS.bb3ModuleFieldMeasurementChannel != undefined) {
-                if (objectJS.bb3ModuleFieldChannel == undefined) {
-                    objectJS.bb3ModuleFieldChannel =
-                        objectJS.bb3ModuleFieldMeasurementChannel;
-                }
-                delete objectJS.bb3ModuleFieldMeasurementChannel;
-            }
-
-            // BB3+ logs every sampled field by its label, a project can still
-            // have the measurement of a sampled field
-            delete objectJS.bb3ModuleFieldMeasurement;
         },
         newItem: async (parent: IEezObject) => {
             const project = ProjectEditor.getProject(parent);
@@ -2490,7 +2469,7 @@ export class Structure extends EezObject implements IStructure {
             makeTagsProperty(),
             {
                 name: "bb3ModuleFieldStructure",
-                displayName: "BB3 field structure",
+                displayName: "BB3+ field structure",
                 type: PropertyType.Boolean,
                 checkboxStyleSwitch: true,
                 disabled: (structure: Structure) =>

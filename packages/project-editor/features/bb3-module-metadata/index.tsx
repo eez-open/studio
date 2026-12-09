@@ -642,10 +642,10 @@ function isValidHex(value: string | undefined, numBits: number) {
 const feature: ProjectEditorFeature = {
     name: "eezstudio-project-feature-bb3-module-metadata",
     version: "0.1.0",
-    description: "BB3 module metadata",
+    description: "BB3+ module metadata",
     author: "EEZ",
     authorLogo: "../eez-studio-ui/_images/eez_logo.png",
-    displayName: "BB3 Module Metadata",
+    displayName: "BB3+ Module Metadata",
     mandatory: false,
     key: "bb3ModuleMetadata",
     type: PropertyType.Object,

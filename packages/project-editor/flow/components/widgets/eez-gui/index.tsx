@@ -2341,7 +2341,7 @@ class YTChartTrace extends EezObject {
             },
             {
                 name: "field",
-                displayName: "BB3 module field",
+                displayName: "BB3+ module field",
                 type: PropertyType.Enum,
                 enumItems: (trace: YTChartTrace) =>
                     getSampledBB3ModuleFields(trace).map(variable => ({
