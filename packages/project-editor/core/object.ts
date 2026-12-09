@@ -425,6 +425,16 @@ export interface ClassInfo {
 
     updateObjectValueHook?: (object: IEezObject, values: any) => void;
 
+    // custom update handler for virtual/proxy objects whose property edits
+    // are stored on another project object
+    updateObject?: (object: IEezObject, values: any) => void;
+
+    // custom existence check for virtual/proxy objects
+    isObjectExists?: (object: IEezObject) => boolean;
+
+    notDraggable?: boolean;
+    sortChildrenInTree?: boolean;
+
     extendContextMenu?: (
         object: IEezObject,
         context: IContextMenuContext,

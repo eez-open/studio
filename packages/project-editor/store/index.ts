@@ -1081,6 +1081,12 @@ export class ProjectStore {
     }
 
     updateObject(object: IEezObject, inputValues: any) {
+        const customUpdateObject = getClassInfo(object).updateObject;
+        if (customUpdateObject) {
+            customUpdateObject(object, inputValues);
+            return;
+        }
+
         // make sure that plain JavaScript objects to EezObject's
         let values: any = {};
 

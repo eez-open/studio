@@ -10,6 +10,7 @@ import {
 } from "mobx";
 import { observer } from "mobx-react";
 
+import { isArray } from "eez-studio-shared/util";
 import { IconAction } from "eez-studio-ui/action";
 import { SearchInput } from "eez-studio-ui/search-input";
 
@@ -146,10 +147,7 @@ const DeleteButton = observer(
                     icon={LIST_DELETE_ICON}
                     iconSize={16}
                     onClick={this.onDelete}
-                    enabled={
-                        this.props.listAdapter.anySelected() &&
-                        this.props.listAdapter.selectedExternalItems.length == 0
-                    }
+                    enabled={this.props.listAdapter.canDelete()}
                 />
             );
         }
@@ -181,7 +179,14 @@ interface ListNavigationProps {
     // or the items of other projects to list (all master colors can be used
     // in a module project)
     externalObjects?: IEezObject[];
+    // optional custom tree children for items in the list (e.g. field group
+    // variables expanding into their elements and fields)
+    getTreeChildren?: (object: IEezObject) => IEezObject[] | undefined;
 }
+
+// Keeps the TreeObjectAdapter (and its expanded state) alive across tab
+// switches and search/sort changes for lists that use getTreeChildren.
+const treeObjectAdapterCache = new WeakMap<IEezObject, TreeObjectAdapter>();
 
 export const ListNavigation = observer(
     class ListNavigation
@@ -195,6 +200,7 @@ export const ListNavigation = observer(
         searchText: string = "";
 
         dispose: IReactionDisposer;
+        disposeSelectObject: IReactionDisposer | undefined;
         disposeDeselectHidden: IReactionDisposer | undefined;
 
         divRef = React.createRef<HTMLDivElement>();
@@ -210,6 +216,7 @@ export const ListNavigation = observer(
                 editable: computed,
                 selectedObject: computed,
                 onSearchChange: action.bound,
+                hasTreeChildren: computed,
                 listAdapter: computed,
                 readFromLocalStorage: action
             });
@@ -249,6 +256,36 @@ export const ListNavigation = observer(
         componentDidMount() {
             this.context.navigationStore.mountPanel(this);
 
+            if (this.props.getTreeChildren) {
+                this.disposeSelectObject = reaction(
+                    () => ({
+                        selectedObject: this.props.selectedObject.get(),
+                        listAdapter: this.listAdapter
+                    }),
+                    ({ selectedObject, listAdapter }) => {
+                        if (selectedObject) {
+                            const item = listAdapter.getItemFromId(
+                                getId(selectedObject)
+                            );
+                            if (item) {
+                                if (
+                                    listAdapter.selectedObjects.length != 1 ||
+                                    listAdapter.selectedObjects[0] !=
+                                        selectedObject
+                                ) {
+                                    listAdapter.selectItems([item]);
+                                }
+                            } else if (listAdapter.anySelected()) {
+                                listAdapter.selectItems([]);
+                            }
+                        } else if (listAdapter.anySelected()) {
+                            listAdapter.selectItems([]);
+                        }
+                    },
+                    { fireImmediately: true }
+                );
+            }
+
             // selected items not matching the search are deselected
             this.disposeDeselectHidden = reaction(
                 () => this.searchText,
@@ -263,18 +300,58 @@ export const ListNavigation = observer(
 
         componentWillUnmount() {
             this.dispose();
+            this.disposeSelectObject?.();
             this.disposeDeselectHidden?.();
             this.context.navigationStore.unmountPanel(this);
         }
 
+        get hasTreeChildren() {
+            const getTreeChildren = this.props.getTreeChildren;
+            if (!getTreeChildren) {
+                return false;
+            }
+            const navigationObject = this.props.navigationObject;
+            return (
+                isArray(navigationObject) &&
+                navigationObject.some(
+                    item => (getTreeChildren(item)?.length ?? 0) > 0
+                )
+            );
+        }
+
         get listAdapter() {
+            const getTreeChildren = this.props.getTreeChildren;
+            const hasTreeChildren = this.hasTreeChildren;
+
+            let rootItem: TreeObjectAdapter;
+            if (getTreeChildren) {
+                let cached = treeObjectAdapterCache.get(
+                    this.props.navigationObject
+                );
+                if (!cached) {
+                    cached = new TreeObjectAdapter(
+                        this.props.navigationObject,
+                        undefined,
+                        undefined,
+                        getTreeChildren
+                    );
+                    treeObjectAdapterCache.set(
+                        this.props.navigationObject,
+                        cached
+                    );
+                }
+                rootItem = cached;
+            } else {
+                rootItem = new TreeObjectAdapter(this.props.navigationObject);
+            }
+
             return new TreeAdapter(
-                new TreeObjectAdapter(this.props.navigationObject),
+                rootItem,
                 this.props.selectedObject,
                 undefined,
-                undefined,
+                hasTreeChildren ? true : undefined,
                 this.sortDirection,
-                0,
+                hasTreeChildren ? undefined : 0,
                 this.onClickItem,
                 this.onDoubleClickItem,
                 this.searchText,
@@ -284,7 +361,8 @@ export const ListNavigation = observer(
                     getExternalItems(
                         this.context.project,
                         this.props.externalCollection
-                    )
+                    ),
+                getTreeChildren != undefined
             );
         }
 

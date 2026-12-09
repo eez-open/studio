@@ -11,6 +11,7 @@ import { ProjectContext } from "project-editor/project/context";
 import { Page } from "project-editor/features/page/page";
 import { Action } from "project-editor/features/action/action";
 import { NavigationStore } from "project-editor/store/navigation";
+import { getGlobalVariableTreeChildren } from "project-editor/features/variable/bb3-module-field-tree";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -55,6 +56,7 @@ export const VariablesTab = observer(
                             externalCollection={project =>
                                 project.variables?.globalVariables
                             }
+                            getTreeChildren={getGlobalVariableTreeChildren}
                         />
                     ),
                     numItems:

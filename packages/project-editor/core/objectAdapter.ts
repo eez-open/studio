@@ -87,7 +87,10 @@ export class TreeObjectAdapter {
     constructor(
         public object: IEezObject,
         transformer?: TreeObjectAdapterTransformer,
-        expanded?: boolean
+        expanded?: boolean,
+        private getCustomChildren?: (
+            object: IEezObject
+        ) => IEezObject[] | undefined
     ) {
         this.expanded = expanded ?? false;
 
@@ -128,7 +131,8 @@ export class TreeObjectAdapter {
                     adapter = new TreeObjectAdapter(
                         object,
                         this.transformer,
-                        childExpanded ?? expanded
+                        childExpanded ?? expanded,
+                        this.getCustomChildren
                     );
                     adapters.set(object, adapter);
                 }
@@ -142,6 +146,13 @@ export class TreeObjectAdapter {
     }
 
     get children() {
+        if (this.getCustomChildren) {
+            const customChildren = this.getCustomChildren(this.object);
+            if (customChildren) {
+                return customChildren.map(child => this.transformer(child));
+            }
+        }
+
         if (isArray(this.object)) {
             return this.object.map(child => this.transformer(child));
         }
@@ -891,7 +902,8 @@ export class TreeAdapter {
         protected searchText?: string,
         protected editable?: boolean,
         protected hideRootItem?: boolean,
-        externalObjects?: IEezObject[]
+        externalObjects?: IEezObject[],
+        skipInitialSelection?: boolean
     ) {
         this.onClickCallback = onClick;
         this.onDoubleClickCallback = onDoubleClick;
@@ -900,7 +912,7 @@ export class TreeAdapter {
             object => new TreeObjectAdapter(object)
         );
 
-        if (this.selectedObject) {
+        if (this.selectedObject && !skipInitialSelection) {
             const object = this.selectedObject.get();
             if (object) {
                 const childItem = this.rootItem.getObjectAdapter(object);
@@ -988,14 +1000,16 @@ export class TreeAdapter {
                 itemChildren = itemChildren.filter(item => filter(item.object));
             }
 
-            if (sortDirection === "asc") {
-                itemChildren = itemChildren.sort((a, b) =>
-                    stringCompare(getLabel(a.object), getLabel(b.object))
-                );
-            } else if (sortDirection === "desc") {
-                itemChildren = itemChildren.sort((a, b) =>
-                    stringCompare(getLabel(b.object), getLabel(a.object))
-                );
+            if (getClassInfo(item.object).sortChildrenInTree !== false) {
+                if (sortDirection === "asc") {
+                    itemChildren = itemChildren.sort((a, b) =>
+                        stringCompare(getLabel(a.object), getLabel(b.object))
+                    );
+                } else if (sortDirection === "desc") {
+                    itemChildren = itemChildren.sort((a, b) =>
+                        stringCompare(getLabel(b.object), getLabel(a.object))
+                    );
+                }
             }
 
             if (itemChildren.length == 1 && hideRootItem) {
@@ -1032,7 +1046,9 @@ export class TreeAdapter {
                     const row: ITreeRow = {
                         item: childItem,
                         level,
-                        draggable,
+                        draggable:
+                            draggable &&
+                            !getClassInfo(childItem.object).notDraggable,
                         collapsable: false,
                         hasSortedTreeChildren: sortedTreeChildren.length > 0
                     };

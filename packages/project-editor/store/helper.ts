@@ -475,6 +475,11 @@ export function getObjectPathAsString(object: IEezObject) {
 }
 
 export function isObjectExists(object: IEezObject) {
+    const classInfo = getClassInfo(object);
+    if (classInfo.isObjectExists) {
+        return classInfo.isObjectExists(object);
+    }
+
     let parent = getParent(object);
     if (parent) {
         if (isArray(parent)) {

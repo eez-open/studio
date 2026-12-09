@@ -19,6 +19,7 @@ import {
     NamedExpression,
     Structure
 } from "project-editor/features/variable/variable";
+import { getGlobalVariableTreeChildren } from "project-editor/features/variable/bb3-module-field-tree";
 import { StylesTab } from "project-editor/features/style/StylesNavigation";
 import { FontsTab } from "project-editor/features/font/FontsNavigation";
 import { BitmapsTab } from "project-editor/features/bitmap/BitmapsNavigation";
@@ -202,6 +203,7 @@ const PROJECT_EXPLORER_GROUPS: IProjectExplorerGroup[] = [
                 externalCollection={project =>
                     project.variables?.globalVariables
                 }
+                getTreeChildren={getGlobalVariableTreeChildren}
             />
         )
     },

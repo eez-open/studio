@@ -397,7 +397,7 @@ type BB3ModuleFieldObject = Variable | StructureField;
 
 // the "Module field" switch is shown for the global variables of a project
 // with BB3 module metadata
-function isBB3ModuleFieldSwitchDisabled(variable: Variable) {
+export function isBB3ModuleFieldSwitchDisabled(variable: Variable) {
     return (
         !isGlobalVariable(variable) ||
         !ProjectEditor.getProject(variable).bb3ModuleMetadata
@@ -1344,6 +1344,7 @@ export class Variable extends EezObject {
                 type: PropertyType.Array,
                 typeClass: BB3ModuleFieldValue,
                 isOptional: true,
+                enumerable: false,
                 hideInPropertyGrid: true
             },
             {
@@ -1413,6 +1414,7 @@ export class Variable extends EezObject {
             }
         ],
         icon: VARIABLE_ICON,
+        sortChildrenInTree: false,
         listLabel: (variable: Variable) => {
             return (
                 <>

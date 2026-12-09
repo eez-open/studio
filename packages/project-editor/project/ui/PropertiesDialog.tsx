@@ -19,6 +19,7 @@ import { settingsController } from "home/settings";
 import { getParent, IEezObject } from "project-editor/core/object";
 import {
     getAncestorOfType,
+    getClassInfo,
     getObjectIcon,
     isObjectExists,
     ProjectStore
@@ -53,6 +54,7 @@ export function getPropertiesDialogObjects(objects: IEezObject[]) {
             object =>
                 object != undefined &&
                 isObjectExists(object) &&
+                !getClassInfo(object).hideInProperties &&
                 !getAncestorOfType(object, Settings.classInfo)
         );
 }

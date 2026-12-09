@@ -17,6 +17,7 @@ import { ProjectEditor } from "project-editor/project-editor-interface";
 import { LayoutModels, type ProjectStore } from "project-editor/store";
 import {
     isValue,
+    getObjectPath,
     getObjectPathAsString,
     findPropertyByChildObject
 } from "project-editor/store/helper";
@@ -355,9 +356,12 @@ export class NavigationStore {
 
     saveState() {
         // an object of another project (the master project items listed in
-        // a module project) can't be found by its path in this project
+        // a module project) or a virtual object without a serializable path
+        // can't be found by its path in this project
         const path = (object: IEezObject | undefined) =>
-            object && getRootObject(object) === this.projectStore.project
+            object &&
+            getRootObject(object) === this.projectStore.project &&
+            !getObjectPath(object).some(segment => segment == undefined)
                 ? getObjectPathAsString(object)
                 : undefined;
 

@@ -27,6 +27,7 @@ import {
     Enum,
     NamedExpression
 } from "project-editor/features/variable/variable";
+import { BB3ModuleFieldGroupNode } from "project-editor/features/variable/bb3-module-field-tree";
 import { ScpiEnum } from "project-editor/features/scpi/enum";
 import { ConnectionLine } from "project-editor/flow/connection-line";
 import { Language, TextResource } from "project-editor/features/texts";
@@ -113,6 +114,10 @@ export function getNavigationObject(
         return ancestor;
     }
 
+    if (object instanceof BB3ModuleFieldGroupNode) {
+        return object;
+    }
+
     ancestor = getAncestorOfType(object, Variable.classInfo);
     if (ancestor) {
         return ancestor;
@@ -162,7 +167,10 @@ export const navigateTo = action((object: IEezObject) => {
             ? NavigationStore.VARIABLES_SUB_NAVIGATION_ITEM_LOCAL
             : NavigationStore.VARIABLES_SUB_NAVIGATION_ITEM_GLOBAL;
 
-        if (object instanceof Variable) {
+        if (
+            object instanceof Variable ||
+            object instanceof BB3ModuleFieldGroupNode
+        ) {
             runInAction(() => {
                 if (isLocal) {
                     projectStore.navigationStore.selectedLocalVariable.set(
@@ -442,6 +450,14 @@ export function selectObject(object: IEezObject) {
     ancestor = getAncestorOfType(object, Style.classInfo);
     if (ancestor) {
         projectStore.navigationStore.selectedStyleObject.set(ancestor);
+        return;
+    }
+
+    if (object instanceof BB3ModuleFieldGroupNode) {
+        projectStore.navigationStore.selectedGlobalVariableObject.set(object);
+        projectStore.navigationStore.subnavigationSelectedItems[
+            NavigationStore.VARIABLES_SUB_NAVIGATION_ID
+        ] = NavigationStore.VARIABLES_SUB_NAVIGATION_ITEM_GLOBAL;
         return;
     }
 
