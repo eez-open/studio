@@ -1,5 +1,5 @@
 // The files of the BB3+ storage as the MMEMory commands give them
-// (eez-bb3plus-cm5-firmware/src/bb3/scpi/subsystems/mmem.cpp): the entries
+// (eez-bb3plus-firmware/src/bb3/scpi/subsystems/mmem.cpp): the entries
 // of MMEMory:CATalog?, the paths, the names BB3+ accepts, the arbitrary
 // block of MMEMory:UPLoad?.
 // No imports, so Node runs it (tests/bb3plus/files-model.test.mjs).

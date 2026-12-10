@@ -1,7 +1,7 @@
 // Fields of the slots of a BB3+: the module fields and the fields of BB3+
 // itself (BB3_SLOT), from the push port subscription (SUBScribe:FIELds,
 // FRAME_FIELD_CATALOG and FRAME_FIELD_VALUES of
-// eez-bb3plus-cm5-firmware/src/bb3/push/push_protocol.h).
+// eez-bb3plus-firmware/src/bb3/push/push_protocol.h).
 
 import { NUM_SLOTS } from "instrument/bb3plus/push-protocol";
 import {
@@ -12,7 +12,7 @@ import {
 
 export { getUnitName, formatNumber, getFieldNameParts };
 
-// bb3_field_type_t (modules/interface/bb3-protocol.h of eez-bb3plus-cm5-firmware)
+// bb3_field_type_t (modules/interface/bb3-protocol.h of eez-bb3plus-firmware)
 export const FIELD_TYPE_BOOL = 2;
 export const FIELD_TYPE_INT8 = 3;
 export const FIELD_TYPE_UINT8 = 4;

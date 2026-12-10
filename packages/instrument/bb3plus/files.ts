@@ -1,5 +1,5 @@
 // The files of the BB3+ storage over the push port with the MMEMory commands
-// (eez-bb3plus-cm5-firmware/src/bb3/scpi/subsystems/mmem.cpp): the quick
+// (eez-bb3plus-firmware/src/bb3/scpi/subsystems/mmem.cpp): the quick
 // operations (list, new folder, rename) and the jobs, one at a time, with
 // their progress: the transfers between the computer and BB3+, copy, move,
 // delete.

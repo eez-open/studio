@@ -1,5 +1,5 @@
 // The display of BB3+ from the FRAME_DISPLAY frames of the push port
-// (eez-bb3plus-cm5-firmware/src/bb3/push/push_protocol.h): the image the
+// (eez-bb3plus-firmware/src/bb3/push/push_protocol.h): the image the
 // rectangles of the frames build and the rectangles that changed since the
 // view drew it.
 

@@ -1,7 +1,7 @@
 // Tests of the field catalogs and values of the slots (packages/instrument/
 // bb3plus/fields-model.ts, run as TypeScript by Node 23.6+): the modules in the
 // slots 1 - 5 and BB3+ itself in the slot 0 (BB3_SLOT), see FRAME_FIELD_CATALOG
-// and FRAME_FIELD_VALUES of eez-bb3plus-cm5-firmware/src/bb3/push/push_protocol.h.
+// and FRAME_FIELD_VALUES of eez-bb3plus-firmware/src/bb3/push/push_protocol.h.
 //     node --test "tests/bb3plus/*.test.mjs"
 
 import { test } from "node:test";

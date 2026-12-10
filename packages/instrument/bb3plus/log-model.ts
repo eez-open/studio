@@ -1,6 +1,6 @@
 // Debug log records of a BB3+ from the push port subscription (SUBScribe:LOG,
 // FRAME_LOG). A record is the JSON line of the debug log file, see
-// eez-bb3plus-cm5-firmware/src/bb3/debug_log.h:
+// eez-bb3plus-firmware/src/bb3/debug_log.h:
 //
 //     {"time":"2026-10-21 12:34:56.789","us":12345678,"level":2,"cat":"scpi",...}
 

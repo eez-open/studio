@@ -1,5 +1,5 @@
 // Frames of the BB3+ push port, see
-// eez-bb3plus-cm5-firmware/src/bb3/push/push_protocol.h:
+// eez-bb3plus-firmware/src/bb3/push/push_protocol.h:
 //
 //     u32 length   of the type and the payload (little endian)
 //     u8  type     FRAME_...

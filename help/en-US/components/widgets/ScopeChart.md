@@ -46,6 +46,4 @@ List of the marks at the edges of the Widget, e.g. the 0 V level of a channel, t
 
 # OUTPUTS [EMPTY]
 
-# EXAMPLES
-
--   _Demo Scope_ module (`modules/module-demo-scope` in `eez-bb3plus-cm5-firmware`): its slot view pages have a `ScopeChart` Widget with a trace for each channel, a marker on the left edge for the 0 V level of each channel, and the trigger level and the trigger point on the right and the top edges.
+# EXAMPLES [EMPTY]

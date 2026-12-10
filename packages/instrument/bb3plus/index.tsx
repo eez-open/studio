@@ -1,5 +1,5 @@
 // EEZ BB3+ in the instrument window: the views of the data BB3+ sends over
-// its push port (eez-bb3plus-cm5-firmware/src/bb3/push/push_protocol.h): the
+// its push port (eez-bb3plus-firmware/src/bb3/push/push_protocol.h): the
 // display with the front panel input (Display), the samples of the sampled
 // module fields (Scope), the files of the storage (Files), the module fields
 // and the debug log. The display can also be docked on the right of the
