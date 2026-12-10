@@ -1445,7 +1445,10 @@ export class History {
         op: StoreOperation,
         options: IStoreOperationOptions
     ) {
-        getScrapbookStore().onUpdateActivityLogEntry(activityLogEntry);
+        getScrapbookStore().onUpdateActivityLogEntry(
+            activityLogEntry,
+            this.options.store.storeName
+        );
 
         const foundItem = this.findHistoryItemById(activityLogEntry.id);
         if (!foundItem) {
@@ -1470,6 +1473,10 @@ export class History {
             foundItem.historyItem.setData(activityLogEntry.data);
         }
 
+        if (activityLogEntry.thumbnail !== undefined) {
+            foundItem.historyItem.setThumbnail(activityLogEntry.thumbnail);
+        }
+
         if (activityLogEntry.temporary != undefined) {
             runInAction(() => {
                 foundItem.historyItem.temporary = activityLogEntry.temporary;
@@ -1482,7 +1489,10 @@ export class History {
         op: StoreOperation,
         options: IStoreOperationOptions
     ) {
-        getScrapbookStore().onActivityLogEntryRemoved(activityLogEntry);
+        getScrapbookStore().onActivityLogEntryRemoved(
+            activityLogEntry,
+            this.options.store.storeName
+        );
 
         this.removeActivityLogEntry(activityLogEntry);
     }

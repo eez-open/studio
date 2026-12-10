@@ -8,21 +8,39 @@ import {
     Body
 } from "eez-studio-ui/header-with-body";
 
+import type { IStore } from "eez-studio-shared/store";
 import {
     activityLogStore,
-    IActivityLogEntry
+    IActivityLogEntry,
+    loadData
 } from "instrument/window/history/activity-log";
 
 import type { IHistoryItem } from "instrument/window/history/item";
 import {
     HistoryItems,
-    CLIPBOARD_DATA_TYPE
+    CLIPBOARD_DATA_TYPE,
+    CLIPBOARD_STORE_TYPE
 } from "instrument/window/history/list-component";
 import { createHistoryItem } from "instrument/window/history/item-factory";
 import type { IAppStore, History } from "instrument/window/history/history";
 
 export function isHomeHistoryAppStore(appStore: IAppStore) {
     return appStore.instrument.id === "0";
+}
+
+export function getHistoryStoreByName(storeName?: string): IStore {
+    if (storeName === "notebook/items") {
+        const { itemsStore } =
+            require("notebook/store") as typeof import("notebook/store");
+        return itemsStore;
+    }
+    return activityLogStore;
+}
+
+export function getScrapbookItemKey(item: IHistoryItem): string {
+    return item.store.storeName === activityLogStore.storeName
+        ? item.id
+        : `${item.store.storeName}:${item.id}`;
 }
 
 class Selection {
@@ -51,12 +69,13 @@ class ScrapbookStore {
     selection = new Selection();
 
     constructor() {
-        makeObservable<ScrapbookStore, "deleteItemById">(this, {
+        makeObservable<ScrapbookStore, "deleteItem">(this, {
             _items: observable,
             thumbnailSize: observable,
             columns: observable,
             showAll: observable,
-            deleteItemById: action,
+            deleteItem: action,
+            insertBeforeItem: action,
             onUpdateActivityLogEntry: action,
             onActivityLogEntryRemoved: action
         });
@@ -66,23 +85,26 @@ class ScrapbookStore {
             const itemIds: string[] = JSON.parse(itemIdsStr);
             if (itemIds) {
                 this._items = itemIds
-                    .map(itemId => {
-                        const activityLogEntry =
-                            activityLogStore.findById(itemId);
-                        if (activityLogEntry) {
-                            return createHistoryItem(
-                                activityLogStore,
-                                activityLogEntry
-                            );
-                        }
-                        return undefined;
-                    })
+                    .map(rawKey => this.loadScrapbookItem(rawKey))
                     .filter(item => !!item) as IHistoryItem[];
+
+                const migratedKeys = this._items.map(item =>
+                    getScrapbookItemKey(item)
+                );
+                if (
+                    migratedKeys.length !== itemIds.length ||
+                    migratedKeys.some((k, idx) => k !== itemIds[idx])
+                ) {
+                    localStorage.setItem(
+                        `instrument/scrapbook/items`,
+                        JSON.stringify(migratedKeys)
+                    );
+                }
             }
         }
 
         reaction(
-            () => this._items.map(item => item.id),
+            () => this._items.map(item => getScrapbookItemKey(item)),
             items =>
                 localStorage.setItem(
                     `instrument/scrapbook/items`,
@@ -146,22 +168,77 @@ class ScrapbookStore {
         );
     }
 
+    private loadScrapbookItem(rawKey: string): IHistoryItem | undefined {
+        const sep = rawKey.lastIndexOf(":");
+        if (sep !== -1) {
+            const storeName = rawKey.slice(0, sep);
+            const itemId = rawKey.slice(sep + 1);
+            const store = getHistoryStoreByName(storeName);
+            const entry = store.findById(itemId);
+            return entry ? createHistoryItem(store, entry) : undefined;
+        }
+
+        const itemId = rawKey;
+        const activityLogEntry = activityLogStore.findById(itemId);
+        const notebookStore = getHistoryStoreByName("notebook/items");
+
+        // Recover legacy bare scrapbook IDs that came from Notebooks before
+        // scrapbook tracked the source store and collided with old activityLog
+        // rows lacking binary data.
+        if (
+            activityLogEntry &&
+            (activityLogEntry.type === "instrument/received" ||
+                activityLogEntry.type === "instrument/sent") &&
+            !loadData(activityLogStore, itemId)
+        ) {
+            const notebookEntry = notebookStore.findById(itemId);
+            if (
+                notebookEntry &&
+                (notebookEntry.message === activityLogEntry.message ||
+                    (notebookEntry.oid === activityLogEntry.oid &&
+                        typeof activityLogEntry.message === "string" &&
+                        activityLogEntry.message.startsWith("{")))
+            ) {
+                return createHistoryItem(notebookStore, notebookEntry);
+            }
+        }
+
+        if (activityLogEntry) {
+            return createHistoryItem(activityLogStore, activityLogEntry);
+        }
+
+        const notebookEntry = notebookStore.findById(itemId);
+        if (notebookEntry) {
+            return createHistoryItem(notebookStore, notebookEntry);
+        }
+
+        return undefined;
+    }
+
     items(appStore: IAppStore) {
         return this.showAll || isHomeHistoryAppStore(appStore)
             ? this._items
-            : this._items.filter(item => item.oid == appStore.instrument.id);
+            : this._items.filter(
+                  item =>
+                      item.store.storeName === activityLogStore.storeName &&
+                      item.oid == appStore.instrument.id
+              );
     }
 
-    private findIndexOfItemById(itemId: string) {
-        const item = this._items.find(item => item.id == itemId);
-        if (item) {
-            return this._items.indexOf(item);
-        }
-        return -1;
+    private findIndexOfItem(
+        itemId: string,
+        storeName: string = activityLogStore.storeName
+    ) {
+        return this._items.findIndex(
+            item => item.id == itemId && item.store.storeName == storeName
+        );
     }
 
-    private deleteItemById(itemId: string) {
-        const i = this.findIndexOfItemById(itemId);
+    private deleteItem(
+        itemId: string,
+        storeName: string = activityLogStore.storeName
+    ) {
+        const i = this.findIndexOfItem(itemId, storeName);
         if (i != -1) {
             this._items.splice(i, 1);
         }
@@ -169,38 +246,55 @@ class ScrapbookStore {
 
     insertBeforeItem(
         item: IHistoryItem | undefined,
-        activityLogEntry: IActivityLogEntry
+        activityLogEntry: IActivityLogEntry,
+        store: IStore = activityLogStore
     ): void {
         let insertAt = item ? this._items.indexOf(item) : this._items.length;
 
-        item = this._items.find(item => item.id == activityLogEntry.id);
-        if (item) {
-            const i = this._items.indexOf(item);
-            if (i < insertAt) {
+        const existingIndex = this.findIndexOfItem(
+            activityLogEntry.id,
+            store.storeName
+        );
+        if (existingIndex != -1) {
+            const existing = this._items[existingIndex];
+            if (existingIndex < insertAt) {
                 insertAt--;
             }
-            this._items.splice(i, 1);
-            this._items.splice(insertAt, 0, item);
+            this._items.splice(existingIndex, 1);
+            this._items.splice(insertAt, 0, existing);
         } else {
             this._items.splice(
                 insertAt,
                 0,
-                createHistoryItem(activityLogStore, activityLogEntry)
+                createHistoryItem(store, activityLogEntry)
             );
         }
     }
 
-    onUpdateActivityLogEntry(activityLogEntry: IActivityLogEntry) {
+    onUpdateActivityLogEntry(
+        activityLogEntry: IActivityLogEntry,
+        storeName: string = activityLogStore.storeName
+    ) {
+        const i = this.findIndexOfItem(activityLogEntry.id, storeName);
+        if (i == -1) {
+            return;
+        }
         if (activityLogEntry.message !== undefined) {
-            const i = this.findIndexOfItemById(activityLogEntry.id);
-            if (i != -1) {
-                this._items[i].message = activityLogEntry.message;
-            }
+            this._items[i].message = activityLogEntry.message;
+        }
+        if (activityLogEntry.data !== undefined) {
+            this._items[i].setData(activityLogEntry.data);
+        }
+        if (activityLogEntry.thumbnail !== undefined) {
+            this._items[i].setThumbnail(activityLogEntry.thumbnail);
         }
     }
 
-    onActivityLogEntryRemoved(activityLogEntry: IActivityLogEntry) {
-        this.deleteItemById(activityLogEntry.id);
+    onActivityLogEntryRemoved(
+        activityLogEntry: IActivityLogEntry,
+        storeName: string = activityLogStore.storeName
+    ) {
+        this.deleteItem(activityLogEntry.id, storeName);
     }
 
     deleteSelectedHistoryItems = action(() => {
@@ -288,7 +382,10 @@ export const Scrapbook = observer(
 
             if (this.insertAt != undefined) {
                 const itemId = event.dataTransfer.getData(CLIPBOARD_DATA_TYPE);
-                const activityLogEntry = activityLogStore.findById(itemId);
+                const storeName =
+                    event.dataTransfer.getData(CLIPBOARD_STORE_TYPE);
+                const store = getHistoryStoreByName(storeName);
+                const activityLogEntry = store.findById(itemId);
                 if (activityLogEntry) {
                     const items = getScrapbookStore().items(
                         this.props.appStore
@@ -297,7 +394,8 @@ export const Scrapbook = observer(
                         this.insertAt < items.length
                             ? items[this.insertAt]
                             : undefined,
-                        activityLogEntry
+                        activityLogEntry,
+                        store
                     );
                 }
             }

@@ -1,11 +1,9 @@
-import type { UNITS } from "eez-studio-shared/units";
 import type { IStore } from "eez-studio-shared/store";
 
 import type { IActivityLogEntry } from "instrument/window/history/activity-log-interfaces";
 
 import type { IShortcut } from "shortcuts/interfaces";
 
-import type { IFieldProperties } from "eez-studio-ui/generic-dialog";
 export type { IFieldProperties } from "eez-studio-ui/generic-dialog";
 
 import type { IEezFlowEditor } from "eez-studio-types";
@@ -64,64 +62,6 @@ type IActivityLogTool2 = (
 ) => JSX.Element | null;
 
 type IActivityLogTool = IActivityLogTool1 | IActivityLogTool2;
-
-export type IMeasurementFunctionResultType = "value" | "chart";
-
-export interface IMeasurementFunction {
-    id: string;
-    name: string;
-    script: string;
-
-    // On how much channels function operates?
-    // Usually only 1, but some functions like add or sub operates on 2.
-    // Default value is 1.
-    arity?: number;
-
-    parametersDescription?: IFieldProperties[];
-
-    resultType?: IMeasurementFunctionResultType;
-}
-
-export interface IChart {
-    data: number[];
-    samplingRate: number;
-    xAxes: {
-        unit: keyof typeof UNITS;
-        logarithmic?: boolean;
-    };
-    yAxes: {
-        minValue?: number;
-        maxValue?: number;
-        unit: keyof typeof UNITS;
-    };
-}
-
-interface IInput {
-    // no. of samples per second
-    samplingRate: number;
-    getSampleValueAtIndex(index: number): number;
-    valueUnit: keyof typeof UNITS;
-    values: any;
-}
-
-export interface IMeasureTask extends IInput {
-    // x value of the first sample (at xStartIndex)
-    xStartValue: number;
-    // index of the first sample to use for measurement
-    xStartIndex: number;
-    // total number of samples to use for measurement
-    xNumSamples: number;
-
-    // inputs in case when arity is > 1
-    inputs: IInput[];
-
-    parameters?: any;
-
-    // store measurement result to this property
-    result: number | string | IChart | null;
-
-    resultUnit?: keyof typeof UNITS;
-}
 
 export type CommandsProtocolType = "SCPI" | "PROPRIETARY";
 export type CommandLineEnding =
@@ -298,11 +238,7 @@ export interface IExtensionApi {
     }
 }
 
-export type ExtensionType =
-    | "built-in"
-    | "iext"
-    | "pext"
-    | "measurement-functions";
+export type ExtensionType = "built-in" | "iext" | "pext";
 
 export interface IExtensionDefinition {
     preInstalled: boolean;
@@ -330,8 +266,6 @@ export interface IExtensionDefinition {
     homeSections?: IHomeSection[];
 
     activityLogTools?: IActivityLogTool[];
-
-    measurementFunctions?: IMeasurementFunction[];
 
     eezFlowExtensionInit?: (eezStudio: IEezFlowEditor) => void;
 

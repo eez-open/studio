@@ -271,7 +271,6 @@ export class ExtensionsManagerStore {
 
             switchToInstrumentExtensions: action.bound,
             switchToProjectExtensions: action.bound,
-            switchToMeasurementExtensions: action.bound,
             onSearchChange: action.bound
         });
     }
@@ -312,10 +311,6 @@ export class ExtensionsManagerStore {
     }
     switchToProjectExtensions() {
         this.section = "pext";
-        this.updateViewFilter();
-    }
-    switchToMeasurementExtensions() {
-        this.section = "measurement-functions";
         this.updateViewFilter();
     }
 
@@ -1571,9 +1566,7 @@ const ExtensionsManagerSubNavigation = observer(
                                 text="Update Catalog"
                                 onClick={this.updateCatalog}
                             />
-                            {(extensionsManagerStore.section == "iext" ||
-                                extensionsManagerStore.section ==
-                                    "measurement-functions") && (
+                            {extensionsManagerStore.section == "iext" && (
                                 <DropdownItem
                                     text="Install Extension"
                                     title="Install extension from local file"
@@ -1707,39 +1700,6 @@ export const ExtensionsManager = observer(
                                 attention={
                                     extensionsManagerStore.extensionsVersionsCatalogBuilder.get(
                                         "iext",
-                                        ViewFilter.NEW_VERSIONS,
-                                        ""
-                                    ).length > 0
-                                }
-                            />
-                        </div>
-                        <div
-                            className={classNames(
-                                "EezStudio_ExtensionsManager_NavigationItem",
-                                {
-                                    selected:
-                                        extensionsManagerStore.section ==
-                                        "measurement-functions"
-                                }
-                            )}
-                            onClick={
-                                extensionsManagerStore.switchToMeasurementExtensions
-                            }
-                        >
-                            <Count
-                                label="Measurement Extensions"
-                                count={
-                                    extensionsManagerStore.searchText
-                                        ? extensionsManagerStore.extensionsVersionsCatalogBuilder.get(
-                                              "measurement-functions",
-                                              ViewFilter.ALL,
-                                              extensionsManagerStore.searchText
-                                          ).length
-                                        : undefined
-                                }
-                                attention={
-                                    extensionsManagerStore.extensionsVersionsCatalogBuilder.get(
-                                        "measurement-functions",
                                         ViewFilter.NEW_VERSIONS,
                                         ""
                                     ).length > 0

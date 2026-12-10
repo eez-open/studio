@@ -12,12 +12,14 @@ import { DlogWaveform } from "instrument/window/waveform/dlog";
 import {
     EMPTY_DLOG,
     IDlog,
-    ScaleType,
-    Unit
+    decodeDlog
 } from "instrument/window/waveform/dlog-file";
-import { IUnit, TIME_UNIT, UNKNOWN_UNIT } from "eez-studio-shared/units";
-import { DataType } from "eez-studio-ui/chart/DataType";
-import { lighten } from "eez-studio-shared/color";
+import { IUnit } from "eez-studio-shared/units";
+import { dlogUnitToStudioUnit } from "instrument/connection/file-type-utils";
+import {
+    isDlogBytes,
+    convertPlotterToDlog
+} from "instrument/window/waveform/convert-to-dlog";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -259,153 +261,39 @@ class PlotterHistoryItemWithPlotly extends HistoryItem {
 // EEZ-Chart based plotter.
 // Based on DLOG.
 
-const COLORS = [
-    "#004CA3",
-    "#FF5200",
-    "#007D00",
-    "#D40000",
-    "#7E3DB1",
-    "#782700",
-    "#DD4CB4",
-    "#525252",
-    "#AFB000",
-    "#00B2C6",
-    "#004CA2",
-    "#FF5200",
-    "#007D00"
-];
-
 class PlotterHistoryItemWithEezChart extends DlogWaveform {
     constructor(public store: IStore, activityLogEntry: IActivityLogEntry) {
         super(store, activityLogEntry);
     }
 
     get plotterMessage() {
-        return JSON.parse(this.message) as IPlotterHistoryItemMessage;
+        return this.messageObject as IPlotterHistoryItemMessage;
     }
 
-    get dlog(): IDlog<IUnit> {
-        const variableNames = this.plotterMessage.variableNames;
-        if (!variableNames || variableNames.length == 0) {
+    override getDlogData(): Buffer | undefined {
+        const data = this.data;
+        if (!data) {
+            return undefined;
+        }
+        const buf = Buffer.isBuffer(data)
+            ? data
+            : data instanceof Uint8Array
+              ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+              : typeof data === "string"
+                ? Buffer.from(data, "binary")
+                : undefined;
+        if (buf && isDlogBytes(buf)) {
+            return buf;
+        }
+        return convertPlotterToDlog(this.plotterMessage, buf, this.date);
+    }
+
+    override get dlog(): IDlog<IUnit> {
+        const dlogData = this.getDlogData();
+        if (!dlogData) {
             return EMPTY_DLOG;
         }
-
-        const dataOffset = 0;
-        const numBytesPerRow = 8 * (1 + variableNames.length);
-
-        const columnDataIndexes = variableNames.map(
-            (variable, i) => (1 + i) * 8
-        );
-
-        const data = this.data;
-        const buffer = Buffer.allocUnsafe(8);
-
-        function readDouble(i: number) {
-            buffer[0] = data[i];
-            buffer[1] = data[i + 1];
-            buffer[2] = data[i + 2];
-            buffer[3] = data[i + 3];
-            buffer[4] = data[i + 4];
-            buffer[5] = data[i + 5];
-            buffer[6] = data[i + 6];
-            buffer[7] = data[i + 7];
-            return buffer.readDoubleLE(0);
-        }
-
-        function getValue(rowIndex: number, columnIndex: number) {
-            return readDouble(
-                dataOffset +
-                    rowIndex * numBytesPerRow +
-                    columnDataIndexes[columnIndex]
-            );
-        }
-
-        let minTotal: number | undefined;
-        let maxTotal: number | undefined;
-
-        const yAxes = variableNames.map((variable, yIndex) => {
-            let min: number | undefined;
-            let max: number | undefined;
-
-            for (let i = 0; i < this.plotterMessage.numPoints; i++) {
-                const y = getValue(i, yIndex);
-                if (min == undefined || y < min) min = y;
-                if (max == undefined || y > max) max = y;
-            }
-
-            if (minTotal == undefined || (min != undefined && min < minTotal)) {
-                minTotal = min;
-            }
-
-            if (maxTotal == undefined || (max != undefined && max > maxTotal)) {
-                maxTotal = max;
-            }
-
-            return {
-                dataType: DataType.DATA_TYPE_DOUBLE,
-                dlogUnit: Unit.UNIT_UNKNOWN,
-                unit: UNKNOWN_UNIT,
-                range: {
-                    min: min ?? 0,
-                    max: max ?? 0
-                },
-                label: variable,
-                channelIndex: yIndex,
-                transformOffset: 0,
-                transformScale: 1.0,
-                color: lighten(COLORS[yIndex % COLORS.length]),
-                colorInverse: COLORS[yIndex % COLORS.length]
-            };
-        });
-
-        // set the same range for all y axis
-        minTotal = minTotal ?? 0;
-        maxTotal = maxTotal ?? 0;
-        const d = maxTotal - minTotal;
-        const overhead = 0 / 100; // no overhead
-        const range = {
-            min: minTotal - overhead * d,
-            max: maxTotal + overhead * d
-        };
-        yAxes.forEach(yAxis => {
-            yAxis.range = range;
-        });
-
-        let startTime = readDouble(0);
-        let endTime = readDouble(data.length - (1 + variableNames.length) * 8);
-
-        let duration = endTime - startTime;
-        if (duration == 0) {
-            duration = 1;
-        }
-
-        return {
-            version: 1,
-            xAxis: {
-                unit: TIME_UNIT,
-                step: duration / 1000 / this.plotterMessage.numPoints,
-                scaleType: ScaleType.LINEAR,
-                range: {
-                    min: 0,
-                    max: this.plotterMessage.numPoints
-                },
-                label: ""
-            },
-            yAxis: yAxes[0],
-            yAxisScaleType: ScaleType.LINEAR,
-            yAxes,
-            dataOffset,
-            bookmarks: [],
-            dataContainsSampleValidityBit: false,
-            columnDataIndexes,
-            columnBitMask: [0],
-            numBytesPerRow,
-            length: this.plotterMessage.numPoints,
-            startTime: new Date(startTime),
-            duration: this.plotterMessage.numPoints,
-            hasJitterColumn: false,
-            getValue
-        };
+        return decodeDlog(dlogData, dlogUnitToStudioUnit) ?? EMPTY_DLOG;
     }
 }
 

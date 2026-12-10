@@ -47,6 +47,7 @@ const CONF_RUBBER_BAND_SCROLL_EDGE = 40;
 const CONF_RUBBER_BAND_MAX_SCROLL_SPEED = 30;
 
 export const CLIPBOARD_DATA_TYPE = "application/eez-studio-history-item";
+export const CLIPBOARD_STORE_TYPE = "application/eez-studio-history-item-store";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -390,6 +391,10 @@ export const ItemEnclosure = observer(
                         event.dataTransfer.setData(
                             CLIPBOARD_DATA_TYPE,
                             historyItem.id
+                        );
+                        event.dataTransfer.setData(
+                            CLIPBOARD_STORE_TYPE,
+                            historyItem.store.storeName
                         );
                     }}
                     onDrag={() => false}

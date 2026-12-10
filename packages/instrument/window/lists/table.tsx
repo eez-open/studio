@@ -30,6 +30,7 @@ import {
     Header
 } from "eez-studio-ui/header-with-body";
 import { Splitter } from "eez-studio-ui/splitter";
+import { settingsController } from "home/settings";
 import {
     ChartController,
     ChartMode,
@@ -37,10 +38,10 @@ import {
     LineController,
     IChartView,
     MouseHandler,
-    IAxisController
-} from "eez-studio-ui/chart/chart";
-import { ChartsController, ChartsView } from "eez-studio-ui/chart/chart";
-import { globalViewOptions } from "eez-studio-ui/chart/GlobalViewOptions";
+    IAxisController,
+    ChartsController,
+    ChartsView
+} from "instrument/window/lists/envelope-chart";
 import { Toolbar } from "eez-studio-ui/toolbar";
 import {
     ButtonAction,
@@ -54,7 +55,6 @@ import type { IAppStore } from "instrument/window/history/history";
 import {
     BaseList,
     BaseListData,
-    ChartViewOptions,
     ListAxisModel
 } from "instrument/window/lists/store-renderer";
 import {
@@ -345,7 +345,7 @@ export const TableLineView = observer(
                     style={{ pointerEvents: "none" }}
                     stroke={yAxisController.axisModel.color}
                     clipPath={`url(#${this.props.clipId})`}
-                    strokeWidth={1}
+                    strokeWidth={1.5}
                     strokeOpacity={1}
                     fillOpacity={0}
                 />
@@ -471,9 +471,7 @@ const TableChartsHeader = observer(
                             title="Edit properties"
                             onClick={this.editProperties}
                         />
-                        <CommonTools
-                            chartsController={this.props.chartsController}
-                        />
+                        <CommonTools />
                     </Toolbar>
                 </Header>
             );
@@ -1103,19 +1101,11 @@ export const TableDetailsView = observer(
 
 class TableChartsController extends ChartsController {
     constructor(
-        appStore: IAppStore,
         public list: TableList,
         mode: ChartMode,
         xAxisModel: IAxisModel
     ) {
-        super(mode, xAxisModel, new ChartViewOptions(appStore, list));
-    }
-
-    get chartViewOptionsProps() {
-        return {
-            showRenderAlgorithm: false,
-            showShowSampledDataOption: false
-        };
+        super(mode, xAxisModel);
     }
 }
 
@@ -1219,7 +1209,7 @@ class TableChartController extends ChartController {
 
         const fill = addAlphaToColor(
             theme().selectionBackgroundColor,
-            globalViewOptions.blackBackground ? 0.4 : 0.1
+            settingsController.isDarkTheme ? 0.35 : 0.15
         );
 
         return <rect x={x} y={y} width={width} height={height} fill={fill} />;
@@ -1235,7 +1225,6 @@ export function createTableChartsController(
     mode: ChartMode
 ) {
     const chartsController = new TableChartsController(
-        appStore,
         list,
         mode,
         new ListAxisModel(appStore, list, TIME_UNIT_NO_CUSTOM_FORMAT)

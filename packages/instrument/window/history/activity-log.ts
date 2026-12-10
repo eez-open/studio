@@ -17,6 +17,11 @@ import { createHistoryItem } from "instrument/window/history/item-factory";
 import { isArray } from "eez-studio-shared/util";
 import { getActiveSession } from "instrument/window/history/session/store";
 import { guid } from "eez-studio-shared/guid";
+import {
+    compressDlogData,
+    decompressDlogData,
+    compressExistingDlogRows
+} from "instrument/window/waveform/dlog-compression";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -316,6 +321,18 @@ export const activityLogStore = createStore({
             db.exec(
                 `UPDATE versions SET version = 18 WHERE tableName = 'activityLog'`
             );
+        },
+
+        // version 19
+        `ALTER TABLE activityLog ADD COLUMN thumbnail BLOB;
+        UPDATE versions SET version = 19 WHERE tableName = 'activityLog';`,
+
+        // version 20
+        () => {
+            compressExistingDlogRows(db, "activityLog");
+            db.exec(
+                `UPDATE versions SET version = 20 WHERE tableName = 'activityLog'`
+            );
         }
     ],
 
@@ -326,7 +343,11 @@ export const activityLogStore = createStore({
         oid: types.foreign,
         type: types.string,
         message: types.string,
-        data: types.lazy(types.any),
+        data: types.lazy({
+            toDB: (value: any) => compressDlogData(value),
+            fromDB: (value: any) => decompressDlogData(value)
+        }),
+        thumbnail: types.lazy(types.any),
         deleted: types.boolean,
         temporary: types.boolean
     },
@@ -540,10 +561,33 @@ export function loadData(store: IStore, id: string) {
             .prepare(`SELECT data FROM "${store.storeName}" WHERE id = ?`)
             .get(id) as any;
         const data = result && result.data;
-        if (typeof data === "string") {
-            return Buffer.from(data, "binary");
+        if (data == null) {
+            return data;
         }
-        return data;
+        const decompressed = decompressDlogData(data);
+        if (typeof decompressed === "string") {
+            return Buffer.from(decompressed, "binary");
+        }
+        return decompressed;
+    } catch (err) {
+        console.error(err);
+    }
+    return undefined;
+}
+
+export function loadThumbnail(store: IStore, id: string): Buffer | undefined {
+    try {
+        let result = db
+            .prepare(`SELECT thumbnail FROM "${store.storeName}" WHERE id = ?`)
+            .get(id) as any;
+        const thumbnail = result && result.thumbnail;
+        if (typeof thumbnail === "string") {
+            return Buffer.from(thumbnail, "binary");
+        }
+        if (thumbnail instanceof Uint8Array && !Buffer.isBuffer(thumbnail)) {
+            return Buffer.from(thumbnail);
+        }
+        return thumbnail ?? undefined;
     } catch (err) {
         console.error(err);
     }

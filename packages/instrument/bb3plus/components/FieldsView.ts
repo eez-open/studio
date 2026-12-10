@@ -22,7 +22,7 @@ import {
     getThemeColor,
     DARK_THEME,
     LIGHT_THEME
-} from "instrument/bb3plus/labels";
+} from "instrument/window/waveform/ui/labels";
 import { NUM_SLOTS, BB3_SLOT } from "instrument/bb3plus/push-protocol";
 import {
     h,
@@ -43,7 +43,7 @@ import {
     ghostButton,
     createChipSelect,
     createSearchChip
-} from "instrument/bb3plus/components/toolbar";
+} from "instrument/window/waveform/ui/toolbar";
 
 // a changed value is marked for this long (ms), fading out
 const CHANGE_MARK_TIME = 1000;

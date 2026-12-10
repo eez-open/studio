@@ -21,10 +21,9 @@ import type {
 import { BB3PlusInstrument } from "instrument/bb3plus/BB3PlusInstrument";
 import {
     ICONS,
-    BB3PlusView,
     type BB3PlusViewHost
 } from "instrument/bb3plus/components/dom";
-import { ScopeView } from "instrument/bb3plus/components/ScopeView";
+import { ScopeView } from "instrument/window/waveform/ui/ScopeView";
 import { FieldsView } from "instrument/bb3plus/components/FieldsView";
 import { DebugLogView } from "instrument/bb3plus/components/DebugLogView";
 import { DisplayView } from "instrument/bb3plus/components/DisplayView";
@@ -58,10 +57,16 @@ export function terminateBB3PlusInstrument(instrumentId: string) {
     }
 }
 
+type ViewInstance = {
+    element: HTMLElement;
+    mounted(): void;
+    destroy(): void;
+};
+
 type ViewClass = new (
     bb3PlusInstrument: BB3PlusInstrument,
     host: BB3PlusViewHost
-) => BB3PlusView;
+) => ViewInstance;
 
 // the plain DOM view in the React tree of Studio: made when mounted,
 // destroyed when unmounted
@@ -72,7 +77,7 @@ class ViewHost extends React.Component<{
     className?: string;
 }> {
     ref = React.createRef<HTMLDivElement>();
-    view: BB3PlusView | undefined;
+    view: ViewInstance | undefined;
 
     componentDidMount() {
         const bb3PlusInstrument = getBB3PlusInstrument(

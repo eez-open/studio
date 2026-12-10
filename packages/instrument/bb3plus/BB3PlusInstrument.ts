@@ -5,6 +5,15 @@ import { autorun, IReactionDisposer } from "mobx";
 import { settingsController } from "home/settings";
 
 import type { InstrumentObject } from "instrument/instrument-object";
+import {
+    LiveScopeModel,
+    SCOPE_RATES,
+    SCOPE_SPANS,
+    SCOPE_TRIGGER_MODES,
+    TRACE_CUSTOM_COLORS
+} from "instrument/window/waveform/ui/scope-model";
+
+export { SCOPE_RATES, SCOPE_SPANS, SCOPE_TRIGGER_MODES, TRACE_CUSTOM_COLORS };
 
 import {
     PushFrameParser,
@@ -26,7 +35,8 @@ import {
     parseSamplesTime,
     formatScpiErrors,
     MAX_SAMPLE_SUBSCRIPTIONS,
-    BB3_SLOT
+    BB3_SLOT,
+    getSlotName
 } from "instrument/bb3plus/push-protocol";
 import {
     ModuleFields,
@@ -42,7 +52,7 @@ import {
     getThemeColor,
     DARK_THEME,
     LIGHT_THEME
-} from "instrument/bb3plus/labels";
+} from "instrument/window/waveform/ui/labels";
 import {
     LogRecord,
     LogFilter,
@@ -51,12 +61,12 @@ import {
     MAX_LOG_RECORDS,
     parseLogRecord
 } from "instrument/bb3plus/log-model";
-import { SampleBuffer, SampleClock } from "instrument/bb3plus/sample-buffer";
+import { SampleBuffer, SampleClock } from "instrument/window/waveform/ui/sample-buffer";
 import { DisplayImage } from "instrument/bb3plus/display-model";
 import {
     MeasurementKind,
     isMeasurementKind
-} from "instrument/bb3plus/scope-measurements";
+} from "instrument/window/waveform/ui/scope-measurements";
 import {
     SpectrumWindow,
     HarmonicsMethod,
@@ -64,20 +74,15 @@ import {
     HARMONICS_METHODS,
     IecValue,
     IEC_VALUES
-} from "instrument/bb3plus/spectrum";
+} from "instrument/window/waveform/ui/spectrum";
 import {
     SpectrumAverage,
     SPECTRUM_AVERAGES
-} from "instrument/bb3plus/spectrum-average";
-import { LimitClass, LIMIT_CLASSES } from "instrument/bb3plus/spectrum-limits";
+} from "instrument/window/waveform/ui/spectrum-average";
+import { LimitClass, LIMIT_CLASSES } from "instrument/window/waveform/ui/spectrum-limits";
 import { BB3PlusFiles } from "instrument/bb3plus/files";
 import { FileSortColumn, countLineFeeds } from "instrument/bb3plus/files-model";
 
-// samples per second asked for: BB3+ sends the averages of the module
-// readings at this rate, every reading if the module doesn't read faster (the
-// module reads at least this fast, up to the max sample rate of the field)
-export const SCOPE_RATES = [100, 1000, 10000, 16000, 32000, 64000, 128000];
-export const SCOPE_SPANS = [0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10, 30, 60];
 const DEFAULT_RATE = 10000;
 const DEFAULT_SPAN = 1;
 
@@ -184,17 +189,6 @@ export interface ScopePin {
     name: string;
 }
 
-// the colors the user can choose for a trace, readable on both themes
-export const TRACE_CUSTOM_COLORS = [
-    "#e8590c",
-    "#1c7ed6",
-    "#2f9e44",
-    "#9c36b5",
-    "#d6336c",
-    "#0c8599",
-    "#6b7785"
-];
-
 // the side of a Y axis of the scope, by default the axes alternate (the
 // first one on the left)
 export type ScopeAxisSide = "left" | "right";
@@ -238,12 +232,6 @@ export const DEFAULT_AXIS_SETTINGS: ScopeAxisSettings = {
 //     single  the first trigger shows its window and stops (Run arms it
 //             again)
 export type ScopeTriggerMode = "off" | "auto" | "normal" | "single";
-export const SCOPE_TRIGGER_MODES: { value: ScopeTriggerMode; label: string }[] = [
-    { value: "off", label: "Off" },
-    { value: "auto", label: "Auto" },
-    { value: "normal", label: "Normal" },
-    { value: "single", label: "Single" }
-];
 export type ScopeTriggerEdge = "rising" | "falling";
 
 // Auto: the samples scroll again after this long without a trigger (s), at
@@ -491,7 +479,30 @@ export class ScopeTrace {
     }
 }
 
-export class BB3PlusInstrument {
+export class BB3PlusInstrument implements LiveScopeModel {
+    readonly isLive = true as const;
+    readonly maxTraces = MAX_SAMPLE_SUBSCRIPTIONS;
+
+    getSlotName(slot: number) {
+        return getSlotName(slot);
+    }
+
+    getConnectionStatus() {
+        let text = "";
+        let error = false;
+        if (!this.instrumentConnected) {
+            text = "Not connected.";
+        } else if (!this.pushAddress) {
+            text = "Connect over Ethernet (SCPI port 5025) to use the push port.";
+        } else if (this.pushState == "connecting") {
+            text = `Connecting to the push port ${this.pushAddress.port}...`;
+        } else if (this.pushState == "error") {
+            text = `${this.pushError}, trying again...`;
+            error = true;
+        }
+        return { text, error };
+    }
+    readonly supportsChannelColors = true;
     pushState: PushState = "idle";
     pushError: string | undefined;
 
@@ -620,6 +631,18 @@ export class BB3PlusInstrument {
                 }
             })
         );
+    }
+
+    onScopeChange(listener: () => void) {
+        return this.on("scope", listener);
+    }
+
+    onFieldsChange(listener: () => void) {
+        return this.on("fields", listener);
+    }
+
+    onStatusChange(listener: () => void) {
+        return this.on("status", listener);
     }
 
     terminate() {

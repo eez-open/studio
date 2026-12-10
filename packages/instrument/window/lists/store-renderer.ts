@@ -1,4 +1,4 @@
-import { action, computed, observable, toJS, makeObservable } from "mobx";
+import { computed, observable, makeObservable } from "mobx";
 
 import { capitalize } from "eez-studio-shared/string";
 import {
@@ -8,19 +8,18 @@ import {
     POWER_UNIT
 } from "eez-studio-shared/units";
 
+import { settingsController } from "home/settings";
+
 import type {
     IAxisModel,
-    IViewOptionsAxesLines,
     ChartMode,
     ChartsController,
-    IViewOptions,
-    IViewOptionsAxesLinesType
-} from "eez-studio-ui/chart/chart";
+    ListChartData as ChartData
+} from "instrument/window/lists/envelope-chart";
 
 import type { InstrumentObject } from "instrument/instrument-object";
 
 import type { ChartsDisplayOption } from "instrument/window/lists/common-tools";
-import type { ChartData } from "instrument/window/chart-preview";
 import type {
     IAppStore,
     IInstrumentObject
@@ -113,293 +112,28 @@ export function checkPower(power: number, instrument: IInstrumentObject) {
 
 ////////////////////////////////////////////////////////////////////////////////
 
-class ListViewOptions {
-    axesLines: IViewOptionsAxesLines = {
-        type: "dynamic",
-        steps: {
-            x: [0.01, 0.1, 1, 10],
-            y: [
-                [0.1, 1, 10],
-                [0.01, 0.1, 1]
-            ]
-        },
-        majorSubdivision: {
-            horizontal: 24,
-            vertical: 8
-        },
-        minorSubdivision: {
-            horizontal: 5,
-            vertical: 5
-        },
-        snapToGrid: true,
-        defaultZoomMode: "all"
-    };
-    showAxisLabels: boolean = true;
-    showZoomButtons: boolean = true;
-
-    constructor(props: any) {
-        makeObservable(this, {
-            axesLines: observable,
-            showAxisLabels: observable,
-            showZoomButtons: observable
-        });
-
-        if (props) {
-            this.axesLines = props.axesLines;
-            this.showAxisLabels = props.showAxisLabels;
-            this.showZoomButtons = props.showZoomButtons;
-        }
-    }
-
-    toJS() {
-        return {
-            axesLines: toJS(this.axesLines),
-            showAxisLabels: this.showAxisLabels,
-            showZoomButtons: this.showZoomButtons
-        };
-    }
-
-    applyChanges(changes: any) {
-        if ("axesLines" in changes) {
-            this.axesLines = changes.axesLines;
-        }
-
-        if ("showAxisLabels" in changes) {
-            this.showAxisLabels = changes.showAxisLabels;
-        }
-
-        if ("showZoomButtons" in changes) {
-            this.showZoomButtons = changes.showZoomButtons;
-        }
-    }
-}
-
-export class ChartViewOptions implements IViewOptions {
-    constructor(private appStore: IAppStore, private list: BaseList) {}
-
-    get axesLines() {
-        return this.list.data.viewOptions.axesLines;
-    }
-
-    get showAxisLabels() {
-        return this.list.data.viewOptions.showAxisLabels;
-    }
-
-    set showAxisLabels(value: boolean) {
-        this.list.data.viewOptions.showAxisLabels = value;
-    }
-
-    get showZoomButtons() {
-        return this.list.data.viewOptions.showZoomButtons;
-    }
-
-    set showZoomButtons(value: boolean) {
-        this.list.data.viewOptions.showZoomButtons = value;
-    }
-
-    setAxesLinesType(newType: IViewOptionsAxesLinesType) {
-        const oldType = this.axesLines.type;
-        this.appStore.undoManager!.addCommand(
-            `Edit ${this.list.type} list`,
-            this.appStore.instrumentListStore!,
-            this.list,
-            {
-                execute: action(() => {
-                    this.axesLines.type = newType;
-                }),
-                undo: action(() => {
-                    this.axesLines.type = oldType;
-                })
-            }
-        );
-    }
-
-    setAxesLinesMajorSubdivisionHorizontal(newValue: number) {
-        const oldValue = this.axesLines.majorSubdivision.horizontal;
-        this.appStore.undoManager!.addCommand(
-            `Edit ${this.list.type} list`,
-            this.appStore.instrumentListStore!,
-            this.list,
-            {
-                execute: action(() => {
-                    this.axesLines.majorSubdivision.horizontal = newValue;
-                }),
-                undo: action(() => {
-                    this.axesLines.majorSubdivision.horizontal = oldValue;
-                })
-            }
-        );
-    }
-
-    setAxesLinesMajorSubdivisionVertical(newValue: number) {
-        const oldValue = this.axesLines.majorSubdivision.vertical;
-        this.appStore.undoManager!.addCommand(
-            `Edit ${this.list.type} list`,
-            this.appStore.instrumentListStore!,
-            this.list,
-            {
-                execute: action(() => {
-                    this.axesLines.majorSubdivision.vertical = newValue;
-                }),
-                undo: action(() => {
-                    this.axesLines.majorSubdivision.vertical = oldValue;
-                })
-            }
-        );
-    }
-
-    setAxesLinesMinorSubdivisionHorizontal(newValue: number) {
-        const oldValue = this.axesLines.minorSubdivision.horizontal;
-        this.appStore.undoManager!.addCommand(
-            `Edit ${this.list.type} list`,
-            this.appStore.instrumentListStore!,
-            this.list,
-            {
-                execute: action(() => {
-                    this.axesLines.minorSubdivision.horizontal = newValue;
-                }),
-                undo: action(() => {
-                    this.axesLines.minorSubdivision.horizontal = oldValue;
-                })
-            }
-        );
-    }
-
-    setAxesLinesMinorSubdivisionVertical(newValue: number) {
-        const oldValue = this.axesLines.minorSubdivision.vertical;
-        this.appStore.undoManager!.addCommand(
-            `Edit ${this.list.type} list`,
-            this.appStore.instrumentListStore!,
-            this.list,
-            {
-                execute: action(() => {
-                    this.axesLines.minorSubdivision.vertical = newValue;
-                }),
-                undo: action(() => {
-                    this.axesLines.minorSubdivision.vertical = oldValue;
-                })
-            }
-        );
-    }
-
-    setAxesLinesStepsX(newValue: number[]) {
-        const oldValue = this.axesLines.steps.x;
-        this.appStore.undoManager!.addCommand(
-            `Edit ${this.list.type} list`,
-            this.appStore.instrumentListStore!,
-            this.list,
-            {
-                execute: action(() => {
-                    this.axesLines.steps.x = newValue;
-                }),
-                undo: action(() => {
-                    this.axesLines.steps.x = oldValue;
-                })
-            }
-        );
-    }
-
-    setAxesLinesStepsY(index: number, newValue: number[]): void {
-        const oldValue = this.axesLines.steps.y[index];
-        this.appStore.undoManager!.addCommand(
-            `Edit ${this.list.type} list`,
-            this.appStore.instrumentListStore!,
-            this.list,
-            {
-                execute: action(() => {
-                    this.axesLines.steps.y[index] = newValue;
-                }),
-                undo: action(() => {
-                    this.axesLines.steps.y[index] = oldValue;
-                })
-            }
-        );
-    }
-
-    setAxesLinesSnapToGrid(newValue: boolean): void {
-        const oldValue = this.axesLines.snapToGrid;
-        this.appStore.undoManager!.addCommand(
-            `Edit ${this.list.type} list`,
-            this.appStore.instrumentListStore!,
-            this.list,
-            {
-                execute: action(() => {
-                    this.axesLines.snapToGrid = newValue;
-                }),
-                undo: action(() => {
-                    this.axesLines.snapToGrid = oldValue;
-                })
-            }
-        );
-    }
-
-    setShowAxisLabels(newValue: boolean) {
-        const oldValue = this.showAxisLabels;
-        this.appStore.undoManager!.addCommand(
-            `Edit ${this.list.type} list`,
-            this.appStore.instrumentListStore!,
-            this.list,
-            {
-                execute: action(() => {
-                    this.showAxisLabels = newValue;
-                }),
-                undo: action(() => {
-                    this.showAxisLabels = oldValue;
-                })
-            }
-        );
-    }
-
-    setShowZoomButtons(newValue: boolean) {
-        const oldValue = this.showZoomButtons;
-        this.appStore.undoManager!.addCommand(
-            `Edit ${this.list.type} list`,
-            this.appStore.instrumentListStore!,
-            this.list,
-            {
-                execute: action(() => {
-                    this.showZoomButtons = newValue;
-                }),
-                undo: action(() => {
-                    this.showZoomButtons = oldValue;
-                })
-            }
-        );
-    }
-}
-
-////////////////////////////////////////////////////////////////////////////////
-
 export class ListAxis {
-    dynamic: any;
-    fixed: any;
+    dynamic: {
+        zoomMode: "default" | "all" | "custom";
+        from: number;
+        to: number;
+    };
 
-    constructor(props: ListAxis) {
+    constructor(props?: Partial<ListAxis>) {
         this.dynamic = (props && props.dynamic) || {
             zoomMode: "all",
             from: 0,
             to: 0
         };
 
-        this.fixed = (props && props.fixed) || {
-            zoomMode: "all",
-            subdivisionOffset: 0,
-            subdivisonScale: 0
-        };
-
         makeObservable(this, {
-            dynamic: observable,
-            fixed: observable
+            dynamic: observable
         });
     }
 
     applyChanges(changes: any) {
         if ("dynamic" in changes) {
             this.dynamic = changes.dynamic;
-        }
-
-        if ("fixed" in changes) {
-            this.fixed = changes.fixed;
         }
     }
 }
@@ -432,10 +166,6 @@ export class ListAxisModel implements IAxisModel {
         return this.listAxis.dynamic;
     }
 
-    get fixed() {
-        return this.listAxis.fixed;
-    }
-
     get minValue(): number {
         return 0;
     }
@@ -448,32 +178,19 @@ export class ListAxisModel implements IAxisModel {
             : getMaxCurrent(this.appStore.instrument);
     }
 
-    get defaultFrom() {
-        return this.minValue;
-    }
-
-    get defaultTo() {
-        return this.maxValue;
-    }
-
-    get defaultSubdivisionOffset() {
-        return undefined;
-    }
-
-    get defaultSubdivisionScale() {
-        return undefined;
-    }
-
     get label() {
         return capitalize(this.unit.name);
     }
 
     get color() {
-        return this.unit.color;
-    }
-
-    get colorInverse() {
-        return this.unit.colorInverse;
+        const dark = settingsController.isDarkTheme;
+        if (this.unit.name === "voltage") {
+            return dark ? "#f5b82e" : "#bb8100";
+        }
+        if (this.unit.name === "current") {
+            return dark ? "#e86ee8" : "#c830c8";
+        }
+        return dark ? "#e5e7eb" : this.unit.color;
     }
 }
 
@@ -488,21 +205,16 @@ export interface ITableListData {
 }
 
 export class BaseListData {
-    viewOptions: ListViewOptions;
-
     timeAxis: ListAxis;
     voltageAxis: ListAxis;
     currentAxis: ListAxis;
 
-    constructor(list: BaseList, props: Partial<BaseListData>) {
+    constructor(_list: BaseList, props: Partial<BaseListData>) {
         makeObservable(this, {
-            viewOptions: observable,
             timeAxis: observable,
             voltageAxis: observable,
             currentAxis: observable
         });
-
-        this.viewOptions = new ListViewOptions(props.viewOptions);
 
         this.timeAxis = new ListAxis(
             props.timeAxis || (props as any).timeAxisModel
@@ -516,16 +228,10 @@ export class BaseListData {
     }
 
     toJS() {
-        return {
-            viewOptions: this.viewOptions.toJS()
-        };
+        return {};
     }
 
     applyChanges(changes: any) {
-        if ("viewOptions" in changes) {
-            this.viewOptions.applyChanges(changes.viewOptions);
-        }
-
         if ("timeAxis" in changes) {
             this.timeAxis.applyChanges(changes.timeAxis);
         }
@@ -593,7 +299,7 @@ export abstract class BaseList implements ChartData {
         }
     }
 
-    renderToolbar(chartsController: ChartsController): React.ReactNode {
+    renderToolbar(_chartsController: ChartsController): React.ReactNode {
         return null;
     }
 

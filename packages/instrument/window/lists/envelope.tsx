@@ -40,14 +40,12 @@ import {
     ILineController,
     MouseHandler,
     IAxisController,
-    IChartController
-} from "eez-studio-ui/chart/chart";
-import {
+    IChartController,
     CONF_CURSOR_RADIUS,
     ChartsController,
-    ChartsView
-} from "eez-studio-ui/chart/chart";
-import { globalViewOptions } from "eez-studio-ui/chart/GlobalViewOptions";
+    ChartsView,
+    getSnapToValue
+} from "instrument/window/lists/envelope-chart";
 import { showPopup } from "eez-studio-ui/popup";
 import { Toolbar } from "eez-studio-ui/toolbar";
 import {
@@ -56,7 +54,6 @@ import {
     DropdownItem
 } from "eez-studio-ui/action";
 import { showGenericDialog } from "eez-studio-ui/generic-dialog";
-import { getSnapToValue } from "eez-studio-ui/chart/rulers";
 
 import type { InstrumentObject } from "instrument/instrument-object";
 
@@ -72,7 +69,6 @@ import {
     getMaxCurrent,
     checkPower,
     getPowerLimitErrorMessage,
-    ChartViewOptions,
     ListAxisModel
 } from "instrument/window/lists/store-renderer";
 import {
@@ -80,7 +76,6 @@ import {
     ChartsDisplayOption,
     CommonTools
 } from "instrument/window/lists/common-tools";
-import { TableLineController } from "instrument/window/lists/table";
 import { getTableListData } from "instrument/window/lists/table-data";
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1269,7 +1264,7 @@ const EnvelopeLine = observer(
                     x2={chartLeft + (to.time - xFrom) * xScale}
                     y2={chartBottom - (to.value - yFrom) * yScale}
                     stroke={axisModel.color}
-                    strokeWidth={1}
+                    strokeWidth={1.5}
                     strokeOpacity={1}
                 />
             );
@@ -1677,9 +1672,7 @@ const EnvelopeChartsHeader = observer(
                                 />
                             </DropdownButtonAction>
                         </Toolbar>
-                        <CommonTools
-                            chartsController={this.props.chartsController}
-                        />
+                        <CommonTools />
                     </Toolbar>
                 </Header>
             );
@@ -1744,19 +1737,11 @@ export const EnvelopeDetailsView = observer(
 
 export class EnvelopeChartsController extends ChartsController {
     constructor(
-        appStore: IAppStore,
         public list: EnvelopeList,
         mode: ChartMode,
         xAxisModel: IAxisModel
     ) {
-        super(mode, xAxisModel, new ChartViewOptions(appStore, list));
-    }
-
-    get chartViewOptionsProps() {
-        return {
-            showRenderAlgorithm: false,
-            showShowSampledDataOption: true
-        };
+        super(mode, xAxisModel);
     }
 }
 
@@ -1811,7 +1796,6 @@ class EnvelopeChartController extends ChartController {
 
 function getLineControllers(
     appStore: IAppStore,
-    list: EnvelopeList,
     axisController: IAxisController
 ) {
     const lineControllers: ILineController[] = [];
@@ -1824,16 +1808,6 @@ function getLineControllers(
         )
     );
 
-    if (globalViewOptions.showSampledData) {
-        lineControllers.push(
-            new TableLineController(
-                appStore,
-                "envelope-sample-data-" + axisController.position,
-                axisController
-            )
-        );
-    }
-
     return lineControllers;
 }
 
@@ -1844,7 +1818,6 @@ export function createEnvelopeChartsController(
     mode: ChartMode
 ) {
     const chartsController = new EnvelopeChartsController(
-        appStore,
         list,
         mode,
         new ListAxisModel(appStore, list, TIME_UNIT)
@@ -1868,14 +1841,12 @@ export function createEnvelopeChartsController(
         chartController.lineControllers.push(
             ...getLineControllers(
                 appStore,
-                list,
                 chartController.yAxisController
             )
         );
         chartController.lineControllers.push(
             ...getLineControllers(
                 appStore,
-                list,
                 chartController.yAxisControllerOnRightSide!
             )
         );
@@ -1893,7 +1864,6 @@ export function createEnvelopeChartsController(
             chartController.lineControllers.push(
                 ...getLineControllers(
                     appStore,
-                    list,
                     chartController.yAxisController
                 )
             );
@@ -1911,7 +1881,6 @@ export function createEnvelopeChartsController(
             chartController.lineControllers.push(
                 ...getLineControllers(
                     appStore,
-                    list,
                     chartController.yAxisController
                 )
             );

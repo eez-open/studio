@@ -675,21 +675,16 @@ function getFileCardInfo(historyItem: FileHistoryItem): {
             titleTooltip: fileName ? titleTooltip : undefined,
             subtitle,
             tags,
-            isDlog: true,
-            // a chart per channel: 110 px each (and the time axis)
-            previewHeight: Math.max(
-                260,
-                Math.min(460, 110 * dlog.yAxes.length + 40)
-            )
+            isDlog: true
         };
     }
 
     if (historyItem.isImage) {
         const size = getImageSize(historyItem);
 
-        // a screenshot of the BB3+ scope: "BB3+ scope screenshot, rate, span"
+        // a screenshot of the scope: "Scope screenshot, rate, span" (or legacy "BB3+ scope screenshot, ...")
         const scopeMatch = getNoteText(historyItem.note).match(
-            /^BB3\+ scope screenshot, ([^,]+), (.+)$/m
+            /^(?:BB3\+ )?[Ss]cope screenshot, ([^,]+), (.+)$/m
         );
         if (scopeMatch) {
             tags.push({ label: scopeMatch[1], title: "Sample rate" });

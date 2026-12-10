@@ -6,6 +6,7 @@ export interface IActivityLogEntry {
     type: string;
     message: string;
     data: any;
+    thumbnail?: any;
     deleted: boolean;
     temporary: boolean;
 }

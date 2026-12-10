@@ -33,10 +33,15 @@ import {
     showEditSessionNameDialog
 } from "instrument/window/history/session/list-view";
 import {
+    getHistoryStoreByName,
+    getScrapbookItemKey,
     getScrapbookStore,
     isHomeHistoryAppStore
 } from "instrument/window/history/scrapbook";
-import { CLIPBOARD_DATA_TYPE } from "instrument/window/history/list-component";
+import {
+    CLIPBOARD_DATA_TYPE,
+    CLIPBOARD_STORE_TYPE
+} from "instrument/window/history/list-component";
 import {
     isScrapbookItemType,
     formatShortTime,
@@ -1177,7 +1182,12 @@ const ScrapbookCard = observer(
             const thumbnail: React.ReactNode =
                 historyItem.getThumbnailElement?.(appStore);
             const title: string = historyItem.cardTitle ?? item.type;
-            const instrument = instruments.get(item.oid);
+            const sourceName =
+                item.store.storeName === activityLogStore.storeName
+                    ? instruments.get(item.oid)?.name
+                    : item.sid
+                      ? item.store.getSourceDescription?.(item.sid)
+                      : undefined;
             const note =
                 item.type == "activity-log/note"
                     ? getNoteText(item.message)
@@ -1213,6 +1223,10 @@ const ScrapbookCard = observer(
                             SCRAPBOOK_DATA_TYPE,
                             item.id
                         );
+                        event.dataTransfer.setData(
+                            CLIPBOARD_STORE_TYPE,
+                            item.store.storeName
+                        );
                     }}
                 >
                     <div className="EezStudio_Term_ScrapThumb">
@@ -1227,7 +1241,7 @@ const ScrapbookCard = observer(
                         {title}
                     </div>
                     <div className="EezStudio_Term_ScrapMeta">
-                        {(instrument ? instrument.name + " · " : "") +
+                        {(sourceName ? sourceName + " · " : "") +
                             formatScrapbookTime(item.date)}
                     </div>
                     {note && (
@@ -1241,10 +1255,15 @@ const ScrapbookCard = observer(
                                 this.setState({ menuAnchor: undefined })
                             }
                             commands={[
-                                {
-                                    label: "Show in history",
-                                    onClick: this.props.onShowInHistory
-                                },
+                                ...(item.store.storeName ===
+                                appStore.history.options.store.storeName
+                                    ? [
+                                          {
+                                              label: "Show in history",
+                                              onClick: this.props.onShowInHistory
+                                          }
+                                      ]
+                                    : []),
                                 {
                                     label: "Remove from scrapbook",
                                     onClick: this.props.onRemove,
@@ -1381,11 +1400,13 @@ const ScrapbookTab = observer(
             clearTimeout(this.leaveTimeout);
 
             const itemId = event.dataTransfer.getData(CLIPBOARD_DATA_TYPE);
+            const storeName = event.dataTransfer.getData(CLIPBOARD_STORE_TYPE);
             const index =
                 this.drop?.index ?? this.getDropIndex(event, this.getCards());
             this.drop = undefined;
 
-            const activityLogEntry = activityLogStore.findById(itemId);
+            const store = getHistoryStoreByName(storeName);
+            const activityLogEntry = store.findById(itemId);
             if (
                 activityLogEntry &&
                 isScrapbookItemType(activityLogEntry.type)
@@ -1393,7 +1414,8 @@ const ScrapbookTab = observer(
                 const items = getScrapbookStore().items(this.props.appStore);
                 getScrapbookStore().insertBeforeItem(
                     index < items.length ? items[index] : undefined,
-                    activityLogEntry
+                    activityLogEntry,
+                    store
                 );
             }
         });
@@ -1458,7 +1480,7 @@ const ScrapbookTab = observer(
                         )}
                     >
                         {items.map(item => (
-                            <React.Fragment key={item.id}>
+                            <React.Fragment key={getScrapbookItemKey(item)}>
                                 <ScrapbookCard
                                     appStore={this.props.appStore}
                                     item={item}

@@ -6,7 +6,7 @@ import { IActivityLogEntry } from "instrument/window/history/activity-log";
 
 import { checkMime, MIME_EEZ_LIST } from "instrument/connection/file-type";
 
-import { ChartPreview } from "instrument/window/chart-preview";
+import { ListChartPreview as ChartPreview } from "instrument/window/lists/envelope-chart";
 
 import {
     createTableListFromData,

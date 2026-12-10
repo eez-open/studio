@@ -20,6 +20,7 @@ import * as FlexLayout from "flexlayout-react";
 import { app, createEmptyFile } from "eez-studio-shared/util-electron";
 import { stringCompare } from "eez-studio-shared/string";
 import {
+    db,
     initInstrumentDatabase,
     InstrumentDatabase,
     instrumentDatabases
@@ -56,6 +57,10 @@ import {
 } from "eez-studio-ui/header-with-body";
 
 import dbVacuum from "db-services/vacuum";
+import {
+    migrateChartsInDatabase,
+    IMigrateChartsProgress
+} from "instrument/window/waveform/migrate-charts-db";
 import { formatDateRelative, formatDateWithLocaleAndFormat } from "eez-studio-shared/util";
 import type {
     IMruItem,
@@ -541,6 +546,13 @@ class SettingsController {
         showDialog(<CompactDatabaseDialog database={this.selectedDatabase} />);
     };
 
+    migrateChartData = () => {
+        if (!this.selectedDatabase) {
+            return;
+        }
+        showDialog(<MigrateChartsDialog database={this.selectedDatabase} />);
+    };
+
     get showComponentsPaletteInProjectEditor() {
         return this._showComponentsPaletteInProjectEditor;
     }
@@ -603,6 +615,16 @@ export const settingsController = new SettingsController();
 
 ////////////////////////////////////////////////////////////////////////////////
 
+function formatElapsedMs(ms: number) {
+    const totalSec = Math.max(0, ms / 1000);
+    if (totalSec < 60) {
+        return `${totalSec.toFixed(1)} s`;
+    }
+    const mins = Math.floor(totalSec / 60);
+    const secs = Math.floor(totalSec % 60);
+    return `${mins}m ${secs.toString().padStart(2, "0")}s`;
+}
+
 const CompactDatabaseDialog = observer(
     class CompactDatabaseDialog extends React.Component<{
         database: InstrumentDatabase;
@@ -610,6 +632,16 @@ const CompactDatabaseDialog = observer(
         sizeBefore: number;
         sizeAfter: number | undefined;
         sizeReduced: number | undefined;
+        reclaimableBytes: number | undefined;
+        estimatedSizeAfter: number | undefined;
+        phase: "copying" | "writing" | "done" | "error" = "copying";
+        progressPct = 5;
+        journalBytes = 0;
+        elapsedMs = 0;
+        errorMessage: string | undefined;
+
+        private startTime = Date.now();
+        private pollTimer: any;
 
         constructor(props: any) {
             super(props);
@@ -617,23 +649,132 @@ const CompactDatabaseDialog = observer(
             makeObservable(this, {
                 sizeBefore: observable,
                 sizeAfter: observable,
-                sizeReduced: observable
+                sizeReduced: observable,
+                reclaimableBytes: observable,
+                estimatedSizeAfter: observable,
+                phase: observable,
+                progressPct: observable,
+                journalBytes: observable,
+                elapsedMs: observable,
+                errorMessage: observable
             });
 
             this.sizeBefore = fs.statSync(this.props.database.filePath).size;
+            this.readPageStats();
         }
 
-        async componentDidMount() {
+        private readPageStats() {
+            let targetDb: any;
+            let openedOwnDb = false;
             try {
-                await dbVacuum();
+                if (this.props.database.isActive) {
+                    targetDb = db;
+                } else {
+                    const Database = require("better-sqlite3");
+                    targetDb = new Database(this.props.database.filePath, {
+                        readonly: true
+                    });
+                    openedOwnDb = true;
+                }
+                const pageSize = Number(
+                    targetDb.pragma("page_size", { simple: true })
+                );
+                const pageCount = Number(
+                    targetDb.pragma("page_count", { simple: true })
+                );
+                const freelistCount = Number(
+                    targetDb.pragma("freelist_count", { simple: true })
+                );
+                if (pageSize > 0 && pageCount > 0) {
+                    this.reclaimableBytes = Math.max(
+                        0,
+                        freelistCount * pageSize
+                    );
+                    this.estimatedSizeAfter = Math.max(
+                        pageSize,
+                        (pageCount - freelistCount) * pageSize
+                    );
+                }
+            } catch {
+                // ignore if page stats are unavailable
+            } finally {
+                if (openedOwnDb && targetDb) {
+                    try {
+                        targetDb.close();
+                    } catch {}
+                }
+            }
+        }
 
-                runInAction(() => {
-                    this.props.database.timeOfLastDatabaseCompactOperation =
-                        Date.now();
+        private pollProgress = () => {
+            const elapsed = Date.now() - this.startTime;
+            let journalSize = 0;
+            try {
+                const journalPath = this.props.database.filePath + "-journal";
+                if (fs.existsSync(journalPath)) {
+                    journalSize = fs.statSync(journalPath).size;
+                }
+            } catch {}
+
+            runInAction(() => {
+                this.elapsedMs = elapsed;
+                if (journalSize > 0) {
+                    this.phase = "writing";
+                    this.journalBytes = Math.max(
+                        this.journalBytes,
+                        journalSize
+                    );
+                    const expectedWrite = Math.max(
+                        1,
+                        this.estimatedSizeAfter ?? this.sizeBefore
+                    );
+                    const writeRatio = Math.min(
+                        1,
+                        this.journalBytes / expectedWrite
+                    );
+                    this.progressPct = Math.max(
+                        this.progressPct,
+                        Math.min(95, Math.round(45 + writeRatio * 50))
+                    );
+                } else if (this.phase === "copying") {
+                    // Estimate stage 1 copy progress smoothly up to 45%
+                    const expectedCopyBytes = Math.max(
+                        1024 * 1024,
+                        this.estimatedSizeAfter ?? this.sizeBefore
+                    );
+                    const estCopyMs = Math.max(
+                        2000,
+                        (expectedCopyBytes / (180 * 1024 * 1024)) * 1000
+                    );
+                    const ratio = 1 - Math.exp(-elapsed / estCopyMs);
+                    this.progressPct = Math.max(
+                        5,
+                        Math.min(44, Math.round(5 + ratio * 39))
+                    );
+                }
+            });
+        };
+
+        async componentDidMount() {
+            this.startTime = Date.now();
+            this.pollTimer = setInterval(this.pollProgress, 200);
+
+            try {
+                await dbVacuum({
+                    filePath: this.props.database.filePath,
+                    isActive: this.props.database.isActive
                 });
 
+                clearInterval(this.pollTimer);
+                this.pollTimer = undefined;
+
                 runInAction(() => {
-                    var fs = require("fs");
+                    this.elapsedMs = Date.now() - this.startTime;
+                    this.phase = "done";
+                    this.progressPct = 100;
+
+                    this.props.database.timeOfLastDatabaseCompactOperation =
+                        Date.now();
 
                     this.sizeAfter = fs.statSync(
                         this.props.database.filePath
@@ -641,62 +782,387 @@ const CompactDatabaseDialog = observer(
 
                     this.props.database.databaseSize = this.sizeAfter!;
 
-                    this.sizeReduced =
-                        (100 * (this.sizeBefore - this.sizeAfter!)) /
-                        this.sizeBefore;
-                    if (this.sizeReduced < 1) {
+                    if (this.sizeBefore > 0) {
                         this.sizeReduced =
-                            Math.round(100 * this.sizeReduced) / 100;
-                    } else if (this.sizeReduced < 10) {
-                        this.sizeReduced =
-                            Math.round(10 * this.sizeReduced) / 10;
+                            (100 * (this.sizeBefore - this.sizeAfter!)) /
+                            this.sizeBefore;
+                        if (this.sizeReduced < 1) {
+                            this.sizeReduced =
+                                Math.round(100 * this.sizeReduced) / 100;
+                        } else if (this.sizeReduced < 10) {
+                            this.sizeReduced =
+                                Math.round(10 * this.sizeReduced) / 10;
+                        } else {
+                            this.sizeReduced = Math.round(this.sizeReduced);
+                        }
                     } else {
-                        this.sizeReduced = Math.round(this.sizeReduced);
+                        this.sizeReduced = 0;
                     }
                 });
             } catch (err: any) {
-                notification.error(err);
+                clearInterval(this.pollTimer);
+                this.pollTimer = undefined;
+
+                const msg = err?.message || String(err);
+                runInAction(() => {
+                    this.elapsedMs = Date.now() - this.startTime;
+                    this.phase = "error";
+                    this.errorMessage = msg;
+                });
+                notification.error(msg);
+            }
+        }
+
+        componentWillUnmount() {
+            if (this.pollTimer) {
+                clearInterval(this.pollTimer);
+                this.pollTimer = undefined;
             }
         }
 
         render() {
+            const isRunning =
+                this.phase === "copying" || this.phase === "writing";
+
+            const title =
+                this.phase === "done"
+                    ? "Database Compacted"
+                    : this.phase === "error"
+                      ? "Compacting Database Failed"
+                      : "Compacting Database";
+
+            const statusText =
+                this.phase === "writing"
+                    ? `Writing compacted database… (${this.progressPct}%)`
+                    : `Copying active database pages… (${this.progressPct}%)`;
+
             return (
                 <Dialog
                     open={true}
-                    title="Compacting Database"
+                    backdrop={false}
+                    title={title}
                     size="small"
                     cancelButtonText="Close"
-                    cancelDisabled={this.sizeAfter === undefined}
+                    cancelDisabled={isRunning}
                 >
-                    <table className="EezStudio_CompactDatabaseDialogTable">
-                        <tbody>
-                            <tr>
-                                <td>Size before</td>
-                                <td>{formatBytes(this.sizeBefore)}</td>
-                            </tr>
-                            <tr>
-                                <td>Size after</td>
-                                <td>
-                                    {this.sizeAfter !== undefined ? (
-                                        formatBytes(this.sizeAfter)
-                                    ) : (
-                                        <Loader style={{ margin: 0 }} />
-                                    )}
-                                </td>
-                            </tr>
-                            {this.sizeReduced !== undefined && (
+                    <div className="EezStudio_DatabaseProgress">
+                        {isRunning && (
+                            <>
+                                <div className="EezStudio_DatabaseProgressStatus">
+                                    <Loader style={{ margin: 0 }} />
+                                    <span>{statusText}</span>
+                                </div>
+                                <div className="progress">
+                                    <div
+                                        className="progress-bar progress-bar-striped progress-bar-animated"
+                                        role="progressbar"
+                                        style={{
+                                            width: `${this.progressPct}%`
+                                        }}
+                                    />
+                                </div>
+                            </>
+                        )}
+                        {this.phase === "done" && (
+                            <div className="progress">
+                                <div
+                                    className="progress-bar bg-success"
+                                    role="progressbar"
+                                    style={{ width: "100%" }}
+                                />
+                            </div>
+                        )}
+                        {this.phase === "error" && this.errorMessage && (
+                            <div className="alert alert-danger">
+                                {this.errorMessage}
+                            </div>
+                        )}
+                        <table className="EezStudio_CompactDatabaseDialogTable">
+                            <tbody>
                                 <tr>
-                                    <td>Size reduced by </td>
+                                    <td>Size before</td>
+                                    <td>{formatBytes(this.sizeBefore)}</td>
+                                </tr>
+                                {this.reclaimableBytes !== undefined &&
+                                    isRunning && (
+                                        <tr>
+                                            <td>Estimated reclaimable</td>
+                                            <td>
+                                                {formatBytes(
+                                                    this.reclaimableBytes
+                                                )}
+                                            </td>
+                                        </tr>
+                                    )}
+                                <tr>
+                                    <td>Size after</td>
                                     <td>
-                                        {formatBytes(
-                                            this.sizeBefore - this.sizeAfter!
-                                        )}{" "}
-                                        or {this.sizeReduced}%
+                                        {this.sizeAfter !== undefined
+                                            ? formatBytes(this.sizeAfter)
+                                            : "—"}
                                     </td>
                                 </tr>
+                                {this.sizeReduced !== undefined && (
+                                    <tr>
+                                        <td>Size reduced by</td>
+                                        <td>
+                                            {formatBytes(
+                                                Math.max(
+                                                    0,
+                                                    this.sizeBefore -
+                                                        this.sizeAfter!
+                                                )
+                                            )}{" "}
+                                            ({this.sizeReduced}%)
+                                        </td>
+                                    </tr>
+                                )}
+                                <tr>
+                                    <td>Elapsed time</td>
+                                    <td>{formatElapsedMs(this.elapsedMs)}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </Dialog>
+            );
+        }
+    }
+);
+
+////////////////////////////////////////////////////////////////////////////////
+
+const MigrateChartsDialog = observer(
+    class MigrateChartsDialog extends React.Component<{
+        database: InstrumentDatabase;
+    }> {
+        progress: IMigrateChartsProgress = {
+            phase: "scanning",
+            processed: 0,
+            total: 0,
+            convertedToDlog: 0,
+            compressedDlog: 0,
+            alreadyUpToDate: 0,
+            skipped: 0,
+            errors: 0,
+            bytesBefore: 0,
+            bytesAfter: 0
+        };
+        cancelling = false;
+
+        constructor(props: any) {
+            super(props);
+
+            makeObservable(this, {
+                progress: observable.ref,
+                cancelling: observable,
+                requestCancel: action.bound
+            });
+        }
+
+        requestCancel() {
+            this.cancelling = true;
+        }
+
+        async componentDidMount() {
+            let targetDb: any = db;
+            let openedOwnDb = false;
+
+            try {
+                if (!this.props.database.isActive) {
+                    const Database = require("better-sqlite3");
+                    targetDb = new Database(this.props.database.filePath);
+                    openedOwnDb = true;
+                }
+
+                const result = await migrateChartsInDatabase(targetDb, {
+                    onProgress: progress => {
+                        runInAction(() => {
+                            this.progress = progress;
+                        });
+                    },
+                    isCancelled: () => this.cancelling
+                });
+
+                runInAction(() => {
+                    this.progress = result;
+                    try {
+                        this.props.database.databaseSize = fs.statSync(
+                            this.props.database.filePath
+                        ).size;
+                    } catch {}
+                });
+            } catch (err: any) {
+                runInAction(() => {
+                    this.progress = {
+                        ...this.progress,
+                        phase: "error",
+                        errorMessage: err?.message || String(err)
+                    };
+                });
+                notification.error(err?.message || String(err));
+            } finally {
+                if (openedOwnDb && targetDb) {
+                    try {
+                        targetDb.close();
+                    } catch {}
+                }
+            }
+        }
+
+        render() {
+            const p = this.progress;
+            const isRunning = p.phase === "scanning" || p.phase === "migrating";
+            const pct =
+                p.total > 0 ? Math.round((100 * p.processed) / p.total) : 0;
+
+            const savedBytes = Math.max(0, p.bytesBefore - p.bytesAfter);
+            let savedPct: number | undefined;
+            if (p.bytesBefore > 0 && p.bytesAfter <= p.bytesBefore) {
+                savedPct = (100 * savedBytes) / p.bytesBefore;
+                savedPct =
+                    savedPct < 1
+                        ? Math.round(100 * savedPct) / 100
+                        : savedPct < 10
+                          ? Math.round(10 * savedPct) / 10
+                          : Math.round(savedPct);
+            }
+
+            const title =
+                p.phase === "done"
+                    ? "Chart Data Migration Complete"
+                    : p.phase === "cancelled"
+                      ? "Chart Data Migration Cancelled"
+                      : p.phase === "error"
+                        ? "Chart Data Migration Failed"
+                        : "Migrating Chart Data";
+
+            const additionalButtons = isRunning
+                ? [
+                      {
+                          id: "cancel-migrate",
+                          type: "secondary" as const,
+                          position: "right" as const,
+                          text: this.cancelling ? "Cancelling..." : "Cancel",
+                          disabled: this.cancelling,
+                          style: { marginLeft: "auto" },
+                          onClick: this.requestCancel
+                      }
+                  ]
+                : undefined;
+
+            return (
+                <Dialog
+                    open={true}
+                    backdrop={false}
+                    title={title}
+                    size="small"
+                    cancelButtonText="Close"
+                    cancelDisabled={isRunning}
+                    additionalButtons={additionalButtons}
+                >
+                    <div className="EezStudio_DatabaseProgress">
+                        {p.phase === "scanning" && (
+                            <div className="EezStudio_DatabaseProgressStatus">
+                                <Loader style={{ margin: 0 }} />
+                                <span>Scanning database for charts…</span>
+                            </div>
+                        )}
+                        {p.phase === "migrating" && (
+                            <>
+                                <div className="EezStudio_DatabaseProgressStatus">
+                                    <Loader style={{ margin: 0 }} />
+                                    <span>
+                                        Processing {p.processed} / {p.total} (
+                                        {pct}%)
+                                    </span>
+                                </div>
+                                <div className="progress">
+                                    <div
+                                        className="progress-bar progress-bar-striped progress-bar-animated"
+                                        role="progressbar"
+                                        style={{ width: `${pct}%` }}
+                                    />
+                                </div>
+                            </>
+                        )}
+                        {p.phase === "done" && (
+                            <div className="progress">
+                                <div
+                                    className="progress-bar bg-success"
+                                    role="progressbar"
+                                    style={{ width: "100%" }}
+                                />
+                            </div>
+                        )}
+                        {p.phase === "error" && p.errorMessage && (
+                            <div className="alert alert-danger">
+                                {p.errorMessage}
+                            </div>
+                        )}
+                        <table className="EezStudio_CompactDatabaseDialogTable">
+                            <tbody>
+                                <tr>
+                                    <td>Charts scanned</td>
+                                    <td>
+                                        {p.processed} / {p.total}
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td>Converted to DLOG</td>
+                                    <td>{p.convertedToDlog}</td>
+                                </tr>
+                                <tr>
+                                    <td>Compressed DLOG</td>
+                                    <td>{p.compressedDlog}</td>
+                                </tr>
+                                <tr>
+                                    <td>Already up to date</td>
+                                    <td>{p.alreadyUpToDate}</td>
+                                </tr>
+                                {p.skipped > 0 && (
+                                    <tr>
+                                        <td>Skipped</td>
+                                        <td>{p.skipped}</td>
+                                    </tr>
+                                )}
+                                {p.errors > 0 && (
+                                    <tr>
+                                        <td>Errors</td>
+                                        <td>{p.errors}</td>
+                                    </tr>
+                                )}
+                                {p.bytesBefore > 0 && (
+                                    <>
+                                        <tr>
+                                            <td>Chart data before</td>
+                                            <td>{formatBytes(p.bytesBefore)}</td>
+                                        </tr>
+                                        <tr>
+                                            <td>Chart data after</td>
+                                            <td>{formatBytes(p.bytesAfter)}</td>
+                                        </tr>
+                                        {savedPct !== undefined && (
+                                            <tr>
+                                                <td>Saved</td>
+                                                <td>
+                                                    {formatBytes(savedBytes)} (
+                                                    {savedPct}%)
+                                                </td>
+                                            </tr>
+                                        )}
+                                    </>
+                                )}
+                            </tbody>
+                        </table>
+                        {!isRunning &&
+                            (p.convertedToDlog > 0 || p.compressedDlog > 0) && (
+                                <div className="EezStudio_MigrateChartsHint">
+                                    Run Compact Database afterwards to reclaim
+                                    freed disk space in the database file.
+                                </div>
                             )}
-                        </tbody>
-                    </table>
+                    </div>
                 </Dialog>
             );
         }
@@ -841,6 +1307,22 @@ const SelectedDatabaseDetails = observer(
                                     Compact Database
                                 </button>
                             </div>
+                        </div>
+                    </div>
+
+                    <div className="EezStudio_DatabaseMigrateChartsDiv">
+                        <div>
+                            Convert all legacy charts in this database to DLOG
+                            format and compress all DLOG chart data.
+                        </div>
+                        <div className="EezStudio_DatabaseMigrateChartsDiv_Button">
+                            <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={settingsController.migrateChartData}
+                            >
+                                Migrate Chart Data
+                            </button>
                         </div>
                     </div>
                 </div>

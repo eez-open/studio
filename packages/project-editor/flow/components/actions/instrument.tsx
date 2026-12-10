@@ -14,7 +14,7 @@ import {
 import type { InstrumentObject } from "instrument/instrument-object";
 import type * as InstrumentObjectModule from "instrument/instrument-object";
 import type { ConnectionParameters } from "instrument/connection/interface";
-import type * as WaveformFormatModule from "eez-studio-ui/chart/WaveformFormat";
+import type * as WaveformFormatModule from "instrument/window/waveform/waveform-format";
 import type * as ActivityLogModule from "instrument/window/history/activity-log";
 
 import type { IDashboardComponentContext } from "eez-studio-types";
@@ -1532,7 +1532,7 @@ export class AddToInstrumentHistoryActionComponent extends ActionComponent {
                 }
 
                 const { WaveformFormat } =
-                    require("eez-studio-ui/chart/WaveformFormat") as typeof WaveformFormatModule;
+                    require("instrument/window/waveform/waveform-format") as typeof WaveformFormatModule;
 
                 let chartFormat =
                     chartFormatStr == "float"

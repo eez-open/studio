@@ -40,7 +40,7 @@ import {
     groupLabel,
     ghostButton,
     createChipSelect
-} from "instrument/bb3plus/components/toolbar";
+} from "instrument/window/waveform/ui/toolbar";
 import { DisplayScreen } from "instrument/bb3plus/components/display-screen";
 
 // the GIF recording stops by itself after this long or this big

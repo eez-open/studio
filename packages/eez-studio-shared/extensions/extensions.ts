@@ -60,11 +60,15 @@ async function loadExtension(
                 let extensionType: ExtensionType | undefined;
                 try {
                     if (mainScript) {
-                        // this is measurement functions extension
-                        extensionType = "measurement-functions";
                         extension = require(
                             extensionFolderPath + "/" + mainScript
                         ).default;
+                        // Only load built-in extensions; deprecated measurement extensions are ignored
+                        if (extension?.extensionType === "built-in") {
+                            extensionType = "built-in";
+                        } else {
+                            return undefined;
+                        }
                     } else if (
                         packageJsonEezStudio[CONF_NODE_MODULE_PROPERTY_NAME]
                     ) {

@@ -1,5 +1,5 @@
 // Tests of the spectrum and the harmonics of the BB3+ scope
-// (packages/instrument/bb3plus/spectrum.ts, spectrum-average.ts,
+// (packages/instrument/window/waveform/ui/spectrum.ts, spectrum-average.ts,
 // spectrum-limits.ts, run as TypeScript by Node 23.6+):
 //     node --test "tests/bb3plus/*.test.mjs"
 
@@ -10,13 +10,13 @@ import {
     analyzeSpectrum,
     thdOfTotal,
     MAX_SPECTRUM_SAMPLES
-} from "../../packages/instrument/bb3plus/spectrum.ts";
-import { SpectrumAverager } from "../../packages/instrument/bb3plus/spectrum-average.ts";
+} from "../../packages/instrument/window/waveform/ui/spectrum.ts";
+import { SpectrumAverager } from "../../packages/instrument/window/waveform/ui/spectrum-average.ts";
 import {
     getClassALimit,
     getClassLimits,
     checkLimits
-} from "../../packages/instrument/bb3plus/spectrum-limits.ts";
+} from "../../packages/instrument/window/waveform/ui/spectrum-limits.ts";
 
 const WINDOWS = ["rectangular", "hann", "blackman-harris", "flat-top"];
 

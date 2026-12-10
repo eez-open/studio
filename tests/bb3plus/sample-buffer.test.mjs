@@ -1,12 +1,12 @@
 // Tests of the pins of a bit field in the scope samples
-// (packages/instrument/bb3plus/sample-buffer.ts getWindowBits, run as
+// (packages/instrument/window/waveform/ui/sample-buffer.ts getWindowBits, run as
 // TypeScript by Node 23.6+):
 //     node --test "tests/bb3plus/*.test.mjs"
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { SampleBuffer } from "../../packages/instrument/bb3plus/sample-buffer.ts";
+import { SampleBuffer } from "../../packages/instrument/window/waveform/ui/sample-buffer.ts";
 
 const PERIOD = 1e-3;
 

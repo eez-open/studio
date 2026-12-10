@@ -21,7 +21,7 @@ import {
     type BB3PlusViewHost,
     ErrorText
 } from "instrument/bb3plus/components/dom";
-import { ghostButton } from "instrument/bb3plus/components/toolbar";
+import { ghostButton } from "instrument/window/waveform/ui/toolbar";
 import { DisplayScreen } from "instrument/bb3plus/components/display-screen";
 
 export class DockedDisplayView extends BB3PlusView {

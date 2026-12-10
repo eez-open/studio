@@ -1637,10 +1637,45 @@
             }
         }
 
+        &.EezStudio_DlogChartPreview {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            background: var(--bg-panel);
+
+            .EezStudio_DlogThumbnail_Image {
+                width: 600px;
+                height: 360px;
+                max-width: 100%;
+                aspect-ratio: 800 / 480;
+                object-fit: contain;
+                display: block;
+            }
+
+            .EezStudio_DlogThumbnail_Placeholder {
+                width: 600px;
+                height: 360px;
+                max-width: 100%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: var(--text-3);
+                font-size: 12px;
+            }
+        }
+
         &.EezStudio_PlotlyPreview,
         &.EezStudio_TabulatorPreview {
             overflow: hidden;
         }
+    }
+
+    // DLOG chart thumbnails display at 600x360px (800x480 PNG scaled cleanly)
+    &:has(.EezStudio_DlogChartPreview) {
+        height: auto;
+        width: fit-content;
+        max-width: calc(100% - 24px);
     }
 
     // audio and video players at their own height
@@ -2300,6 +2335,17 @@
         width: 100%;
         height: 100%;
         object-fit: cover;
+    }
+
+    img.EezStudio_DlogThumbnail_ScrapbookImage {
+        object-fit: contain;
+    }
+
+    .EezStudio_DlogThumbnail_ScrapbookPlaceholder {
+        font-size: 11px;
+        color: var(--text-4);
+        text-align: center;
+        padding: 4px;
     }
 
     & > .EezStudio_ItemPreview,

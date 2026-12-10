@@ -1,11 +1,36 @@
 import { IUnit, TIME_UNIT, UNKNOWN_UNIT } from "eez-studio-shared/units";
-import { DataType } from "eez-studio-ui/chart/DataType";
 import {
     getUniqueNames,
     getThemeColor,
     DARK_THEME,
     LIGHT_THEME
-} from "instrument/bb3plus/labels";
+} from "instrument/window/waveform/ui/labels";
+
+export enum DataType {
+    DATA_TYPE_BIT, // supported
+    DATA_TYPE_INT8,
+    DATA_TYPE_UINT8,
+    DATA_TYPE_INT16,
+    DATA_TYPE_INT16_BE, // supported
+    DATA_TYPE_UINT16,
+    DATA_TYPE_UINT16_BE,
+    DATA_TYPE_INT24,
+    DATA_TYPE_INT24_BE, // supported
+    DATA_TYPE_UINT24,
+    DATA_TYPE_UINT24_BE,
+    DATA_TYPE_INT32,
+    DATA_TYPE_INT32_BE,
+    DATA_TYPE_UINT32,
+    DATA_TYPE_UINT32_BE,
+    DATA_TYPE_INT64,
+    DATA_TYPE_INT64_BE,
+    DATA_TYPE_UINT64,
+    DATA_TYPE_UINT64_BE,
+    DATA_TYPE_FLOAT, // supported
+    DATA_TYPE_FLOAT_BE,
+    DATA_TYPE_DOUBLE, // supported
+    DATA_TYPE_DOUBLE_BE
+}
 
 export enum Unit {
     UNIT_UNKNOWN = 255,
@@ -48,7 +73,10 @@ export enum Unit {
     UNIT_NANO_SECOND
 }
 
-enum Fields {
+// Special axis unit code in FIELD_ID_VIEW_Y_AXIS for the digital bits plot
+export const DLOG_AXIS_UNIT_BITS = 254;
+
+export enum Fields {
     FIELD_ID_COMMENT = 1,
 
     FIELD_ID_START_TIME = 2,
@@ -87,10 +115,161 @@ enum Fields {
     FIELD_ID_Y_PIN_LABEL = 44, // string, the user's pin label of a bit column
     FIELD_ID_Y_COLOR = 45, // string, the color of the field per theme
     FIELD_ID_Y_CHANNEL_COLOR = 46, // string, the color of the channel per theme
+    FIELD_ID_Y_HIDDEN = 47, // U8: 0 - visible, 1 - hidden
+    FIELD_ID_Y_CUSTOM_COLOR = 48, // string: user-chosen color override ("#RRGGBB")
+    FIELD_ID_Y_MEASUREMENTS = 49, // U32 bitmask of enabled measurements (see DLOG_MEASUREMENT_KINDS)
     FIELD_ID_Y_LAST_FIELD,
 
     FIELD_ID_CHANNEL_MODULE_TYPE = 50,
-    FIELD_ID_CHANNEL_MODULE_REVISION = 51
+    FIELD_ID_CHANNEL_MODULE_REVISION = 51,
+
+    // Scope view / analysis state (no Y axis index; unknown readers skip them)
+    FIELD_ID_VIEW_X_SPAN = 60, // double: visible zoomed time span (s); <= 0 means full span
+    FIELD_ID_VIEW_X_END = 61, // double: visible zoomed time window end (s)
+    FIELD_ID_VIEW_OPTIONS = 62, // U8 flags (bit0=alignAxes, bit1=showOptions, bit2=channelColors), U8 readoutSize
+    FIELD_ID_VIEW_Y_AXIS = 63, // repeatable per axis: U8 unit (or 254=bits), U8 flags, f64 min, f64 max [, f64 enteredMin, f64 enteredMax]
+    FIELD_ID_MARKERS = 64, // U8 flags, U16 markerTraceColumn (1-based, 0=default), f64 x1, f64 x2, f64 y1, f64 y2
+    FIELD_ID_SPECTRUM = 65 // spectrum / harmonics analysis configuration
+}
+
+// Canonical bit positions for FIELD_ID_Y_MEASUREMENTS (U32 bitmask)
+export const DLOG_MEASUREMENT_KINDS = [
+    "mean",
+    "rms",
+    "acrms",
+    "max",
+    "min",
+    "pkpk",
+    "top",
+    "base",
+    "amplitude",
+    "overshoot",
+    "undershoot",
+    "freq",
+    "period",
+    "rise",
+    "fall",
+    "pwidth",
+    "nwidth",
+    "pduty",
+    "nduty"
+] as const;
+
+export type DlogMeasurementKind = (typeof DLOG_MEASUREMENT_KINDS)[number];
+
+export function measurementsToMask(
+    measurements: readonly string[] | undefined
+): number {
+    if (!measurements || measurements.length === 0) {
+        return 0;
+    }
+    let mask = 0;
+    for (const m of measurements) {
+        const bit = DLOG_MEASUREMENT_KINDS.indexOf(m as DlogMeasurementKind);
+        if (bit >= 0) {
+            mask |= 1 << bit;
+        }
+    }
+    return mask >>> 0;
+}
+
+export function maskToMeasurements(mask: number): DlogMeasurementKind[] {
+    const result: DlogMeasurementKind[] = [];
+    for (let i = 0; i < DLOG_MEASUREMENT_KINDS.length; i++) {
+        if ((mask & (1 << i)) !== 0) {
+            result.push(DLOG_MEASUREMENT_KINDS[i]);
+        }
+    }
+    return result;
+}
+
+export const DLOG_AXIS_MODES = ["full", "auto", "grow", "fixed"] as const;
+export type DlogAxisMode = (typeof DLOG_AXIS_MODES)[number];
+
+export const DLOG_SPECTRUM_WINDOWS = [
+    "hann",
+    "flat-top",
+    "blackman-harris",
+    "rectangular"
+] as const;
+
+export const DLOG_SPECTRUM_METHODS = ["fft", "sync", "iec"] as const;
+
+export const DLOG_SPECTRUM_IEC_VALUES = [
+    "subgroup",
+    "group",
+    "harmonic"
+] as const;
+
+export const DLOG_SPECTRUM_AVERAGES = [
+    "off",
+    "exp4",
+    "exp16",
+    "exp64",
+    "linear4",
+    "linear16",
+    "linear64",
+    "peak"
+] as const;
+
+export const DLOG_SPECTRUM_LIMIT_CLASSES = ["off", "A", "B", "C", "D"] as const;
+
+export interface IDlogViewAxisState {
+    // DLOG Unit enum value, or DLOG_AXIS_UNIT_BITS (254) for digital bits
+    unit: number;
+    mode: DlogAxisMode;
+    includeZero: boolean;
+    side: "left" | "right";
+    min: number;
+    max: number;
+    enteredMin?: number;
+    enteredMax?: number;
+}
+
+export interface IDlogMarkersState {
+    markersX: boolean;
+    markersY: boolean;
+    // 1-based column index, 0 = default/unset
+    markerTraceColumn: number;
+    x1: number;
+    x2: number;
+    y1: number;
+    y2: number;
+}
+
+export interface IDlogSpectrumState {
+    shown: boolean;
+    view: "spectrum" | "harmonics";
+    scale: "db" | "linear";
+    axis: "log" | "linear";
+    range: "all" | "harmonics";
+    iecSmoothing: boolean;
+    thdOf: "fundamental" | "total";
+    window: (typeof DLOG_SPECTRUM_WINDOWS)[number];
+    method: (typeof DLOG_SPECTRUM_METHODS)[number];
+    iecValue: (typeof DLOG_SPECTRUM_IEC_VALUES)[number];
+    average: (typeof DLOG_SPECTRUM_AVERAGES)[number];
+    limitClass: (typeof DLOG_SPECTRUM_LIMIT_CLASSES)[number];
+    // 1-based column index, 0 = default/unset
+    sourceColumn: number;
+    limitVoltageColumn: number;
+    harmonics: number;
+    height: number;
+    fundamental: number;
+    limitPower: number;
+    limitPowerFactor: number;
+}
+
+export interface IDlogViewState {
+    xSpan?: number;
+    xEnd?: number;
+    alignAxes?: boolean;
+    showOptions?: boolean;
+    channelColors?: boolean;
+    readoutSize?: number;
+    yAxes?: IDlogViewAxisState[];
+    markers?: IDlogMarkersState;
+    spectrum?: IDlogSpectrumState;
 }
 
 export enum ScaleType {
@@ -99,6 +278,7 @@ export enum ScaleType {
 }
 
 export interface IDlogXAxis<UnitType> {
+    dlogUnit: Unit;
     unit: UnitType;
     step: number;
     scaleType: ScaleType;
@@ -133,6 +313,10 @@ export interface IDlogYAxis<UnitType> {
     pinLabel?: string;
     fieldColor?: string;
     channelColor?: string;
+    // Studio / BB3+ view metadata per column (FIELD_ID_Y_HIDDEN .. FIELD_ID_Y_MEASUREMENTS)
+    hidden?: boolean;
+    customColor?: string;
+    measurements?: DlogMeasurementKind[];
     // the name shown, as the BB3+ dlog view names its columns ("U", "Ch1 U",
     // "DCP405+ #2 U"); "Y<column number>" for a column without a label and
     // a channel; undefined for a column of the old BB3 firmware without a
@@ -144,7 +328,8 @@ export interface IDlogYAxis<UnitType> {
     colorInverse?: string;
 }
 
-interface DlogBookmark {
+export interface DlogBookmark {
+    sampleIndex?: number;
     value: number;
     text: string;
 }
@@ -169,8 +354,11 @@ export interface IDlog<UnitType> {
 
     // legacy, version 1
     startTime?: Date;
-    duration: Number;
+    duration: number;
     hasJitterColumn: boolean;
+
+    // Extended Scope View / analysis state (fields 60..65)
+    viewState?: IDlogViewState;
 
     getValue(rowIndex: number, columnIndex: number): number;
 }
@@ -186,6 +374,10 @@ export function decodeDlog<UnitType>(
     data: Uint8Array,
     getUnit: (unit: Unit) => UnitType
 ): IDlog<UnitType> | undefined {
+    if (!data || data.length < 16) {
+        return undefined;
+    }
+
     const buffer = Buffer.allocUnsafe(8);
 
     function readFloat(i: number) {
@@ -209,12 +401,11 @@ export function decodeDlog<UnitType>(
     }
 
     function readUInt8(i: number) {
-        buffer[0] = data[i];
-        return buffer.readUInt8(0);
+        return data[i];
     }
 
     function readString(start: number, end: number) {
-        return Buffer.from(data.slice(start, end)).toString();
+        return Buffer.from(data.subarray(start, end)).toString("utf8");
     }
 
     function readUInt16(i: number) {
@@ -283,11 +474,25 @@ export function decodeDlog<UnitType>(
         }
     }
 
+    let hasValidityBitField = false;
+    let viewState: IDlogViewState | undefined = undefined;
+    function ensureViewState() {
+        if (!viewState) {
+            viewState = {};
+        }
+        return viewState;
+    }
+
     function readFields() {
         let offset = 16;
-        while (offset < dataOffset) {
+        while (offset + 2 <= dataOffset) {
             const fieldLength = readUInt16(offset);
             if (fieldLength == 0) {
+                break;
+            }
+
+            const fieldEnd = offset + fieldLength;
+            if (fieldLength < 3 || fieldEnd > dataOffset) {
                 break;
             }
 
@@ -300,46 +505,35 @@ export function decodeDlog<UnitType>(
 
             if (fieldId === Fields.FIELD_ID_COMMENT) {
                 comment = readString(offset, offset + fieldDataLength);
-                offset += fieldDataLength;
             } else if (fieldId === Fields.FIELD_ID_START_TIME) {
-                const startTimeMs = readUInt32(offset);
-                startTime = new Date(startTimeMs * 1000);
-                offset += 4;
+                const startTimeSec = readUInt32(offset);
+                startTime = new Date(startTimeSec * 1000);
             } else if (fieldId === Fields.FIELD_ID_DURATION) {
                 duration = readDouble(offset);
-                offset += 8;
             } else if (
                 fieldId === Fields.FIELD_ID_DATA_CONTAINS_SAMPLE_VALIDITY_BIT
             ) {
+                hasValidityBitField = true;
                 dataContainsSampleValidityBit = !!readUInt8(offset);
-                offset++;
             } else if (fieldId === Fields.FIELD_ID_DATA_SIZE) {
                 dataSize = readUInt32(offset);
-                offset += 4;
             } else if (fieldId === Fields.FIELD_ID_BOOKMARKS_SIZE) {
                 bookmarksSize = readUInt32(offset);
-                offset += 4;
             } else if (fieldId === Fields.FIELD_ID_X_UNIT) {
-                xAxis.unit = getUnit(readUInt8(offset));
-                offset++;
+                xAxis.dlogUnit = readUInt8(offset);
+                xAxis.unit = getUnit(xAxis.dlogUnit);
             } else if (fieldId === Fields.FIELD_ID_X_STEP) {
                 xAxis.step = readFloat(offset);
-                offset += 4;
             } else if (fieldId === Fields.FIELD_ID_X_SCALE_TYPE) {
                 xAxis.scaleType = readUInt8(offset);
-                offset++;
             } else if (fieldId === Fields.FIELD_ID_X_RANGE_MIN) {
                 xAxis.range.min = readFloat(offset);
-                offset += 4;
             } else if (fieldId === Fields.FIELD_ID_X_RANGE_MAX) {
                 xAxis.range.max = readFloat(offset);
-                offset += 4;
             } else if (fieldId === Fields.FIELD_ID_X_LABEL) {
                 xAxis.label = readString(offset, offset + fieldDataLength);
-                offset += fieldDataLength;
             } else if (fieldId === Fields.FIELD_ID_Y_SCALE_TYPE) {
                 yAxisScaleType = readUInt8(offset);
-                offset++;
             } else if (
                 fieldId >= Fields.FIELD_ID_Y_UNIT &&
                 fieldId < Fields.FIELD_ID_Y_LAST_FIELD
@@ -351,7 +545,7 @@ export function decodeDlog<UnitType>(
                 while (yAxisIndex >= yAxes.length) {
                     yAxes.push({
                         dlogUnit: yAxis.dlogUnit,
-                        dataType: DataType.DATA_TYPE_FLOAT,
+                        dataType: yAxis.dataType,
                         unit: yAxis.unit,
                         range: yAxis.range
                             ? {
@@ -361,8 +555,8 @@ export function decodeDlog<UnitType>(
                             : undefined,
                         label: yAxis.label,
                         channelIndex: yAxis.channelIndex,
-                        transformOffset: 0,
-                        transformScale: 1.0
+                        transformOffset: yAxis.transformOffset,
+                        transformScale: yAxis.transformScale
                     });
                 }
 
@@ -379,91 +573,197 @@ export function decodeDlog<UnitType>(
                 if (fieldId === Fields.FIELD_ID_Y_UNIT) {
                     destYAxis.dlogUnit = readUInt8(offset);
                     destYAxis.unit = getUnit(destYAxis.dlogUnit);
-                    offset++;
                 } else if (fieldId === Fields.FIELD_ID_Y_DATA_TYPE) {
                     destYAxis.dataType = readUInt8(offset);
-                    offset++;
                 } else if (fieldId === Fields.FIELD_ID_Y_RANGE_MIN) {
-                    destYAxis.range!.min = readFloat(offset);
-                    offset += 4;
+                    if (!destYAxis.range) {
+                        destYAxis.range = { min: 0, max: 1 };
+                    }
+                    destYAxis.range.min = readFloat(offset);
                 } else if (fieldId === Fields.FIELD_ID_Y_RANGE_MAX) {
-                    destYAxis.range!.max = readFloat(offset);
-                    offset += 4;
+                    if (!destYAxis.range) {
+                        destYAxis.range = { min: 0, max: 1 };
+                    }
+                    destYAxis.range.max = readFloat(offset);
                 } else if (fieldId === Fields.FIELD_ID_Y_LABEL) {
                     destYAxis.label = readString(
                         offset,
                         offset + fieldDataLength
                     );
-                    offset += fieldDataLength;
                 } else if (fieldId === Fields.FIELD_ID_Y_CHANNEL_INDEX) {
                     destYAxis.channelIndex = readUInt8(offset) - 1;
-                    offset++;
                 } else if (fieldId === Fields.FIELD_ID_Y_TRANSFORM_OFFSET) {
                     destYAxis.transformOffset = readDouble(offset);
-                    offset += 8;
                 } else if (fieldId === Fields.FIELD_ID_Y_TRANSFORM_SCALE) {
                     destYAxis.transformScale = readDouble(offset);
-                    offset += 8;
                 } else if (fieldId === Fields.FIELD_ID_Y_MODULE) {
                     destYAxis.module = readString(
                         offset,
                         offset + fieldDataLength
                     );
-                    offset += fieldDataLength;
                 } else if (fieldId === Fields.FIELD_ID_Y_SLOT) {
                     destYAxis.slot = readUInt8(offset);
-                    offset++;
                 } else if (fieldId === Fields.FIELD_ID_Y_CHANNEL) {
                     destYAxis.channel = readUInt8(offset);
-                    offset++;
                 } else if (fieldId === Fields.FIELD_ID_Y_SLOT_LABEL) {
                     destYAxis.slotLabel = readString(
                         offset,
                         offset + fieldDataLength
                     );
-                    offset += fieldDataLength;
                 } else if (fieldId === Fields.FIELD_ID_Y_CHANNEL_LABEL) {
                     destYAxis.channelLabel = readString(
                         offset,
                         offset + fieldDataLength
                     );
-                    offset += fieldDataLength;
                 } else if (fieldId === Fields.FIELD_ID_Y_PIN_LABEL) {
                     destYAxis.pinLabel = readString(
                         offset,
                         offset + fieldDataLength
                     );
-                    offset += fieldDataLength;
                 } else if (fieldId === Fields.FIELD_ID_Y_COLOR) {
                     destYAxis.fieldColor = readString(
                         offset,
                         offset + fieldDataLength
                     );
-                    offset += fieldDataLength;
                 } else if (fieldId === Fields.FIELD_ID_Y_CHANNEL_COLOR) {
                     destYAxis.channelColor = readString(
                         offset,
                         offset + fieldDataLength
                     );
-                    offset += fieldDataLength;
-                } else {
-                    // unknown field, skip
-                    offset += fieldDataLength;
+                } else if (fieldId === Fields.FIELD_ID_Y_HIDDEN) {
+                    destYAxis.hidden = !!readUInt8(offset);
+                } else if (fieldId === Fields.FIELD_ID_Y_CUSTOM_COLOR) {
+                    destYAxis.customColor =
+                        readString(offset, offset + fieldDataLength) ||
+                        undefined;
+                } else if (fieldId === Fields.FIELD_ID_Y_MEASUREMENTS) {
+                    if (fieldDataLength >= 4) {
+                        destYAxis.measurements = maskToMeasurements(
+                            readUInt32(offset)
+                        );
+                    }
                 }
-            } else if (fieldId === Fields.FIELD_ID_CHANNEL_MODULE_TYPE) {
-                readUInt8(offset); // channel index
-                offset++;
-                readUInt16(offset); // module type
-                offset += 2;
-            } else if (fieldId == Fields.FIELD_ID_CHANNEL_MODULE_REVISION) {
-                readUInt8(offset); // channel index
-                offset++;
-                readUInt16(offset); // module revision
-                offset += 2;
-            } else {
-                // unknown field, skip
-                offset += fieldDataLength;
+            } else if (fieldId === Fields.FIELD_ID_VIEW_X_SPAN) {
+                if (fieldDataLength >= 8) {
+                    const span = readDouble(offset);
+                    if (span > 0 && isFinite(span)) {
+                        ensureViewState().xSpan = span;
+                    }
+                }
+            } else if (fieldId === Fields.FIELD_ID_VIEW_X_END) {
+                if (fieldDataLength >= 8) {
+                    const end = readDouble(offset);
+                    if (isFinite(end)) {
+                        ensureViewState().xEnd = end;
+                    }
+                }
+            } else if (fieldId === Fields.FIELD_ID_VIEW_OPTIONS) {
+                if (fieldDataLength >= 2) {
+                    const flags = readUInt8(offset);
+                    const readoutSize = readUInt8(offset + 1);
+                    const vs = ensureViewState();
+                    vs.alignAxes = (flags & 1) !== 0;
+                    vs.showOptions = (flags & 2) !== 0;
+                    vs.channelColors = (flags & 4) !== 0;
+                    if (readoutSize > 0) {
+                        vs.readoutSize = readoutSize;
+                    }
+                }
+            } else if (fieldId === Fields.FIELD_ID_VIEW_Y_AXIS) {
+                if (fieldDataLength >= 18) {
+                    const unit = readUInt8(offset);
+                    const flags = readUInt8(offset + 1);
+                    const mode =
+                        DLOG_AXIS_MODES[flags & 3] ?? DLOG_AXIS_MODES[0];
+                    const includeZero = (flags & 4) !== 0;
+                    const side = (flags & 8) !== 0 ? "right" : "left";
+                    const hasEntered = (flags & 16) !== 0;
+                    const min = readDouble(offset + 2);
+                    const max = readDouble(offset + 10);
+                    const axisState: IDlogViewAxisState = {
+                        unit,
+                        mode,
+                        includeZero,
+                        side,
+                        min,
+                        max
+                    };
+                    if (hasEntered && fieldDataLength >= 34) {
+                        axisState.enteredMin = readDouble(offset + 18);
+                        axisState.enteredMax = readDouble(offset + 26);
+                    }
+                    const vs = ensureViewState();
+                    if (!vs.yAxes) {
+                        vs.yAxes = [];
+                    }
+                    vs.yAxes.push(axisState);
+                }
+            } else if (fieldId === Fields.FIELD_ID_MARKERS) {
+                if (fieldDataLength >= 35) {
+                    const flags = readUInt8(offset);
+                    const markerTraceColumn = readUInt16(offset + 1);
+                    const x1 = readDouble(offset + 3);
+                    const x2 = readDouble(offset + 11);
+                    const y1 = readDouble(offset + 19);
+                    const y2 = readDouble(offset + 27);
+                    ensureViewState().markers = {
+                        markersX: (flags & 1) !== 0,
+                        markersY: (flags & 2) !== 0,
+                        markerTraceColumn,
+                        x1: (flags & 4) !== 0 ? x1 : NaN,
+                        x2: (flags & 8) !== 0 ? x2 : NaN,
+                        y1: (flags & 16) !== 0 ? y1 : NaN,
+                        y2: (flags & 32) !== 0 ? y2 : NaN
+                    };
+                }
+            } else if (fieldId === Fields.FIELD_ID_SPECTRUM) {
+                if (fieldDataLength >= 40) {
+                    const flags = readUInt8(offset);
+                    const windowIdx = readUInt8(offset + 1);
+                    const methodIdx = readUInt8(offset + 2);
+                    const iecValueIdx = readUInt8(offset + 3);
+                    const averageIdx = readUInt8(offset + 4);
+                    const limitClassIdx = readUInt8(offset + 5);
+                    const sourceColumn = readUInt16(offset + 6);
+                    const limitVoltageColumn = readUInt16(offset + 8);
+                    const harmonics = readUInt16(offset + 10);
+                    const height = readFloat(offset + 12);
+                    const fundamental = readDouble(offset + 16);
+                    const limitPower = readDouble(offset + 24);
+                    const limitPowerFactor = readDouble(offset + 32);
+                    ensureViewState().spectrum = {
+                        shown: (flags & 1) !== 0,
+                        view: (flags & 2) !== 0 ? "harmonics" : "spectrum",
+                        scale: (flags & 4) !== 0 ? "linear" : "db",
+                        axis: (flags & 8) !== 0 ? "linear" : "log",
+                        range: (flags & 16) !== 0 ? "harmonics" : "all",
+                        iecSmoothing: (flags & 32) !== 0,
+                        thdOf: (flags & 64) !== 0 ? "total" : "fundamental",
+                        window:
+                            DLOG_SPECTRUM_WINDOWS[windowIdx] ??
+                            "blackman-harris",
+                        method: DLOG_SPECTRUM_METHODS[methodIdx] ?? "sync",
+                        iecValue:
+                            DLOG_SPECTRUM_IEC_VALUES[iecValueIdx] ?? "group",
+                        average: DLOG_SPECTRUM_AVERAGES[averageIdx] ?? "off",
+                        limitClass:
+                            DLOG_SPECTRUM_LIMIT_CLASSES[limitClassIdx] ?? "off",
+                        sourceColumn,
+                        limitVoltageColumn,
+                        harmonics: harmonics > 0 ? harmonics : 40,
+                        height:
+                            isFinite(height) && height > 0 ? height : 0.45,
+                        fundamental: isFinite(fundamental) ? fundamental : 0,
+                        limitPower: isFinite(limitPower) ? limitPower : 0,
+                        limitPowerFactor: isFinite(limitPowerFactor)
+                            ? limitPowerFactor
+                            : 0
+                    };
+                }
             }
+
+            // advance to next field (handles known and unknown fields identically)
+            offset = fieldEnd;
         }
     }
 
@@ -481,10 +781,14 @@ export function decodeDlog<UnitType>(
     }
 
     let dataOffset = version == 1 ? 28 : readUInt32(12);
+    if (dataOffset > data.length) {
+        return undefined;
+    }
 
     let comment: string | undefined = undefined;
 
     let xAxis: IDlogXAxis<UnitType> = {
+        dlogUnit: Unit.UNIT_SECOND,
         unit: getUnit(Unit.UNIT_SECOND),
         step: 1,
         range: {
@@ -536,19 +840,28 @@ export function decodeDlog<UnitType>(
 
     setNamesAndColors(yAxes);
 
-    //
+    // Determine if rows start with a sample validity bit.
+    // If FIELD_ID_DATA_CONTAINS_SAMPLE_VALIDITY_BIT was explicitly present, respect it;
+    // otherwise keep legacy heuristic for older BB3 firmware files.
     let hasIsValidBit = false;
+    if (hasValidityBitField) {
+        hasIsValidBit = dataContainsSampleValidityBit;
+    } else {
+        for (let yAxisIndex = 0; yAxisIndex < yAxes.length; yAxisIndex++) {
+            const col = yAxes[yAxisIndex];
+            if (
+                col.dataType != DataType.DATA_TYPE_FLOAT &&
+                col.dataType != DataType.DATA_TYPE_DOUBLE
+            ) {
+                hasIsValidBit = true;
+                break;
+            }
+        }
+    }
+
     let columnDataIndexes: number[] = [];
     let columnBitMask: number[] = [];
     let numBytesPerRow: number = 0;
-
-    for (let yAxisIndex = 0; yAxisIndex < yAxes.length; yAxisIndex++) {
-        const yAxis = yAxes[yAxisIndex];
-        if (yAxis.dataType != DataType.DATA_TYPE_FLOAT) {
-            hasIsValidBit = true;
-            break;
-        }
-    }
 
     let columnDataIndex = hasJitterColumn ? 1 : 0;
     let bitMask = 0;
@@ -558,9 +871,9 @@ export function decodeDlog<UnitType>(
     }
 
     for (let yAxisIndex = 0; yAxisIndex < yAxes.length; yAxisIndex++) {
-        const yAxis = yAxes[yAxisIndex];
+        const col = yAxes[yAxisIndex];
 
-        if (yAxis.dataType == DataType.DATA_TYPE_BIT) {
+        if (col.dataType == DataType.DATA_TYPE_BIT) {
             if (bitMask == 0) {
                 bitMask = 0x80;
             } else {
@@ -582,14 +895,16 @@ export function decodeDlog<UnitType>(
 
             columnDataIndexes[yAxisIndex] = columnDataIndex;
 
-            if (yAxis.dataType == DataType.DATA_TYPE_INT16_BE) {
+            if (col.dataType == DataType.DATA_TYPE_INT16_BE) {
                 columnDataIndex += 2;
-            } else if (yAxis.dataType == DataType.DATA_TYPE_INT24_BE) {
+            } else if (col.dataType == DataType.DATA_TYPE_INT24_BE) {
                 columnDataIndex += 3;
-            } else if (yAxis.dataType == DataType.DATA_TYPE_FLOAT) {
+            } else if (col.dataType == DataType.DATA_TYPE_FLOAT) {
                 columnDataIndex += 4;
+            } else if (col.dataType == DataType.DATA_TYPE_DOUBLE) {
+                columnDataIndex += 8;
             } else {
-                console.error("Unknown data type", yAxis.dataType);
+                console.error("Unknown data type", col.dataType);
             }
         }
     }
@@ -601,40 +916,49 @@ export function decodeDlog<UnitType>(
     numBytesPerRow = columnDataIndex;
 
     const bookmarks: DlogBookmark[] = [];
-    if (dataSize != 0) {
+    if (dataSize != 0 && bookmarksSize != 0) {
         let offset = dataOffset + dataSize * numBytesPerRow;
         let textOffset =
             offset + (bookmarksSize + 1) * NUM_BYTES_PER_BOOKMARK_IN_INDEX;
-        for (let i = 0; i < bookmarksSize; i++) {
-            let sampleIndex = readUInt32(offset);
-            offset += 4;
+        if (textOffset <= data.length) {
+            for (let i = 0; i < bookmarksSize; i++) {
+                let sampleIndex = readUInt32(offset);
+                offset += 4;
 
-            let textIndexStart = readUInt32(offset);
-            offset += 4;
+                let textIndexStart = readUInt32(offset);
+                offset += 4;
 
-            let textIndexEnd = readUInt32(offset + 4);
+                let textIndexEnd = readUInt32(offset + 4);
 
-            let text = readString(
-                textOffset + textIndexStart,
-                textOffset + textIndexEnd
-            );
-            bookmarks.push({
-                value: sampleIndex * xAxis.step,
-                text
-            });
+                let text = readString(
+                    textOffset + textIndexStart,
+                    textOffset + textIndexEnd
+                );
+                bookmarks.push({
+                    sampleIndex,
+                    value: sampleIndex * xAxis.step,
+                    text
+                });
+            }
         }
     }
 
-    //
     let length =
-        dataSize != 0 ? dataSize : (data.length - dataOffset) / numBytesPerRow;
+        dataSize != 0
+            ? dataSize
+            : numBytesPerRow > 0
+              ? Math.floor((data.length - dataOffset) / numBytesPerRow)
+              : 0;
 
-    if (!yAxisDefined) {
+    if (!yAxisDefined && yAxes.length > 0) {
         yAxis = yAxes[0];
     }
 
     const getValue = (rowIndex: number, columnIndex: number) => {
         let offset = dataOffset + rowIndex * numBytesPerRow;
+        if (offset + numBytesPerRow > data.length) {
+            return NaN;
+        }
 
         if (!hasIsValidBit || readUInt8(offset) & 0x80) {
             offset += columnDataIndexes[columnIndex];
@@ -664,13 +988,15 @@ export function decodeDlog<UnitType>(
                 return readFloat(offset);
             }
 
+            if (dataType == DataType.DATA_TYPE_DOUBLE) {
+                return readDouble(offset);
+            }
+
             console.error("Unknown data type", dataType);
         }
 
         return NaN;
     };
-
-    //console.log(1 / xAxis.step);
 
     return {
         version,
@@ -687,8 +1013,9 @@ export function decodeDlog<UnitType>(
         length,
         startTime,
         duration,
-        dataContainsSampleValidityBit,
+        dataContainsSampleValidityBit: hasIsValidBit,
         hasJitterColumn,
+        viewState,
         getValue
     };
 }
@@ -716,8 +1043,9 @@ function setNamesAndColors<UnitType>(yAxes: IDlogYAxis<UnitType>[]) {
 }
 
 export const EMPTY_DLOG: IDlog<IUnit> = {
-    version: 1,
+    version: 2,
     xAxis: {
+        dlogUnit: Unit.UNIT_SECOND,
         unit: TIME_UNIT,
         step: 1,
         scaleType: ScaleType.LINEAR,

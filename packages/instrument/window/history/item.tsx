@@ -13,6 +13,7 @@ import {
     activityLogStore,
     IActivityLogEntry,
     loadData,
+    loadThumbnail,
     logDelete,
     logUpdate
 } from "instrument/window/history/activity-log";
@@ -29,6 +30,7 @@ import { showAddAudioDialog } from "instrument/window/media-dialogs";
 ////////////////////////////////////////////////////////////////////////////////
 
 export interface IHistoryItem {
+    store: IStore;
     id: string;
     sid: string | null;
     oid: string;
@@ -45,6 +47,7 @@ export interface IHistoryItem {
     ): React.ReactNode;
     canBePartOfMultiChart: boolean;
     setData(data: any): void;
+    setThumbnail(thumbnail: Buffer | undefined): void;
     // plain text representation of the item, used when it is copied to the
     // clipboard, undefined if item can't be represented as text
     getClipboardText(): string | undefined;
@@ -69,6 +72,9 @@ export class HistoryItem implements IHistoryItem {
     message: string;
     _data: any;
     _dataUpdated: number = 0;
+    _thumbnail: Buffer | undefined;
+    _thumbnailLoaded: boolean = false;
+    _thumbnailUpdated: number = 0;
     selected: boolean;
     deleted: boolean;
     temporary: boolean;
@@ -79,6 +85,7 @@ export class HistoryItem implements IHistoryItem {
             message: observable,
             selected: observable,
             _dataUpdated: observable,
+            _thumbnailUpdated: observable,
             temporary: observable,
 
             mediaNoteData: computed
@@ -96,6 +103,10 @@ export class HistoryItem implements IHistoryItem {
         this.type = activityLogEntry.type;
         this.message = activityLogEntry.message;
         this._data = activityLogEntry.data;
+        if (activityLogEntry.thumbnail !== undefined) {
+            this._thumbnail = activityLogEntry.thumbnail;
+            this._thumbnailLoaded = true;
+        }
         this.deleted = activityLogEntry.deleted;
         this.temporary = activityLogEntry.temporary;
     }
@@ -149,6 +160,22 @@ export class HistoryItem implements IHistoryItem {
     loadData() {
         this._data = loadData(this.store, this.id);
         runInAction(() => this._dataUpdated++);
+    }
+
+    get thumbnail(): Buffer | undefined {
+        this._thumbnailUpdated;
+        if (this._thumbnailLoaded) {
+            return this._thumbnail;
+        }
+        this._thumbnail = loadThumbnail(this.store, this.id);
+        this._thumbnailLoaded = true;
+        return this._thumbnail;
+    }
+
+    setThumbnail(thumbnail: Buffer | undefined) {
+        this._thumbnail = thumbnail;
+        this._thumbnailLoaded = true;
+        runInAction(() => this._thumbnailUpdated++);
     }
 
     get info(): string | JSX.Element {

@@ -17,6 +17,7 @@ import * as notification from "eez-studio-ui/notification";
 import { validators } from "eez-studio-shared/validation";
 
 import { remapReferencedItemIds } from "instrument/window/history/item-factory";
+import { compressDlogData } from "instrument/window/waveform/dlog-compression";
 
 import { notebooks, addNotebook, insertSource } from "notebook/store";
 import { showNotebook } from "notebook/section";
@@ -141,7 +142,7 @@ export async function importNotebook(
                         sourceId,
                         item.type,
                         message,
-                        data,
+                        compressDlogData(data),
                         0
                     ]);
 

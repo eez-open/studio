@@ -1,0 +1,1214 @@
+// Reusable waveform / scope chart component (instrument/window/waveform/ui)
+
+.EezStudio_Scope_Host {
+    width: 100%;
+    height: 100%;
+
+    // in the docked panel of the window: the view has its width
+    &.docked {
+        width: auto;
+    }
+}
+
+.EezStudio_Scope_View {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: @backgroundColor;
+    color: @textColor;
+
+    --scope-grid: rgba(128, 128, 128, 0.3);
+    --scope-changed: rgba(242, 191, 51, 0.6);
+}
+
+.EezStudio_Scope_Status {
+    color: var(--bs-secondary-color);
+}
+
+// the views: cards on a tinted page
+
+.EezStudio_Scope_Page,
+.EezStudio_BB3Plus_Page {
+    --scope-page: var(--bs-tertiary-bg);
+    --scope-card: var(--bs-body-bg);
+    --scope-border: @borderColor;
+    --scope-strong-border: @darkBorderColor;
+    --scope-muted: var(--bs-secondary-color);
+    --scope-hover: rgba(128, 128, 128, 0.14);
+    --scope-grid: rgba(128, 128, 128, 0.22);
+    --scope-selected: rgba(var(--bs-primary-rgb), 0.12);
+    --scope-warning: #b54708;
+    --scope-error: #b42318;
+
+    gap: 10px;
+    padding: 10px;
+    background-color: var(--scope-page);
+    font-size: 13px;
+}
+
+[data-bs-theme="dark"] .EezStudio_Scope_Page,
+[data-bs-theme="dark"] .EezStudio_BB3Plus_Page {
+    --scope-page: #16191c;
+    --scope-hover: rgba(255, 255, 255, 0.08);
+    --scope-grid: rgba(160, 160, 160, 0.2);
+    --scope-selected: rgba(var(--bs-primary-rgb), 0.25);
+    --scope-warning: #fec84b;
+    --scope-error: #f97066;
+}
+
+// focused by a click in the plot (for Ctrl+C), no outline
+.EezStudio_Scope_Scope:focus {
+    outline: none;
+}
+
+.EezStudio_Scope_Card {
+    flex-shrink: 0;
+    background-color: var(--scope-card);
+    border: 1px solid var(--scope-border);
+    border-radius: 8px;
+}
+
+.EezStudio_Scope_Muted {
+    color: var(--scope-muted);
+}
+
+.EezStudio_Scope_GroupLabel {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--scope-muted);
+    white-space: nowrap;
+}
+
+// a text instead of a list: waiting, nothing found
+.EezStudio_Scope_Empty {
+    padding: 18px;
+    text-align: center;
+    color: var(--scope-muted);
+}
+
+// toolbar
+
+.EezStudio_Scope_ToolbarCard {
+    padding: 8px 10px;
+}
+
+// The sections in a row, wrapped by whole sections (a section wraps inside
+// only when it alone is wider than the row). A line between the sections:
+// at the left of each one, clipped at the start of a row (the clip margin
+// keeps the focus outlines).
+.EezStudio_Scope_ToolbarSections {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 8px 17px;
+    overflow: clip;
+    overflow-clip-margin: 4px;
+}
+
+.EezStudio_Scope_ToolbarSection {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-width: 0;
+
+    &::before {
+        content: "";
+        position: absolute;
+        left: -9px;
+        top: 4px;
+        bottom: 4px;
+        width: 1px;
+        background-color: var(--scope-border);
+    }
+
+    // the connection and the errors at the right end, without a line
+    &.status {
+        gap: 4px 10px;
+        margin-left: auto;
+        font-size: 12px;
+
+        &::before {
+            display: none;
+        }
+    }
+}
+
+// buttons joined, each one on or off
+.EezStudio_Scope_ToggleGroup {
+    display: inline-flex;
+
+    & > .EezStudio_Scope_Chip {
+        &:not(:first-child) {
+            margin-left: -1px;
+            border-top-left-radius: 0;
+            border-bottom-left-radius: 0;
+        }
+
+        &:not(:last-child) {
+            border-top-right-radius: 0;
+            border-bottom-right-radius: 0;
+        }
+
+        &:hover {
+            z-index: 1;
+        }
+
+        &.active {
+            z-index: 1;
+            border-color: var(--bs-primary-border-subtle);
+            background-color: var(--bs-primary-bg-subtle);
+            color: var(--bs-primary-text-emphasis);
+            font-weight: 600;
+        }
+    }
+}
+
+.EezStudio_Scope_RunButton {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 6px;
+    font-weight: 600;
+
+    .icon {
+        display: inline-flex;
+    }
+
+    svg {
+        fill: currentColor;
+    }
+}
+
+// as wide as the longest status, so the toolbar doesn't move when it changes
+.EezStudio_Scope_StatusPill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 116px;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    cursor: default;
+
+    &::before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background-color: currentColor;
+    }
+
+    &.green {
+        color: var(--bs-success-text-emphasis);
+        background-color: var(--bs-success-bg-subtle);
+    }
+
+    &.amber {
+        color: var(--bs-warning-text-emphasis);
+        background-color: var(--bs-warning-bg-subtle);
+    }
+
+    &.blue {
+        color: var(--bs-info-text-emphasis);
+        background-color: var(--bs-info-bg-subtle);
+    }
+
+    &.gray {
+        color: var(--scope-muted);
+        background-color: var(--bs-secondary-bg);
+    }
+}
+
+// a value or a command in a small box: a prefix, the value; a <select>
+// over it (invisible) or an input in it
+.EezStudio_Scope_Chip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--scope-border);
+    border-radius: 6px;
+    background-color: var(--scope-card);
+    color: var(--bs-body-color);
+    font-size: 13px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+
+    &:hover:not(:disabled) {
+        border-color: var(--scope-strong-border);
+    }
+
+    &:focus-within,
+    &:focus-visible {
+        outline: 2px solid rgba(var(--bs-primary-rgb), 0.35);
+        outline-offset: 1px;
+    }
+
+    &:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
+
+    &.small {
+        height: 26px;
+        padding: 0 9px;
+        font-size: 12px;
+    }
+
+    .prefix {
+        color: var(--scope-muted);
+    }
+
+    .value {
+        font-variant-numeric: tabular-nums;
+    }
+
+    .icon {
+        display: inline-flex;
+    }
+
+    .swatch {
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        flex-shrink: 0;
+    }
+
+    & > select.overlay {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        cursor: pointer;
+        font-size: 13px;
+
+        &:disabled {
+            cursor: default;
+        }
+    }
+}
+
+.EezStudio_Scope_InputChip {
+    gap: 4px;
+    cursor: text;
+
+    input {
+        min-width: 3ch;
+        padding: 0;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+    }
+
+    input.percent {
+        width: 3.2ch;
+        -moz-appearance: textfield;
+
+        &::-webkit-inner-spin-button,
+        &::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+    }
+}
+
+.EezStudio_Scope_GhostButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--bs-body-color);
+
+    &:hover:not(:disabled) {
+        background-color: var(--scope-hover);
+    }
+
+    &:disabled {
+        opacity: 0.35;
+    }
+
+    &.active {
+        color: var(--bs-primary-text-emphasis);
+        background-color: var(--bs-primary-bg-subtle);
+    }
+}
+
+.EezStudio_Scope_HelpButton {
+    width: 24px;
+    height: 24px;
+    margin-left: -4px;
+    color: var(--bs-primary);
+}
+
+.EezStudio_Scope_LinkButton {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--bs-link-color);
+    font-size: 12px;
+
+    &:hover {
+        text-decoration: underline;
+    }
+}
+
+// channel cards
+
+.EezStudio_Scope_Channels {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.EezStudio_Scope_ChannelCard {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    min-height: 54px;
+    padding: 6px 6px 6px 20px;
+
+    .bar {
+        position: absolute;
+        left: 8px;
+        top: 9px;
+        bottom: 9px;
+        width: 4px;
+        border-radius: 2px;
+    }
+
+    .title {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 120px;
+    }
+
+    .name {
+        font-size: 14px;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .unit {
+        margin-left: 5px;
+        font-weight: 400;
+        color: var(--scope-muted);
+    }
+
+    .sub {
+        font-size: 11.5px;
+        color: var(--scope-muted);
+        white-space: nowrap;
+    }
+
+    .stat {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 58px;
+
+        .label {
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            color: var(--scope-muted);
+        }
+
+        .value {
+            font-size: 14px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+    }
+
+    .buttons {
+        display: flex;
+        gap: 2px;
+    }
+
+    &.hidden-trace {
+        .bar,
+        .title,
+        .stat {
+            opacity: 0.4;
+        }
+    }
+
+    &.missing .title {
+        opacity: 0.6;
+    }
+}
+
+.EezStudio_Scope_AddChannel {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 54px;
+    padding: 0 18px;
+    border: 1px dashed var(--scope-strong-border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--bs-body-color);
+
+    &:hover,
+    &.active {
+        background-color: var(--scope-hover);
+    }
+}
+
+// plot and scales panel
+
+.EezStudio_Scope_ScopeMain {
+    flex-grow: 1;
+    display: flex;
+    gap: 10px;
+    min-height: 0;
+}
+
+.EezStudio_Scope_PlotCard {
+    flex-grow: 1;
+    flex-shrink: 1;
+    display: flex;
+    min-width: 0;
+    padding: 6px 4px 2px;
+}
+
+// black behind the plot on the dark theme (the canvas is transparent; the
+// marker tags, the readout dots and the screenshot take this background)
+[data-bs-theme="dark"] .EezStudio_Scope_PlotCard {
+    background-color: #000;
+}
+
+.EezStudio_Scope_ScopeCanvas {
+    position: relative;
+    flex-grow: 1;
+    min-height: 100px;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+
+    & > canvas {
+        position: absolute;
+        left: 0;
+        top: 0;
+    }
+}
+
+.EezStudio_Scope_ScopeSide {
+    width: 290px;
+    overflow-y: auto;
+    padding: 12px 16px 14px;
+
+    .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: -4px -8px 4px 0;
+        font-size: 14px;
+        font-weight: 700;
+    }
+
+    .sectionTitle {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 14px 0 8px;
+        font-weight: 600;
+
+        .swatch {
+            width: 10px;
+            height: 10px;
+            border-radius: 2px;
+            flex-shrink: 0;
+        }
+
+        .EezStudio_Scope_LinkButton {
+            margin-left: auto;
+            font-weight: 400;
+        }
+    }
+
+    .divider {
+        height: 1px;
+        margin-top: 16px;
+        background-color: var(--scope-border);
+    }
+
+    & > .EezStudio_Scope_LinkButton {
+        margin-top: 18px;
+    }
+}
+
+.EezStudio_Scope_AxisSection {
+    margin: 0 -8px;
+    padding: 0 8px 4px;
+    border-radius: 6px;
+    transition: background-color 0.4s;
+
+    &.flash {
+        background-color: rgba(var(--bs-primary-rgb), 0.12);
+    }
+}
+
+.EezStudio_Scope_SideRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.EezStudio_Scope_Segmented {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 7px;
+    background-color: var(--bs-tertiary-bg);
+
+    button {
+        flex: 1;
+        padding: 4px 6px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--bs-secondary-color);
+        font-size: 12.5px;
+        white-space: nowrap;
+
+        &:hover:not(.active) {
+            color: var(--bs-body-color);
+        }
+
+        &.active {
+            background-color: var(--bs-body-bg);
+            color: var(--bs-body-color);
+            font-weight: 600;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+        }
+    }
+
+    &.compact button {
+        padding: 2px 10px;
+        font-size: 12px;
+    }
+}
+
+[data-bs-theme="dark"] .EezStudio_Scope_Segmented {
+    background-color: rgba(0, 0, 0, 0.3);
+
+    button.active {
+        background-color: var(--bs-tertiary-bg);
+    }
+}
+
+.EezStudio_Scope_RangeInputs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+
+    label {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        margin: 0;
+        font-size: 11.5px;
+        color: var(--scope-muted);
+    }
+
+    input {
+        font-variant-numeric: tabular-nums;
+    }
+}
+
+.EezStudio_Scope_Check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 0 0;
+    font-size: 12.5px;
+    cursor: pointer;
+
+    .form-check-input {
+        margin: 0;
+    }
+}
+
+// measure bar and markers strip (the values at the same place)
+
+.EezStudio_Scope_MeasureTitle {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 84px;
+}
+
+// the values in the marker readout size, no remove buttons
+.EezStudio_Scope_MeasureBar.EezStudio_Scope_MarkerBar .item {
+    padding-right: 0;
+
+    .value {
+        font-size: var(--scope-marker-value-size, 14px);
+    }
+}
+
+.EezStudio_Scope_MeasureBar {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    min-height: 50px;
+    padding: 6px 8px 6px 12px;
+
+    .items {
+        flex-grow: 1;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 26px;
+    }
+
+    .item {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding-right: 14px;
+
+        .label {
+            font-size: 11px;
+            color: var(--scope-muted);
+            white-space: nowrap;
+        }
+
+        .value {
+            font-size: 14px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .remove {
+            position: absolute;
+            top: 0;
+            right: 0;
+            display: none;
+            padding: 2px;
+            border: 0;
+            border-radius: 3px;
+            background: transparent;
+            color: var(--scope-muted);
+            line-height: 0;
+
+            &:hover {
+                background-color: var(--scope-hover);
+                color: var(--bs-body-color);
+            }
+        }
+
+        &:hover .remove {
+            display: block;
+        }
+    }
+}
+
+// spectrum card under the measure bar: the toolbar, the plot and the
+// harmonics panel; its height shared with the plot (inline flex)
+
+.EezStudio_Scope_SpectrumCard {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 220px;
+    padding: 8px 10px 6px;
+}
+
+// dragged: the height of the spectrum (in the gap above the card)
+.EezStudio_Scope_SpectrumHandle {
+    position: absolute;
+    left: 24px;
+    right: 24px;
+    top: -9px;
+    height: 8px;
+    border-radius: 4px;
+    cursor: row-resize;
+    touch-action: none;
+
+    &:hover,
+    &.dragging {
+        background-color: rgba(var(--bs-primary-rgb), 0.3);
+    }
+}
+
+.EezStudio_Scope_SpectrumBody {
+    flex: 1 1 0;
+    display: flex;
+    gap: 10px;
+    min-height: 0;
+    margin-top: 8px;
+}
+
+.EezStudio_Scope_SpectrumCanvas {
+    position: relative;
+    flex-grow: 1;
+    min-width: 0;
+    min-height: 120px;
+    overflow: hidden;
+    user-select: none;
+
+    & > canvas {
+        position: absolute;
+        left: 0;
+        top: 0;
+    }
+}
+
+// low: the panel scrolls, the table keeps some rows
+.EezStudio_Scope_HarmonicsPanel {
+    flex: 0 0 360px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    padding-left: 10px;
+    border-left: 1px solid var(--scope-border);
+
+    .summary {
+        display: grid;
+        grid-template-columns: repeat(3, auto);
+        justify-content: start;
+        gap: 4px 18px;
+
+        .item {
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+        }
+
+        .label {
+            font-size: 11px;
+            color: var(--scope-muted);
+            white-space: nowrap;
+        }
+
+        .value {
+            font-size: 13.5px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+    }
+
+    .method {
+        margin: 4px 0 6px;
+        font-size: 11.5px;
+        color: var(--scope-muted);
+    }
+
+    .tableScroll {
+        flex: 1 1 0;
+        min-height: 110px;
+        overflow-y: auto;
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    th {
+        position: sticky;
+        top: 0;
+        padding: 3px 6px;
+        border-bottom: 1px solid var(--scope-border);
+        background-color: var(--scope-card);
+        color: var(--scope-muted);
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    td {
+        padding: 1px 6px;
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    th:first-child,
+    td:first-child {
+        text-align: left;
+    }
+
+    // the % or dB of the fundamental on a bar in the color of the trace
+    td.bar {
+        background-image: linear-gradient(
+            to right,
+            color-mix(in srgb, var(--bar-color) 28%, transparent)
+                var(--bar-fill, 0%),
+            transparent var(--bar-fill, 0%)
+        );
+    }
+
+    tr.hover td {
+        background-color: var(--scope-hover);
+    }
+
+    tr.above td {
+        color: var(--scope-muted);
+    }
+
+    // the highest smoothed value, only with the IEC smoothing (wider)
+    .max {
+        display: none;
+    }
+
+    &.smoothed {
+        flex-basis: 430px;
+
+        .max {
+            display: table-cell;
+        }
+    }
+
+    // the IEC 61000-3-2 limits: the limit and the % of it instead of the
+    // frequency, the % or dB of the fundamental and the phase
+    .limit,
+    .pct {
+        display: none;
+    }
+
+    &.limits {
+        .limit,
+        .pct {
+            display: table-cell;
+        }
+
+        .freq,
+        .val,
+        .phase {
+            display: none;
+        }
+
+        tr.fail td {
+            color: var(--scope-error);
+            font-weight: 600;
+        }
+
+        tr.allowed td {
+            color: var(--scope-warning);
+        }
+
+        tr.ignored td,
+        tr.none td,
+        tr.unmeasured td {
+            color: var(--scope-muted);
+        }
+    }
+
+    // the verdict, the class, the nearest to its limit, the power, the POHC
+    .limitsBox {
+        margin: 0 0 6px;
+        font-size: 12px;
+        color: var(--scope-muted);
+
+        .head {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: var(--bs-body-color);
+        }
+
+        .verdict {
+            padding: 1px 8px;
+            border-radius: 10px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            color: #fff;
+            background-color: #6b7785;
+
+            &.pass {
+                background-color: #2f9e44;
+            }
+
+            &.fail {
+                background-color: #e03131;
+            }
+
+            &.incomplete {
+                background-color: #f08c00;
+            }
+        }
+    }
+
+    .info {
+        padding-top: 4px;
+        font-size: 11.5px;
+        color: var(--scope-muted);
+    }
+
+    .note {
+        padding-top: 4px;
+        font-size: 12px;
+        color: var(--scope-warning);
+
+        &:empty {
+            display: none;
+        }
+    }
+}
+
+// popup menu (in the document body)
+
+.EezStudio_Scope_Menu {
+    position: fixed;
+    z-index: 2000;
+    min-width: 240px;
+    // a long menu scrolls (see PopupMenu.place)
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 8px;
+    background-color: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+    font-size: 13px;
+    user-select: none;
+
+    .item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 10px;
+        border-radius: 5px;
+        cursor: pointer;
+
+        .icon {
+            display: inline-flex;
+            width: 16px;
+            color: var(--bs-secondary-color);
+        }
+
+        .swatch {
+            width: 12px;
+            height: 12px;
+            margin: 0 2px;
+            border-radius: 3px;
+        }
+
+        .label {
+            flex-grow: 1;
+            white-space: nowrap;
+        }
+
+        .detail {
+            color: var(--bs-secondary-color);
+            font-size: 12px;
+            white-space: nowrap;
+        }
+
+        .description {
+            display: block;
+            margin-top: 2px;
+            color: var(--bs-secondary-color);
+            font-size: 11.5px;
+            white-space: normal;
+        }
+
+        .shortcut {
+            padding: 2px 5px;
+            border: 1px solid var(--bs-border-color);
+            border-radius: 4px;
+            background: transparent;
+            color: var(--bs-body-color);
+            font-family: inherit;
+            font-size: 11px;
+            white-space: nowrap;
+        }
+
+        // the icon and the detail by the first line
+        &.with-description {
+            align-items: flex-start;
+            max-width: 330px;
+
+            .label {
+                white-space: normal;
+            }
+
+            .icon {
+                margin-top: 1px;
+            }
+
+            .swatch {
+                margin-top: 3px;
+            }
+        }
+
+        .check {
+            display: inline-flex;
+            color: var(--bs-primary);
+        }
+
+        .chevron {
+            display: inline-flex;
+            color: var(--bs-secondary-color);
+        }
+
+        &:hover,
+        &.open {
+            background-color: var(--bs-tertiary-bg);
+        }
+
+        &.danger {
+            color: var(--bs-danger-text-emphasis);
+
+            .icon {
+                color: inherit;
+            }
+        }
+
+        &.disabled {
+            opacity: 0.55;
+            cursor: default;
+            background: none;
+        }
+    }
+
+    .separator {
+        height: 1px;
+        margin: 6px 4px;
+        background-color: var(--bs-border-color);
+    }
+
+    .header {
+        padding: 6px 10px 4px;
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--bs-secondary-color);
+    }
+
+    .custom {
+        padding: 4px 10px 6px;
+    }
+}
+
+.EezStudio_Scope_Swatches {
+    display: flex;
+    gap: 8px;
+
+    button {
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+
+        &.selected {
+            box-shadow:
+                0 0 0 2px var(--bs-body-bg),
+                0 0 0 3.5px var(--swatch-color);
+        }
+    }
+}
+
+// a note at the end of a menu
+.EezStudio_Scope_MenuNote {
+    max-width: 260px;
+    color: var(--bs-secondary-color);
+    font-size: 11.5px;
+    white-space: normal;
+}
+
+.EezStudio_Scope_MenuRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 4px;
+}
+
+// a text filter in a chip: search icon, input, clear button
+.EezStudio_Scope_SearchChip {
+    gap: 6px;
+    padding-right: 6px;
+    cursor: text;
+
+    .icon {
+        color: var(--scope-muted);
+    }
+
+    input {
+        width: 170px;
+        padding: 0;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+
+        &::placeholder {
+            color: var(--scope-muted);
+        }
+    }
+
+    .clear {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--scope-muted);
+
+        &:hover {
+            background-color: var(--scope-hover);
+            color: var(--bs-body-color);
+        }
+    }
+}
+

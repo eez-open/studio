@@ -187,9 +187,11 @@ export function updateHistoryItemClass(
 export function getReferencedItemIds(item: IActivityLogEntry): string[] {
     if (item.type === "instrument/chart") {
         const message = JSON.parse(item.message);
-        const waveformLinks: MultiWaveformModule.IWaveformLink[] =
-            message.waveformLinks || message;
-        return waveformLinks.map(waveformLink => waveformLink.id);
+        const waveformLinks: MultiWaveformModule.IWaveformLink[] | undefined =
+            Array.isArray(message) ? message : message.waveformLinks;
+        return Array.isArray(waveformLinks)
+            ? waveformLinks.map(waveformLink => waveformLink.id)
+            : [];
     }
 
     return [];
@@ -205,8 +207,15 @@ export function remapReferencedItemIds(
     if (item.type === "instrument/chart") {
         const oldMessage = JSON.parse(item.message);
 
-        const oldWaveformLinks: MultiWaveformModule.IWaveformLink[] =
-            oldMessage.waveformLinks || oldMessage;
+        const oldWaveformLinks:
+            | MultiWaveformModule.IWaveformLink[]
+            | undefined = Array.isArray(oldMessage)
+            ? oldMessage
+            : oldMessage.waveformLinks;
+
+        if (!Array.isArray(oldWaveformLinks)) {
+            return item.message;
+        }
 
         const newWaveformLinks = oldWaveformLinks
             .map(waveformLink =>
@@ -216,9 +225,11 @@ export function remapReferencedItemIds(
             )
             .filter(waveformLink => !!waveformLink.id);
 
-        const newMessage = Object.assign(oldMessage, {
-            waveformLinks: newWaveformLinks
-        });
+        const newMessage = Array.isArray(oldMessage)
+            ? { waveformLinks: newWaveformLinks }
+            : Object.assign(oldMessage, {
+                  waveformLinks: newWaveformLinks
+              });
 
         return JSON.stringify(newMessage);
     }

@@ -68,8 +68,8 @@ import {
     ghostButton,
     chipButton,
     createSearchChip
-} from "instrument/bb3plus/components/toolbar";
-import { PopupMenu, MenuItem } from "instrument/bb3plus/components/popup-menu";
+} from "instrument/window/waveform/ui/toolbar";
+import { PopupMenu, MenuItem } from "instrument/window/waveform/ui/popup-menu";
 import { FolderTree } from "instrument/bb3plus/components/files-tree";
 import {
     confirmDialog,

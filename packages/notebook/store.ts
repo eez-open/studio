@@ -10,6 +10,11 @@ import {
 import { extensions } from "eez-studio-shared/extensions/extensions";
 
 import { isArray } from "eez-studio-shared/util";
+import {
+    compressDlogData,
+    decompressDlogData,
+    compressExistingDlogRows
+} from "instrument/window/waveform/dlog-compression";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -206,6 +211,7 @@ export interface INotebookItem {
     type: string;
     message: string;
     data: any;
+    thumbnail?: any;
     deleted: boolean;
 }
 
@@ -238,7 +244,19 @@ export const itemsStore = createStore({
         `DROP TABLE "notebook/items/version";
         CREATE TABLE IF NOT EXISTS versions(tableName TEXT PRIMARY KEY, version INT NOT NULL);
         INSERT INTO versions(tableName, version) VALUES ('notebook/items', 2);
-        `
+        `,
+
+        // version 3
+        `ALTER TABLE "notebook/items" ADD COLUMN thumbnail BLOB;
+        UPDATE versions SET version = 3 WHERE tableName = 'notebook/items';`,
+
+        // version 4
+        () => {
+            compressExistingDlogRows(db, "notebook/items");
+            db.exec(
+                `UPDATE versions SET version = 4 WHERE tableName = 'notebook/items'`
+            );
+        }
     ],
     properties: {
         id: types.id,
@@ -247,7 +265,11 @@ export const itemsStore = createStore({
         oid: types.foreign,
         type: types.string,
         message: types.string,
-        data: types.lazy(types.any),
+        data: types.lazy({
+            toDB: (value: any) => compressDlogData(value),
+            fromDB: (value: any) => decompressDlogData(value)
+        }),
+        thumbnail: types.lazy(types.any),
         deleted: types.boolean
     },
 

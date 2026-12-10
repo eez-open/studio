@@ -22,8 +22,8 @@ import * as notification from "eez-studio-ui/notification";
 import { extensions } from "eez-studio-shared/extensions/extensions";
 
 import {
-    activityLogStore,
     loadData,
+    loadThumbnail,
     log
 } from "instrument/window/history/activity-log";
 
@@ -32,6 +32,7 @@ import type {
     INavigationStore
 } from "instrument/window/history/history";
 import {
+    CLIPBOARD_STORE_TYPE,
     HistoryListComponent,
     HistoryListComponentClass
 } from "instrument/window/history/list-component";
@@ -40,7 +41,10 @@ import { SearchResults } from "instrument/window/history/search-results";
 import { FiltersComponent } from "instrument/window/history/filters";
 import { Calendar } from "instrument/window/history/calendar";
 import { SessionList } from "instrument/window/history/session/list-view";
-import { Scrapbook } from "instrument/window/history/scrapbook";
+import {
+    getHistoryStoreByName,
+    Scrapbook
+} from "instrument/window/history/scrapbook";
 import { TerminalViewState } from "instrument/window/terminal/view-state";
 import { HistoryToolbar } from "instrument/window/terminal/history-toolbar";
 import {
@@ -60,7 +64,7 @@ import {
     extractColumnFromCSVHeuristically
 } from "instrument/connection/file-type";
 import { Loader } from "eez-studio-ui/loader";
-import { WaveformFormat } from "eez-studio-ui/chart/WaveformFormat";
+import { WaveformFormat } from "instrument/window/waveform/waveform-format";
 import {
     CONVERT_TO_CHART,
     PLOTTER_ICON,
@@ -648,18 +652,22 @@ export class HistoryViewComponent extends React.Component<{
             return;
         }
         event.preventDefault();
-        const entry = activityLogStore.findById(itemId);
+        const storeName = event.dataTransfer.getData(CLIPBOARD_STORE_TYPE);
+        const sourceStore = getHistoryStoreByName(storeName);
+        const entry = sourceStore.findById(itemId);
         if (!entry) {
             return;
         }
         const history = this.props.appStore.history;
+        const thumbnail = entry.thumbnail ?? loadThumbnail(sourceStore, itemId);
         log(
             history.options.store,
             {
                 oid: history.oid,
                 type: entry.type,
                 message: entry.message,
-                data: entry.data ?? loadData(activityLogStore, itemId)
+                data: entry.data ?? loadData(sourceStore, itemId),
+                thumbnail
             },
             {
                 undoable: true,

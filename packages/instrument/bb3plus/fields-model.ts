@@ -4,7 +4,13 @@
 // eez-bb3plus-cm5-firmware/src/bb3/push/push_protocol.h).
 
 import { NUM_SLOTS } from "instrument/bb3plus/push-protocol";
-import type { NameParts } from "instrument/bb3plus/labels";
+import {
+    getUnitName,
+    formatNumber,
+    getFieldNameParts
+} from "instrument/window/waveform/ui/format";
+
+export { getUnitName, formatNumber, getFieldNameParts };
 
 // bb3_field_type_t (modules/interface/bb3-protocol.h of eez-bb3plus-cm5-firmware)
 export const FIELD_TYPE_BOOL = 2;
@@ -22,51 +28,6 @@ export const FIELD_TYPE_DOUBLE = 12;
 // BB3_FIELD_FLAG_...
 export const FIELD_FLAG_PERSISTENT = 1 << 0;
 export const FIELD_FLAG_SAMPLED = 1 << 1;
-
-// eez Unit (eez-framework core/unit.h), the order is fixed
-const UNIT_NAMES = [
-    "",
-    "V",
-    "mV",
-    "A",
-    "mA",
-    "uA",
-    "W",
-    "mW",
-    "s",
-    "ms",
-    "°C",
-    "rpm",
-    "Ω",
-    "kΩ",
-    "MΩ",
-    "%",
-    "Hz",
-    "mHz",
-    "kHz",
-    "MHz",
-    "J",
-    "F",
-    "mF",
-    "uF",
-    "nF",
-    "pF",
-    "min",
-    "VA",
-    "VAR",
-    "°",
-    "Vpp",
-    "mVpp",
-    "App",
-    "mApp",
-    "uApp",
-    "us",
-    "ns"
-];
-
-export function getUnitName(unit: number) {
-    return UNIT_NAMES[unit] ?? "";
-}
 
 const TYPE_NAMES: { [type: number]: string } = {
     [FIELD_TYPE_BOOL]: "bool",
@@ -108,19 +69,6 @@ export interface FieldInfo {
     // a bit field: the user's label (or its default) of each pin, bit 0
     // first
     pinLabels: string[];
-}
-
-// the parts of the name of a sampled field (labels.ts), the field name if
-// it has no label
-export function getFieldNameParts(
-    slotFields: SlotFields,
-    field: FieldInfo
-): NameParts {
-    return {
-        label: field.label || field.name,
-        channelLabel: field.channelLabel,
-        slotLabel: slotFields.slotLabel
-    };
 }
 
 export function isFieldFloat(field: FieldInfo) {
@@ -267,24 +215,6 @@ function getString(obj: any, key: string) {
 function getNumber(obj: any, key: string, defaultValue: number) {
     const value = obj?.[key];
     return typeof value == "number" ? value : defaultValue;
-}
-
-export function formatNumber(value: number, digits: number = 6) {
-    if (isNaN(value)) {
-        return "NaN";
-    }
-    if (!isFinite(value)) {
-        return value > 0 ? "Infinity" : "-Infinity";
-    }
-    if (value == Math.floor(value) && Math.abs(value) < 1e15) {
-        return value.toFixed(0);
-    }
-    // like %g
-    let text = value.toPrecision(digits);
-    if (text.indexOf("e") == -1 && text.indexOf(".") != -1) {
-        text = text.replace(/0+$/, "").replace(/\.$/, "");
-    }
-    return text;
 }
 
 // the value of a field without its unit, e.g. "2.5", "true", "12";

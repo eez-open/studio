@@ -175,36 +175,12 @@ export class LayoutModels {
         component: "Scrapbook"
     };
 
-    static CHARTS_VIEW_RULERS = {
-        type: "tab",
-        enableClose: false,
-        name: "Rulers",
-        id: "Rulers",
-        component: "Rulers"
-    };
-
-    static CHARTS_VIEW_MEASUREMENTS = {
-        type: "tab",
-        enableClose: false,
-        name: "Measurements",
-        id: "Measurements",
-        component: "Measurements"
-    };
-
     static CHARTS_VIEW_OPTIONS = {
         type: "tab",
         enableClose: false,
         name: "View Options",
         id: "ViewOptions",
         component: "ViewOptions"
-    };
-
-    static CHARTS_VIEW_BOOKMARKS = {
-        type: "tab",
-        enableClose: false,
-        name: "Bookmarks",
-        id: "Bookmarks",
-        component: "Bookmarks"
     };
 
     static CHARTS_VIEW_HELP = {
@@ -223,9 +199,6 @@ export class LayoutModels {
     deletedHistoryViewModel1: FlexLayout.Model;
     deletedHistoryViewModel2: FlexLayout.Model;
 
-    chartsViewModel1: FlexLayout.Model;
-    chartsViewModel2: FlexLayout.Model;
-    chartsViewModel3: FlexLayout.Model;
     chartsViewModel4: FlexLayout.Model;
 
     scrapbook: FlexLayout.Model;
@@ -241,9 +214,6 @@ export class LayoutModels {
             deletedHistoryViewModel1: observable,
             deletedHistoryViewModel2: observable,
 
-            chartsViewModel1: observable,
-            chartsViewModel2: observable,
-            chartsViewModel3: observable,
             chartsViewModel4: observable,
 
             scrapbook: observable,
@@ -405,98 +375,6 @@ export class LayoutModels {
                 set: action(model => (this.deletedHistoryViewModel2 = model))
             },
             {
-                name: "chartsViewModel1",
-                version: 1,
-                json: {
-                    global: LayoutModels.GLOBAL_OPTIONS,
-                    borders: [],
-                    layout: {
-                        type: "row",
-                        children: [
-                            {
-                                type: "row",
-                                children: [
-                                    {
-                                        type: "tabset",
-                                        children: [
-                                            LayoutModels.CHARTS_VIEW_OPTIONS,
-                                            LayoutModels.CHARTS_VIEW_RULERS,
-                                            LayoutModels.CHARTS_VIEW_BOOKMARKS,
-                                            LayoutModels.CHARTS_VIEW_HELP
-                                        ]
-                                    },
-                                    {
-                                        type: "tabset",
-                                        children: [
-                                            LayoutModels.CHARTS_VIEW_MEASUREMENTS
-                                        ]
-                                    }
-                                ]
-                            }
-                        ]
-                    }
-                },
-                get: () => this.chartsViewModel1,
-                set: action(model => (this.chartsViewModel1 = model))
-            },
-            {
-                name: "chartsViewModel2",
-                version: 1,
-                json: {
-                    global: LayoutModels.GLOBAL_OPTIONS,
-                    borders: [],
-                    layout: {
-                        type: "row",
-                        children: [
-                            {
-                                type: "row",
-                                children: [
-                                    {
-                                        type: "tabset",
-                                        children: [
-                                            LayoutModels.CHARTS_VIEW_OPTIONS,
-                                            LayoutModels.CHARTS_VIEW_RULERS,
-                                            LayoutModels.CHARTS_VIEW_HELP
-                                        ]
-                                    },
-                                    {
-                                        type: "tabset",
-                                        children: [
-                                            LayoutModels.CHARTS_VIEW_MEASUREMENTS
-                                        ]
-                                    }
-                                ]
-                            }
-                        ]
-                    }
-                },
-                get: () => this.chartsViewModel2,
-                set: action(model => (this.chartsViewModel2 = model))
-            },
-            {
-                name: "chartsViewModel3",
-                version: 1,
-                json: {
-                    global: LayoutModels.GLOBAL_OPTIONS,
-                    borders: [],
-                    layout: {
-                        type: "row",
-                        children: [
-                            {
-                                type: "tabset",
-                                children: [
-                                    LayoutModels.CHARTS_VIEW_OPTIONS,
-                                    LayoutModels.CHARTS_VIEW_BOOKMARKS,
-                                    LayoutModels.CHARTS_VIEW_HELP
-                                ]
-                            }
-                        ]
-                    }
-                },
-                get: () => this.chartsViewModel3,
-                set: action(model => (this.chartsViewModel3 = model))
-            },
-            {
                 name: "chartsViewModel4",
                 version: 1,
                 json: {
@@ -636,12 +514,8 @@ export class LayoutModels {
         }
     }
 
-    getChartsViewModel(supportRulers: boolean, bookmarks: boolean) {
-        if (supportRulers) {
-            return bookmarks ? this.chartsViewModel1 : this.chartsViewModel2;
-        } else {
-            return bookmarks ? this.chartsViewModel3 : this.chartsViewModel4;
-        }
+    getChartsViewModel(_supportRulers?: boolean, _bookmarks?: boolean) {
+        return this.chartsViewModel4;
     }
 
     load(layoutModels: any) {

@@ -31,7 +31,7 @@ import {
     chipButton,
     createChipSelect,
     createSearchChip
-} from "instrument/bb3plus/components/toolbar";
+} from "instrument/window/waveform/ui/toolbar";
 
 const ROW_HEIGHT = 22;
 

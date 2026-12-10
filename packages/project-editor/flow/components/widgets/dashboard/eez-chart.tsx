@@ -28,13 +28,13 @@ import type { IAppStore } from "instrument/window/history/history";
 import { specificGroup } from "project-editor/ui-components/PropertyGrid/groups";
 import { evalProperty } from "project-editor/flow/helper";
 
-import { WaveformFormat } from "eez-studio-ui/chart/WaveformFormat";
+import { WaveformFormat } from "instrument/window/waveform/waveform-format";
 
 import type { Waveform } from "instrument/window/waveform/generic";
 import type { MultiWaveform } from "instrument/window/waveform/multi";
 import type { DlogWaveform } from "instrument/window/waveform/dlog";
 
-import type * as ChartPreviewModule from "instrument/window/chart-preview";
+import type * as DlogChartPreviewModule from "instrument/window/waveform/ui/dlog-chart-preview";
 
 import { isArray } from "eez-studio-shared/util";
 
@@ -579,11 +579,7 @@ abstract class EEZChart {
 
         const { Waveform } = await import("instrument/window/waveform/generic");
 
-        return new Waveform(this.store, activityLogEntry, {
-            toolbar: {
-                showConfigureButton: false
-            }
-        });
+        return new Waveform(this.store, activityLogEntry);
     }
 }
 
@@ -847,11 +843,7 @@ class MultiEEZChart extends EEZChart {
             "instrument/window/waveform/multi"
         );
 
-        return new MultiWaveform(store, activityLogEntry, {
-            toolbar: {
-                showConfigureButton: false
-            }
-        });
+        return new MultiWaveform(store, activityLogEntry);
     }
 }
 
@@ -934,11 +926,7 @@ class DLOGEEZChart extends EEZChart {
             "instrument/window/waveform/dlog"
         );
 
-        return new DlogWaveform(this.store, activityLogEntry, {
-            toolbar: {
-                showConfigureButton: false
-            }
-        });
+        return new DlogWaveform(this.store, activityLogEntry);
     }
 }
 
@@ -969,13 +957,12 @@ class HistoryItemEEZChart extends EEZChart {
             return undefined;
         }
 
-        const { Waveform } = await import("instrument/window/waveform/generic");
+        const { createHistoryItem } = await import(
+            "instrument/window/history/item-factory"
+        );
 
-        return new Waveform(this.store, activityLogEntry, {
-            toolbar: {
-                showConfigureButton: true
-            }
-        });
+        const item = createHistoryItem(this.store, activityLogEntry);
+        return item as any;
     };
 }
 
@@ -1198,19 +1185,34 @@ const EEZChartElement = observer(
         render() {
             const { flowContext } = this.props;
 
-            const { ChartPreview } =
-                require("instrument/window/chart-preview") as typeof ChartPreviewModule;
+            const { DlogScopeHost } =
+                require("instrument/window/waveform/ui/dlog-chart-preview") as typeof DlogChartPreviewModule;
+
+            const chart = this.eezChart.chart;
+            const dlogData = chart?.getDlogData();
 
             return (
                 <div
                     style={{
+                        width: "100%",
+                        height: "100%",
                         pointerEvents: flowContext.flowState ? "all" : "none"
                     }}
                 >
-                    {this.eezChart.chart && (
-                        <ChartPreview
-                            appStore={this.appStore}
-                            data={this.eezChart.chart}
+                    {dlogData && (
+                        <DlogScopeHost
+                            dlogData={dlogData}
+                            onSave={
+                                this.eezChart instanceof HistoryItemEEZChart &&
+                                chart
+                                    ? (dlog, thumbnail, theme) =>
+                                          chart.saveEditedDlog(
+                                              dlog,
+                                              thumbnail,
+                                              theme
+                                          )
+                                    : undefined
+                            }
                         />
                     )}
                 </div>

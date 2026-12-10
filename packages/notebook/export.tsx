@@ -23,8 +23,10 @@ import {
     IActivityLogEntry,
     activityLogStore,
     logGet,
-    loadData
+    loadData,
+    loadThumbnail
 } from "instrument/window/history/activity-log";
+import { compressDlogData } from "instrument/window/waveform/dlog-compression";
 
 import {
     getReferencedItemIds,
@@ -288,10 +290,11 @@ async function addItemsToNotebook(
             const data = await new Promise(resolve => {
                 setTimeout(() => resolve(loadData(store, item.id)), 10);
             });
+            const thumbnail = loadThumbnail(store, item.id) ?? null;
 
             let info = db
                 .prepare(
-                    `INSERT INTO "notebook/items" (date, oid, sid, type, message, data, deleted) VALUES(?, ?, ?, ?, ?, ?, ?)`
+                    `INSERT INTO "notebook/items" (date, oid, sid, type, message, data, thumbnail, deleted) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`
                 )
                 .run([
                     new Date(item.date).getTime(),
@@ -299,7 +302,8 @@ async function addItemsToNotebook(
                     sourceId,
                     item.type,
                     message,
-                    data,
+                    compressDlogData(data),
+                    thumbnail,
                     0
                 ]);
 

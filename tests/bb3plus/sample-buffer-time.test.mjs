@@ -1,5 +1,5 @@
 // Tests of the times of the scope samples (FRAME_SAMPLES_TIME of the BB3+
-// push port; packages/instrument/bb3plus/sample-buffer.ts SampleClock and
+// push port; packages/instrument/window/waveform/ui/sample-buffer.ts SampleClock and
 // SampleBuffer.addTime, run as TypeScript by Node 23.6+):
 //     node --test "tests/bb3plus/*.test.mjs"
 //
@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import {
     SampleBuffer,
     SampleClock
-} from "../../packages/instrument/bb3plus/sample-buffer.ts";
+} from "../../packages/instrument/window/waveform/ui/sample-buffer.ts";
 
 const BB3_OFFSET = 1000;
 const PC_OFFSET = 50;
