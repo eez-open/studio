@@ -61,9 +61,10 @@ function makeBuffer(values, { bitField = true, gapAt = -1, gapCount = 0 } = {}) 
     return buffer;
 }
 
-// The ands and the ors of each column of getWindowBits from the samples one
-// by one (NaN for a column of only NaN), the columns from the times
-// getWindowBits gives (each from its boundary to the next one).
+// The ands, the ors, the minimums and the maximums of each column of
+// getWindowBits from the samples one by one (NaN for a column of only NaN),
+// the columns from the times getWindowBits gives (each from its boundary to
+// the next one).
 function bruteForceColumns(buffer, tFrom, tTo, times) {
     const samples = buffer.getSamples(tFrom, tTo);
     const t0 = buffer.getTime(0);
@@ -71,25 +72,33 @@ function bruteForceColumns(buffer, tFrom, tTo, times) {
     const boundary = time => Math.ceil((time - t0) / PERIOD - 1e-6);
     const ands = [];
     const ors = [];
+    const mins = [];
+    const maxs = [];
     for (let j = 0; j < times.length; j++) {
         const begin = Math.max(samples.first, boundary(times[j]));
         const end =
             j + 1 < times.length ? Math.min(last + 1, boundary(times[j + 1])) : last + 1;
         let and = -1;
         let or = 0;
+        let min = Infinity;
+        let max = -Infinity;
         let any = false;
         for (let number = begin; number < end; number++) {
             const value = samples.values[number - samples.first];
             if (value == value) {
                 and &= value | 0;
                 or |= value | 0;
+                min = Math.min(min, value);
+                max = Math.max(max, value);
                 any = true;
             }
         }
         ands.push(any ? and : NaN);
         ors.push(any ? or : NaN);
+        mins.push(any ? min : NaN);
+        maxs.push(any ? max : NaN);
     }
-    return { ands, ors };
+    return { ands, ors, mins, maxs };
 }
 
 function assertColumns(buffer, tFrom, tTo, pixels) {
@@ -182,6 +191,60 @@ test("bit field: a capture of the trigger keeps the bits", () => {
     const copy = buffer.copyWindow(tFrom, tTo);
     assertColumns(copy, tFrom, tTo, 400);
     assert.deepEqual(copy.getWindowBits(tFrom, tTo, 400), buffer.getWindowBits(tFrom, tTo, 400));
+});
+
+test("bit field: a buffer that wraps, chunks of any size, the same columns", () => {
+    const values = makeValues(150000, 8);
+    const next = random(9);
+    const buffer = new SampleBuffer();
+    // 30 s: the newest 30000 samples kept
+    buffer.setSpan(30);
+    buffer.setBitField(true);
+    // chunks of 1 to 3000 samples, one longer than the whole buffer, a gap
+    // of 5000 samples before the sample 140000
+    const GAP_AT = 140000;
+    const GAP = 5000;
+    const numberOf = i => (i < GAP_AT ? i : i + GAP);
+    let long = false;
+    for (let i = 0; i < values.length; ) {
+        let length = 1 + Math.floor(next() * 3000);
+        if (!long && i >= 100000) {
+            length = 40000;
+            long = true;
+        }
+        length = Math.min(length, values.length - i, i < GAP_AT ? GAP_AT - i : Infinity);
+        const seq = numberOf(i);
+        buffer.add(1, seq, PERIOD, values.subarray(i, i + length), 10 + (seq + length) * PERIOD);
+        i += length;
+    }
+
+    // the newest samples, NaN in the gap
+    const samples = buffer.getSamples(buffer.getOldestTime(), buffer.getNewestTime());
+    assert.ok(samples.values.length >= 30000, `${samples.values.length} samples`);
+    const expected = [];
+    for (let k = 0; k < samples.values.length; k++) {
+        const number = samples.first + k;
+        expected.push(
+            number < GAP_AT ? values[number] : number < GAP_AT + GAP ? NaN : values[number - GAP]
+        );
+    }
+    assert.equal(samples.first + samples.values.length, values.length + GAP);
+    assert.deepEqual(Array.from(samples.values), expected);
+
+    const tFrom = buffer.getOldestTime();
+    const tTo = buffer.getNewestTime();
+    for (const pixels of [3, 333, 1000, 4096]) {
+        const { times } = assertColumns(buffer, tFrom, tTo, pixels);
+        // the minimums and the maximums of the same columns, a gap is a
+        // single NaN point
+        const { mins, maxs } = bruteForceColumns(buffer, tFrom, tTo, times);
+        const points = buffer.getWindowPoints(tFrom, tTo, pixels);
+        assert.equal(points.envelope, true);
+        assert.deepEqual(
+            points.values,
+            mins.flatMap((min, j) => (isNaN(min) ? [NaN] : [min, maxs[j]]))
+        );
+    }
 });
 
 test("bit field: few samples are the samples, not columns", () => {

@@ -155,10 +155,12 @@ export function parseSamples(payload: Buffer): SamplesFrame | undefined {
     if (payload.length != SAMPLES_HEADER_SIZE + count * 4) {
         return undefined;
     }
+    // the bytes copied at once: little endian floats, as the platforms of
+    // Studio (x64, arm64) keep them
     const values = new Float32Array(count);
-    for (let i = 0; i < count; i++) {
-        values[i] = payload.readFloatLE(SAMPLES_HEADER_SIZE + i * 4);
-    }
+    new Uint8Array(values.buffer).set(
+        payload.subarray(SAMPLES_HEADER_SIZE, SAMPLES_HEADER_SIZE + count * 4)
+    );
     return {
         slot: payload[0],
         fieldIndex: payload.readUInt16LE(1),

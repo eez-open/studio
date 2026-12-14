@@ -594,9 +594,11 @@ export class SampleBuffer {
         // the levels of the samples kept
         this.levels = createLevels(this.data.length, bitField);
         this.columnStep = 0;
-        const oldest = this.nextNumber - this._size;
-        for (let number = oldest; number < this.nextNumber; number++) {
-            this.addToLevels(number, this.getByNumber(number));
+        if (this._size > 0) {
+            this.addKeptToLevels(
+                this.nextNumber - this._size,
+                this.nextNumber - 1
+            );
         }
     }
 
@@ -639,9 +641,7 @@ export class SampleBuffer {
         this._size = values.length;
         this.nextNumber = values.length;
         this.span = values.length * period;
-        for (let i = 0; i < values.length; i++) {
-            this.addToLevels(i, values[i]);
-        }
+        this.addToLevels(0, values);
     }
 
     // placed by the times of the samples (FRAME_SAMPLES_TIME) once the clock
@@ -714,49 +714,104 @@ export class SampleBuffer {
         return this.generation;
     }
 
-    private push(value: number) {
+    // The values as the newest samples, the oldest ones go when the buffer is
+    // full: copied into the ring (only the newest capacity of them stay),
+    // all of them into the block levels.
+    private pushValues(values: Float32Array) {
+        const n = values.length;
         const capacity = this.data.length;
-        if (this._size < capacity) {
-            this.data[(this.start + this._size) % capacity] = value;
-            this._size++;
-        } else {
-            // the oldest goes
-            this.data[this.start] = value;
-            this.start = (this.start + 1) % capacity;
+        if (n == 0 || capacity == 0) {
+            return;
         }
-        this.addToLevels(this.nextNumber, value);
-        this.nextNumber++;
+        this.addToLevels(this.nextNumber, values);
+        this.nextNumber += n;
+
+        // where the first value goes: after the newest sample, which is over
+        // the oldest one when the buffer is full
+        const write = (this.start + this._size) % capacity;
+        let k = Math.max(0, n - capacity);
+        let position = (write + k) % capacity;
+        while (k < n) {
+            const count = Math.min(n - k, capacity - position);
+            this.data.set(values.subarray(k, k + count), position);
+            k += count;
+            position = 0;
+        }
+        if (this._size + n <= capacity) {
+            this._size += n;
+        } else {
+            // the oldest is after the newest
+            this._size = capacity;
+            this.start = (write + n) % capacity;
+        }
     }
 
-    // the smallest blocks sample by sample, a block that is complete into
-    // the block of the next level
-    private addToLevels(number: number, value: number) {
+    // The values of the samples from number first on into the block levels:
+    // the part of each smallest block in them at once, a block that is
+    // complete into the block of the next level (a NaN changes neither the
+    // minimum and the maximum nor the bits).
+    private addToLevels(first: number, values: Float32Array) {
         const levels = this.levels;
-        let slot = levels[0].add(number, value, value);
+        const level0 = levels[0];
+        const size0 = level0.size;
         const bitField = this.bitField;
-        if (bitField) {
-            // (value == value: not NaN; NaN changes neither)
-            const bits = value == value ? value | 0 : 0;
-            levels[0].addBits(slot, value == value ? bits : -1, bits);
-        }
-        for (let i = 1; i < levels.length; i++) {
-            const smaller = levels[i - 1];
-            if ((number + 1) % smaller.size != 0) {
-                break;
+        const n = values.length;
+        let i = 0;
+        while (i < n) {
+            const number = first + i;
+            const end = Math.min(n, i + size0 - (number % size0));
+            let min = Infinity;
+            let max = -Infinity;
+            let and = -1;
+            let or = 0;
+            for (let k = i; k < end; k++) {
+                const value = values[k];
+                if (value < min) {
+                    min = value;
+                }
+                if (value > max) {
+                    max = value;
+                }
+                if (bitField && value == value) {
+                    and &= value | 0;
+                    or |= value | 0;
+                }
             }
-            const smallerSlot = slot;
-            slot = levels[i].add(
-                number,
-                smaller.min[smallerSlot],
-                smaller.max[smallerSlot]
-            );
+            // the last sample of this part
+            const last = first + end - 1;
+            let slot = level0.add(last, min, max);
             if (bitField) {
-                levels[i].addBits(
-                    slot,
-                    smaller.ands![smallerSlot],
-                    smaller.ors![smallerSlot]
-                );
+                level0.addBits(slot, and, or);
             }
+            for (let j = 1; j < levels.length; j++) {
+                const smaller = levels[j - 1];
+                if ((last + 1) % smaller.size != 0) {
+                    break;
+                }
+                const smallerSlot = slot;
+                slot = levels[j].add(
+                    last,
+                    smaller.min[smallerSlot],
+                    smaller.max[smallerSlot]
+                );
+                if (bitField) {
+                    levels[j].addBits(
+                        slot,
+                        smaller.ands![smallerSlot],
+                        smaller.ors![smallerSlot]
+                    );
+                }
+            }
+            i = end;
+        }
+    }
+
+    // the samples kept from number first to last into the block levels
+    private addKeptToLevels(first: number, last: number) {
+        let number = first;
+        for (const [begin, end] of this.getDataParts(first, last)) {
+            this.addToLevels(number, this.data.subarray(begin, end));
+            number += end - begin;
         }
     }
 
@@ -807,15 +862,11 @@ export class SampleBuffer {
                 this._size = 0;
                 this.nextNumber += gap;
             } else {
-                for (let i = 0; i < gap; i++) {
-                    this.push(NaN);
-                }
+                this.pushValues(new Float32Array(gap).fill(NaN));
             }
         }
 
-        for (let i = 0; i < values.length; i++) {
-            this.push(values[i]);
-        }
+        this.pushValues(values);
         this.nextSeq = (seq + values.length) >>> 0;
 
         // the newest sample was taken before it arrived
@@ -1273,8 +1324,8 @@ export class SampleBuffer {
         copy.data = new Float32Array(to - from + 1);
         copy.levels = createLevels(copy.data.length, this.bitField);
         copy.nextNumber = from;
-        for (let number = from; number <= to; number++) {
-            copy.push(this.getByNumber(number));
+        for (const [begin, end] of this.getDataParts(from, to)) {
+            copy.pushValues(this.data.subarray(begin, end));
         }
         copy.nextSeq = copy.nextNumber;
         return copy;

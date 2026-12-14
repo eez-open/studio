@@ -82,6 +82,16 @@ const TITLE_FONT = "600 11px Roboto, sans-serif";
 
 const TRACE_LINE_WIDTH = 1.5;
 
+// The frames of the scope take at most this part of the time of the window's
+// thread: the cost of a frame (its drawing, the paint of the canvas and the
+// tasks that waited for them) is the median of the last frames, this many, so
+// one long frame (a resize, a garbage collection) doesn't hold the next ones
+// back. A computer too slow for a frame at each refresh of the screen draws
+// the scope less often, so the rest of the window (the display, the samples
+// that come, the input) still gets its time.
+const MAX_FRAME_LOAD = 0.5;
+const FRAME_COSTS = 5;
+
 // The samples are drawn as points when they are at least this far apart
 // (px); closer they are a line (points would merge into a thick line
 // anyway). The radius of a point. Between the points a thin faint line (the
@@ -749,6 +759,11 @@ export class ScopeCanvas {
     private resizeObserver: ResizeObserver;
     // drawn again at the next frame while stopped
     private needsDraw = true;
+    // the cost of a frame (ms, see MAX_FRAME_LOAD) from the costs of the last
+    // frames, the start of the frame drawn last
+    private frameCost = 0;
+    private frameCosts: number[] = [];
+    private frameStart = -Infinity;
     // the mouse in the canvas (CSS pixels), undefined if outside
     private mouse: { x: number; y: number } | undefined;
     private drag: Drag | undefined;
@@ -872,9 +887,30 @@ export class ScopeCanvas {
                 }
             }
         }
+        const now = performance.now();
+        if (now - this.frameStart < this.frameCost / MAX_FRAME_LOAD) {
+            // too soon after the frame before: at a later frame
+            return;
+        }
+        this.frameStart = now;
         this.needsDraw = false;
         this.draw();
+        // after the tasks that waited for the frame
+        scheduler.postTask(() => this.addFrameCost(performance.now() - now), {
+            priority: "user-visible"
+        });
     };
+
+    private addFrameCost(cost: number) {
+        const costs = this.frameCosts;
+        costs.push(cost);
+        if (costs.length > FRAME_COSTS) {
+            costs.shift();
+        }
+        // the median, of an even count the smaller one
+        const sorted = [...costs].sort((a, b) => a - b);
+        this.frameCost = sorted[(sorted.length - 1) >> 1];
+    }
 
     ////////////////////////////////////////////////////////////////////////////
     // zoom
@@ -3717,11 +3753,12 @@ export class ScopeView {
                     .getStats(start, end, getStatsOptions(trace.measurements))
             ])
         );
+        // with the texts shown, they can take a layout of the window
+        this.channels.updateStats(this.stats);
+        this.measureBar.updateStats(this.stats);
         const endTime = performance.now();
         this.nextMeasureTime =
             endTime + (endTime - startTime) * (1 / MEASURE_MAX_LOAD - 1);
-        this.channels.updateStats(this.stats);
-        this.measureBar.updateStats(this.stats);
     }
 
     // The samples of the traces shown in the time window shown (of the
