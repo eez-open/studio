@@ -150,6 +150,36 @@ function copyRawInto(
     }
 }
 
+// What a view of the display has to draw: all of the image or the rectangles
+// that changed since it drew last
+export class DisplayDirty {
+    all = true;
+    rects: DisplayRect[] = [];
+
+    add(rect: DisplayRect) {
+        if (this.all) {
+            return;
+        }
+        this.rects.push(rect);
+        // not drawn for a while: all of it
+        if (this.rects.length > MAX_DIRTY_RECTS) {
+            this.setAll();
+        }
+    }
+
+    setAll() {
+        this.all = true;
+        this.rects = [];
+    }
+
+    take(): { all: boolean; rects: DisplayRect[] } {
+        const result = { all: this.all, rects: this.rects };
+        this.all = false;
+        this.rects = [];
+        return result;
+    }
+}
+
 export class DisplayImage {
     width = 0;
     height = 0;
@@ -165,10 +195,8 @@ export class DisplayImage {
     // a frame wasn't valid
     error: string | undefined;
 
-    // the rectangles that changed since takeDirty, all of the image after a
-    // new size
-    private dirty: DisplayRect[] = [];
-    private sizeChanged = false;
+    // one for every view that draws the image: each takes its own rectangles
+    private dirtyViews = new Set<DisplayDirty>();
 
     // The rectangles of FRAME_DISPLAY into the image. A frame that is not
     // valid is not applied (the error says why).
@@ -232,8 +260,9 @@ export class DisplayImage {
             this.width = width;
             this.height = height;
             this.pixels = new Uint8ClampedArray(width * height * 4);
-            this.sizeChanged = true;
-            this.dirty = [];
+            for (const dirty of this.dirtyViews) {
+                dirty.setAll();
+            }
         }
 
         let error: string | undefined;
@@ -261,14 +290,10 @@ export class DisplayImage {
             ) {
                 error = "a QOI image is not valid";
             }
-            if (!this.sizeChanged) {
-                this.dirty.push({ x: rect.x, y: rect.y, w: rect.w, h: rect.h });
+            const changed = { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+            for (const dirty of this.dirtyViews) {
+                dirty.add(changed);
             }
-        }
-        // not drawn for a while: all of it
-        if (this.dirty.length > MAX_DIRTY_RECTS) {
-            this.sizeChanged = true;
-            this.dirty = [];
         }
 
         this.frame = frame;
@@ -276,12 +301,16 @@ export class DisplayImage {
         return error;
     }
 
-    // the rectangles to draw: all of the image (sizeChanged) or the ones that
-    // changed since the last call
-    takeDirty(): { sizeChanged: boolean; rects: DisplayRect[] } {
-        const result = { sizeChanged: this.sizeChanged, rects: this.dirty };
-        this.sizeChanged = false;
-        this.dirty = [];
-        return result;
+    // A view starts drawing the image: what it has to draw, all of it first.
+    // The rectangles of a view are its own, so a view that didn't draw for a
+    // while (hidden) never misses what another view drew.
+    addDirtyView() {
+        const dirty = new DisplayDirty();
+        this.dirtyViews.add(dirty);
+        return dirty;
+    }
+
+    removeDirtyView(dirty: DisplayDirty) {
+        this.dirtyViews.delete(dirty);
     }
 }

@@ -24,7 +24,10 @@
 
 import type { BB3PlusInstrument } from "instrument/bb3plus/BB3PlusInstrument";
 import { DISPLAY_FLAG_ON } from "instrument/bb3plus/push-protocol";
-import type { DisplayRect } from "instrument/bb3plus/display-model";
+import type {
+    DisplayDirty,
+    DisplayRect
+} from "instrument/bb3plus/display-model";
 import {
     h,
     setText,
@@ -129,6 +132,8 @@ export class DisplayScreen {
     // the pixels of the display the canvas has (display.pixels)
     private imageData: ImageData | undefined;
     private drawFrame: number | undefined;
+    // what the canvas misses, only while viewed: then all of it first
+    private dirty: DisplayDirty | undefined;
 
     // shown by the view; viewed: shown and the window isn't minimized, the
     // display is subscribed for it
@@ -295,7 +300,13 @@ export class DisplayScreen {
         }
         this.viewing = viewing;
         this.bb3PlusInstrument.setDisplayViewer(viewing);
+        const display = this.bb3PlusInstrument.display;
+        if (this.dirty) {
+            display.removeDirtyView(this.dirty);
+            this.dirty = undefined;
+        }
         if (viewing) {
+            this.dirty = display.addDirtyView();
             this.updateSize();
             this.scheduleDraw();
         }
@@ -307,6 +318,10 @@ export class DisplayScreen {
         if (this.viewing) {
             this.viewing = false;
             this.bb3PlusInstrument.setDisplayViewer(false);
+        }
+        if (this.dirty) {
+            this.bb3PlusInstrument.display.removeDirtyView(this.dirty);
+            this.dirty = undefined;
         }
         for (const frame of [this.drawFrame, this.moveFrame, this.stepsFrame]) {
             if (frame != undefined) {
@@ -328,18 +343,18 @@ export class DisplayScreen {
         }
     }
 
-    // the rectangles that changed, all of the display after a new size
+    // the rectangles that changed, all of the display after a new size or
+    // when the view is viewed again
     private draw() {
+        if (!this.dirty) {
+            return;
+        }
         const display = this.bb3PlusInstrument.display;
-        const { sizeChanged, rects } = display.takeDirty();
+        const { all, rects } = this.dirty.take();
         if (display.width == 0) {
             return;
         }
-        if (
-            sizeChanged ||
-            !this.imageData ||
-            this.imageData.data !== display.pixels
-        ) {
+        if (all || !this.imageData || this.imageData.data !== display.pixels) {
             if (
                 this.canvas.width != display.width ||
                 this.canvas.height != display.height
