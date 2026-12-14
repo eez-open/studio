@@ -261,6 +261,10 @@ export interface PropertyInfo {
         parentObject: IEezObject,
         object: EezObject
     ) => EezObject;
+    // an array property: called for an object once it is in the array (added,
+    // inserted, pasted or dropped there), in the same undo step, so the
+    // changes it makes to the object are commands
+    afterAddObject?: (parentObject: IEezObject, object: EezObject) => void;
     downloadFileName?: (
         object: IEezObject,
         propertyInfo: PropertyInfo

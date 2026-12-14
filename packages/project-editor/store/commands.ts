@@ -44,6 +44,45 @@ function fixParentObject(parentObject: IEezObject, object: EezObject) {
 
 ////////////////////////////////////////////////////////////////////////////////
 
+// Executes the command that puts the objects in the array parentObject, then
+// the afterAddObject of the array property for each object, in one undo step.
+function executeAddCommand(
+    parentObject: IEezObject,
+    objects: EezObject[],
+    command: ICommand
+) {
+    const undoManager = getProjectStore(parentObject).undoManager;
+
+    const parent = getParent(parentObject);
+    const key = getKey(parentObject);
+    const afterAddObject =
+        parent && key
+            ? findPropertyByNameInObject(parent, key)?.afterAddObject
+            : undefined;
+
+    if (!afterAddObject) {
+        undoManager.executeCommand(command);
+        return;
+    }
+
+    const closeCombineCommands = !undoManager.combineCommands;
+    if (closeCombineCommands) {
+        undoManager.setCombineCommands(true);
+    }
+
+    undoManager.executeCommand(command);
+
+    for (const object of objects) {
+        afterAddObject(parentObject, object);
+    }
+
+    if (closeCombineCommands) {
+        undoManager.setCombineCommands(false);
+    }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
 export let addObject = action((parentObject: IEezObject, object: EezObject) => {
     parentObject = fixParentObject(parentObject, object);
 
@@ -56,7 +95,7 @@ export let addObject = action((parentObject: IEezObject, object: EezObject) => {
 
     ensureUniqueProperties(parentObject, [object]);
 
-    getProjectStore(parentObject).undoManager.executeCommand({
+    executeAddCommand(parentObject, [object], {
         execute: action(() => {
             (parentObject as IEezObject[]).push(object);
         }),
@@ -86,7 +125,7 @@ export let addObjects = action(
 
         ensureUniqueProperties(parentObject, objects);
 
-        getProjectStore(parentObject).undoManager.executeCommand({
+        executeAddCommand(parentObject, objects, {
             execute: action(() => {
                 (parentObject as IEezObject[]).push(...objects);
             }),
@@ -119,7 +158,7 @@ export let insertObject = action(
 
         ensureUniqueProperties(parentObject, [object]);
 
-        getProjectStore(parentObject).undoManager.executeCommand({
+        executeAddCommand(parentObject, [object], {
             execute: action(() => {
                 (parentObject as IEezObject[]).splice(index, 0, object);
             }),

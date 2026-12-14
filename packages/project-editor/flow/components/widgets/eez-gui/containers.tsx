@@ -71,7 +71,8 @@ import {
     getOptionalStyleIndex,
     isRowOrColumn,
     getLayoutParent,
-    getLayoutAlignValue
+    getLayoutAlignValue,
+    fitSelectChildren
 } from "project-editor/flow/component";
 
 import {
@@ -1153,17 +1154,38 @@ export class SelectWidget extends Widget {
                     return `${label} ➔ ${childLabel}`;
                 },
 
-                interceptAddObject: (widgets: Widget[], object: Widget) => {
-                    object.left = 0;
-                    object.top = 0;
-                    object.width = (getParent(widgets) as SelectWidget).width;
-                    object.height = (getParent(widgets) as SelectWidget).height;
-                    return object;
+                // a child is at 0, 0 and as big as the Select (isSelectChild)
+                afterAddObject: (widgets: Widget[], object: Widget) => {
+                    const selectWidget = getParent(widgets) as SelectWidget;
+                    fitSelectChildren(
+                        [object],
+                        selectWidget.width,
+                        selectWidget.height
+                    );
                 }
             },
             makeStylePropertyInfo("style", "Default style"),
             makeDataPropertyInfo("data", {}, "boolean")
         ],
+
+        afterLoadHook: (selectWidget: SelectWidget) => {
+            for (const child of selectWidget.widgets) {
+                child.left = 0;
+                child.top = 0;
+                child.width = selectWidget.width;
+                child.height = selectWidget.height;
+            }
+        },
+
+        updateObjectValueHook: (selectWidget: SelectWidget, values: any) => {
+            if (values.width !== undefined || values.height !== undefined) {
+                fitSelectChildren(
+                    selectWidget.widgets,
+                    values.width ?? selectWidget.width,
+                    values.height ?? selectWidget.height
+                );
+            }
+        },
 
         defaultValue: {
             widgets: [],
@@ -1225,28 +1247,6 @@ export class SelectWidget extends Widget {
                     }
                 }
             }
-
-            object.widgets.forEach(childObject => {
-                if (childObject.width != object.width) {
-                    messages.push(
-                        new Message(
-                            MessageType.WARNING,
-                            "Child of Select widget has different width",
-                            childObject
-                        )
-                    );
-                }
-
-                if (childObject.height != object.height) {
-                    messages.push(
-                        new Message(
-                            MessageType.WARNING,
-                            "Child of Select widget has different height",
-                            childObject
-                        )
-                    );
-                }
-            });
         }
     });
 

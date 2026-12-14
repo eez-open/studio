@@ -82,6 +82,11 @@ import {
     ResizingProperty
 } from "project-editor/flow/editor/resizing-widget-property";
 import { getEditorWidgetBox } from "project-editor/flow/editor/eez-gui-editor-boxes";
+import {
+    getDrawnRect,
+    getProjectRect,
+    type ContainerResize
+} from "project-editor/flow/editor/static-layout";
 
 import type {
     ICustomWidgetCreateParams,
@@ -220,7 +225,10 @@ function isResizingHidden(widget: Widget) {
     return (
         isLVGLProject(widget) ||
         isWidgetUnderDockingManager(widget) ||
-        isPresetWidget(widget)
+        isPresetWidget(widget) ||
+        // has the size of the Select, also when the Select is drawn in
+        // another size (build/widgets.ts)
+        isSelectChild(widget)
     );
 }
 
@@ -862,6 +870,151 @@ const LAYOUT_ALIGN: { [id: string]: number } = {
 
 export function getLayoutAlignValue(id: string | undefined) {
     return LAYOUT_ALIGN[id ?? "auto"] ?? 0;
+}
+
+// The parent of a widget when it is a Container with the Static layout drawn
+// in another size than its size in the project (a row or column sizes it, or
+// it is such a child itself): the framework resizes its children by their
+// Resizing (flow/editor/static-layout.ts). An overlay draws its children
+// where they are in the project.
+export function getStaticParentResize(
+    widget: Widget
+): ContainerResize | undefined {
+    const parent = getWidgetParent(widget);
+    if (
+        !(parent instanceof ProjectEditor.ContainerWidgetClass) ||
+        isRowOrColumn(parent) ||
+        parent.overlay
+    ) {
+        return undefined;
+    }
+
+    const { width, height } = parent.rect;
+    if (width == parent.width && height == parent.height) {
+        return undefined;
+    }
+
+    // the framework divides by the size in the project
+    if (!(parent.width > 0 && parent.height > 0 && width > 0 && height > 0)) {
+        return undefined;
+    }
+
+    return {
+        originalWidth: parent.width,
+        originalHeight: parent.height,
+        width,
+        height
+    };
+}
+
+// The rect of a widget in the project, in the timeline editor the one on the
+// timeline: where it is drawn when its parent doesn't resize it.
+function getWidgetRectInProject(widget: Widget): Rect {
+    if (widget.timeline.length > 0) {
+        const timelineEditorState = getTimelineEditorState(widget);
+        if (timelineEditorState) {
+            return widget.getTimelineRect(timelineEditorState.position);
+        }
+    }
+    return widget.rectInProject;
+}
+
+// The rect in the project for the box the page editor gives a component (its
+// rect, changed by value): another one only for a child of a Container drawn
+// in another size.
+export function getRectToSet(component: Component, value: Partial<Rect>) {
+    const rect = component.rect;
+    const box = {
+        left: value.left ?? rect.left,
+        top: value.top ?? rect.top,
+        width: value.width ?? rect.width,
+        height: value.height ?? rect.height
+    };
+
+    if (component instanceof Widget) {
+        const resize = getStaticParentResize(component);
+        if (resize) {
+            return getProjectRect(
+                box,
+                getWidgetRectInProject(component),
+                resize,
+                component.resizing
+            );
+        }
+    }
+
+    return box;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+// A child of a Select of an EEZ-GUI project is at 0, 0 and as big as the
+// Select. Its position and size can't be changed: it gets them when it is
+// added to the Select and when the Select changes its size (SelectWidget).
+export function isSelectChild(object: IEezObject) {
+    return (
+        object instanceof ProjectEditor.WidgetClass &&
+        getWidgetParent(object as Widget) instanceof
+            ProjectEditor.SelectWidgetClass
+    );
+}
+
+// set while fitSelectChildren changes the children
+let fittingSelectChildren = false;
+
+// Puts the children of a Select at 0, 0 and gives them the size of the Select
+// (the new one when the Select changes it).
+export function fitSelectChildren(
+    children: Widget[],
+    width: number,
+    height: number
+) {
+    const saved = fittingSelectChildren;
+    fittingSelectChildren = true;
+    try {
+        for (const child of children) {
+            const values: Partial<Rect> = {};
+            if (child.left != 0) {
+                values.left = 0;
+            }
+            if (child.top != 0) {
+                values.top = 0;
+            }
+            if (child.width != width) {
+                values.width = width;
+            }
+            if (child.height != height) {
+                values.height = height;
+            }
+            if (Object.keys(values).length > 0) {
+                getProjectStore(child).updateObject(child, values);
+            }
+        }
+    } finally {
+        fittingSelectChildren = saved;
+    }
+}
+
+// The values of an update of a widget: a child of a Select keeps the position
+// and the size it has from the Select.
+function keepSelectChildGeometry(widget: Widget, values: Partial<Rect>) {
+    if (fittingSelectChildren || !isSelectChild(widget)) {
+        return;
+    }
+
+    const select = getWidgetParent(widget) as Widget;
+    if (values.left !== undefined) {
+        values.left = 0;
+    }
+    if (values.top !== undefined) {
+        values.top = 0;
+    }
+    if (values.width !== undefined) {
+        values.width = select.width;
+    }
+    if (values.height !== undefined) {
+        values.height = select.height;
+    }
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1900,7 +2053,16 @@ function isPositionHidden(component: Component, propertyName: "left" | "top") {
     return (
         isWidgetUnderDockingManager(component) ||
         isPresetWidget(component) ||
-        isSetByLayout(component, propertyName)
+        isSetByLayout(component, propertyName) ||
+        isSelectChild(component)
+    );
+}
+
+function isSizeHidden(component: Component, propertyName: "width" | "height") {
+    return (
+        isWidgetUnderDockingManager(component) ||
+        isSetByLayout(component, propertyName) ||
+        isSelectChild(component)
     );
 }
 
@@ -1990,15 +2152,11 @@ const WidgetGeometryProperties = observer(
                     isPositionHidden(widget, "left") ||
                     isPositionHidden(widget, "top")
             );
-            const widthHidden = this.isHidden(
-                widget =>
-                    isWidgetUnderDockingManager(widget) ||
-                    isSetByLayout(widget, "width")
+            const widthHidden = this.isHidden(widget =>
+                isSizeHidden(widget, "width")
             );
-            const heightHidden = this.isHidden(
-                widget =>
-                    isWidgetUnderDockingManager(widget) ||
-                    isSetByLayout(widget, "height")
+            const heightHidden = this.isHidden(widget =>
+                isSizeHidden(widget, "height")
             );
 
             let absolutePosition: string | undefined;
@@ -2014,7 +2172,8 @@ const WidgetGeometryProperties = observer(
             const showCenterButtons =
                 this.widgets.length == 1 &&
                 !isWidgetUnderDockingManager(this.widgets[0]) &&
-                !isPresetWidget(this.widgets[0]);
+                !isPresetWidget(this.widgets[0]) &&
+                !isSelectChild(this.widgets[0]);
 
             const showResizing = !this.isHidden(isResizingHidden);
 
@@ -2259,14 +2418,18 @@ export class Component extends EezObject {
             },
             {
                 name: "layoutBox",
-                displayName: "Laid out at",
+                displayName: (component: Component) =>
+                    component instanceof Widget && getLayoutParent(component)
+                        ? "Laid out at"
+                        : "Drawn at",
                 type: PropertyType.String,
                 propertyGridGroup: geometryGroup,
                 computed: true,
                 skipSearch: true,
                 hideInPropertyGrid: (component: Component) =>
                     !(component instanceof Widget) ||
-                    !getLayoutParent(component),
+                    (!getLayoutParent(component) &&
+                        !getStaticParentResize(component)),
                 hideInDocumentation: "all"
             },
             {
@@ -2450,9 +2613,11 @@ export class Component extends EezObject {
 
             const props: Partial<Rect> = {};
 
+            const rect = getRectToSet(object, value);
+
             const { left, top } = object.fromRelativePosition(
-                value.left ?? object.rect.left,
-                value.top ?? object.rect.top
+                rect.left,
+                rect.top
             );
 
             if (left !== object.left) {
@@ -2463,8 +2628,8 @@ export class Component extends EezObject {
                 props.top = top;
             }
 
-            const width = value.width ?? object.rect.width;
-            const height = value.height ?? object.rect.height;
+            const width = rect.width;
+            const height = rect.height;
 
             if (!(object.autoSize == "width" || object.autoSize == "both")) {
                 if (width !== object.width) {
@@ -2776,6 +2941,19 @@ export class Component extends EezObject {
                 return layoutBox;
             }
 
+            // a child of a Select: where the Select is drawn and as big (a
+            // Select in a row or column can be drawn bigger or smaller than
+            // its size in the project, its children with it)
+            if (isSelectChild(this)) {
+                const selectRect = getWidgetParent(this).rect;
+                return {
+                    left: 0,
+                    top: 0,
+                    width: selectRect.width,
+                    height: selectRect.height
+                };
+            }
+
             if (isWidgetUnderDockingManager(this)) {
                 const parent = getWidgetParent(this);
                 return {
@@ -2786,14 +2964,19 @@ export class Component extends EezObject {
                 };
             }
 
-            if (this.timeline.length > 0) {
-                const timelineEditorState = getTimelineEditorState(this);
-                if (timelineEditorState) {
-                    return this.getTimelineRect(timelineEditorState.position);
-                }
-            }
+            const rect = getWidgetRectInProject(this);
+
+            // a child of a Container drawn in another size: where the
+            // framework draws it
+            const resize = getStaticParentResize(this);
+            return resize ? getDrawnRect(rect, resize, this.resizing) : rect;
         }
 
+        return this.rectInProject;
+    }
+
+    // the position and the size in the project (rect: where it is drawn)
+    get rectInProject(): Rect {
         return {
             left: this.relativePosition.left,
             top: this.relativePosition.top,
@@ -3452,9 +3635,11 @@ export class Widget extends Component {
                 type: PropertyType.Boolean,
                 propertyGridGroup: geometryGroup,
                 disabled: component => isLVGLProject(component),
+                // a child of a Select is never outside of it
                 hideInPropertyGrid: (widget: Widget) =>
                     isWidgetUnderDockingManager(widget) ||
-                    isPresetWidget(widget)
+                    isPresetWidget(widget) ||
+                    isSelectChild(widget)
             },
             {
                 name: "locked",
@@ -3762,7 +3947,8 @@ export class Widget extends Component {
                     }
                 }
 
-                if (objects.length === 1) {
+                // a child of a Select is as big as the Select
+                if (objects.length === 1 && !isSelectChild(objects[0])) {
                     resizeMenuItems.push({
                         label: "Resize...",
                         click: async () => {
@@ -3877,13 +4063,12 @@ export class Widget extends Component {
                     {
                         label: "Paste position and size",
                         click: async () => {
+                            // where it is drawn, as it was copied
                             if (positionAndSize) {
-                                updateObject(thisObject, {
-                                    top: positionAndSize.top,
-                                    left: positionAndSize.left,
-                                    width: positionAndSize.width,
-                                    height: positionAndSize.height
-                                });
+                                getClassInfo(thisObject).setRect!(
+                                    thisObject,
+                                    positionAndSize
+                                );
                             }
                         },
                         enabled: positionAndSize != undefined
@@ -3989,6 +4174,8 @@ export class Widget extends Component {
         },
 
         updateObjectValueHook: (object: Widget, values: any) => {
+            keepSelectChildGeometry(object, values);
+
             if (values.outputWidgetHandle !== undefined) {
                 if (!values.outputWidgetHandle && object.outputWidgetHandle) {
                     const flow = ProjectEditor.getFlow(object);
@@ -4018,6 +4205,11 @@ export class Widget extends Component {
             // a row or column places its children (reordered in the
             // Widgets Structure tree)
             if (getLayoutParent(widget)) {
+                return false;
+            }
+
+            // a child of a Select is where the Select is
+            if (isSelectChild(widget)) {
                 return false;
             }
 
@@ -4169,8 +4361,12 @@ export class Widget extends Component {
         };
     }
 
+    // where a child of a row or column is laid out, where a child of a
+    // Container drawn in another size is drawn
     get layoutBox() {
-        const rect = this.layoutRect;
+        const rect =
+            this.layoutRect ??
+            (getStaticParentResize(this) ? this.rect : undefined);
         return rect
             ? `${rect.left}, ${rect.top}, ${rect.width} x ${rect.height}`
             : "";
@@ -4770,6 +4966,11 @@ export class Widget extends Component {
 
     getResizeHandlers(): IResizeHandler[] | undefined | false {
         if (isTimelineEditorActive(this)) {
+            return [];
+        }
+
+        // a child of a Select is as big as the Select
+        if (isSelectChild(this)) {
             return [];
         }
 

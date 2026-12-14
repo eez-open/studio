@@ -1,5 +1,5 @@
 import type { Page } from "project-editor/features/page/page";
-import type { Widget } from "project-editor/flow/component";
+import { isSelectChild, type Widget } from "project-editor/flow/component";
 import type { Assets, DataBuffer } from "project-editor/build/assets";
 import { ProjectEditor } from "project-editor/project-editor-interface";
 
@@ -64,7 +64,11 @@ export function buildWidget(
     if (object instanceof ProjectEditor.WidgetClass) {
         if (object.resizing) {
             flags |= object.resizing.pinToEdge;
-            flags |= object.resizing.fixSize << 4;
+            // a child of a Select fills the Select also when the Select is
+            // drawn in another size (in a row or column): no fixed size
+            if (!isSelectChild(object)) {
+                flags |= object.resizing.fixSize << 4;
+            }
         }
         flags |= object.getLayoutFlags();
     }

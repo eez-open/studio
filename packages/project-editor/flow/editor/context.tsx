@@ -250,7 +250,7 @@ class ViewState implements IViewState {
                 } else if (where === "end-x") {
                     setRect(component, {
                         left:
-                            getWidgetParent(component).width -
+                            getWidgetParent(component).rect.width -
                             boundingRect.width +
                             component.rect.left -
                             boundingRect.left
@@ -262,7 +262,7 @@ class ViewState implements IViewState {
                 } else if (where === "end-y") {
                     setRect(component, {
                         top:
-                            getWidgetParent(component).height -
+                            getWidgetParent(component).rect.height -
                             boundingRect.height +
                             component.rect.top -
                             boundingRect.top

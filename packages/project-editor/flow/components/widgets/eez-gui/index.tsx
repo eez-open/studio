@@ -73,7 +73,9 @@ import {
     getOptionalStyleIndex,
     addPartStyles,
     makeExpressionProperty,
-    getLayoutParent
+    getLayoutParent,
+    getRectToSet,
+    isSelectChild
 } from "project-editor/flow/component";
 
 import { Assets, DataBuffer } from "project-editor/build/assets";
@@ -362,7 +364,9 @@ export class TextWidget extends Widget {
                     { id: "both", label: "Both" }
                 ],
                 enumDisallowUndefined: true,
-                propertyGridGroup: geometryGroup
+                propertyGridGroup: geometryGroup,
+                // a child of a Select is as big as the Select
+                hideInPropertyGrid: isSelectChild
             },
             makeStylePropertyInfo("style", "Default style"),
             // A DisplayData always has the two styles. A Text and a Button
@@ -500,9 +504,11 @@ export class TextWidget extends Widget {
 
             const props: Partial<Rect> = {};
 
+            const rect = getRectToSet(widget, value);
+
             const { left, top } = widget.fromRelativePosition(
-                value.left ?? widget.rect.left,
-                value.top ?? widget.rect.top
+                rect.left,
+                rect.top
             );
 
             if (left !== widget.left) {
@@ -514,14 +520,14 @@ export class TextWidget extends Widget {
             }
 
             if (!widget.isFitToContentWidth) {
-                const width = value.width ?? widget.rect.width;
+                const width = rect.width;
                 if (width !== widget.width) {
                     props.width = width;
                 }
             }
 
             if (!widget.isFitToContentHeight) {
-                const height = value.height ?? widget.rect.height;
+                const height = rect.height;
                 if (height !== widget.height) {
                     props.height = height;
                 }
@@ -535,7 +541,8 @@ export class TextWidget extends Widget {
 
             if (
                 values.fitToContent == undefined ||
-                values.fitToContent == widget.fitToContent
+                values.fitToContent == widget.fitToContent ||
+                isSelectChild(widget)
             ) {
                 return;
             }
@@ -775,12 +782,19 @@ export class TextWidget extends Widget {
 
 
 
+    // not in a Select, which gives its children its size
     get isFitToContentWidth() {
-        return this.fitToContent == "width" || this.fitToContent == "both";
+        return (
+            (this.fitToContent == "width" || this.fitToContent == "both") &&
+            !isSelectChild(this)
+        );
     }
 
     get isFitToContentHeight() {
-        return this.fitToContent == "height" || this.fitToContent == "both";
+        return (
+            (this.fitToContent == "height" || this.fitToContent == "both") &&
+            !isSelectChild(this)
+        );
     }
 
     // text displayed in the editor when there is no runtime,
