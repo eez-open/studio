@@ -1342,6 +1342,8 @@ export const ThemedColorInput = observer(
 
             this.setDropDownOpen(false);
 
+            this.currentColorFormat = null;
+
             this.context.undoManager.setCombineCommands(false);
         });
 
@@ -1393,8 +1395,13 @@ export const ThemedColorInput = observer(
                         : value;
             }
 
+            // the format the picker produced is kept only while the picker
+            // is open and the value is still the one it produced: the value
+            // can change from outside (reset, undo, another edit)
             const colorFormat =
-                this.currentColorFormat
+                this.dropDownOpen &&
+                this.currentColorFormat &&
+                this.currentColorFormat.toString() == value
                     ? ColorFormat.parse(this.currentColorFormat.toString(), this.context.project)
                     : ColorFormat.parse(colorValue, this.context.project);
 
