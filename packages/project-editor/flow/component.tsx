@@ -875,16 +875,14 @@ export function getLayoutAlignValue(id: string | undefined) {
 // The parent of a widget when it is a Container with the Static layout drawn
 // in another size than its size in the project (a row or column sizes it, or
 // it is such a child itself): the framework resizes its children by their
-// Resizing (flow/editor/static-layout.ts). An overlay draws its children
-// where they are in the project.
+// Resizing (flow/editor/static-layout.ts).
 export function getStaticParentResize(
     widget: Widget
 ): ContainerResize | undefined {
     const parent = getWidgetParent(widget);
     if (
         !(parent instanceof ProjectEditor.ContainerWidgetClass) ||
-        isRowOrColumn(parent) ||
-        parent.overlay
+        isRowOrColumn(parent)
     ) {
         return undefined;
     }

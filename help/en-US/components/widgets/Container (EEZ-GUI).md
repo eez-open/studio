@@ -17,12 +17,6 @@ Optional name to display in the _Widgets Structure_ panel in the editor. If not 
 ## Widgets [EMPTY]
 
 
-## Overlay [EMPTY]
-
-
-## Shadow [EMPTY]
-
-
 ## Layout
 
 Determines how Child widgets are positioned within this container:
@@ -72,7 +66,7 @@ For a row or column that is itself a Child widget of a row or column: its size i
 ## Scroll
 
 -   `None` – the Container doesn't scroll.
--   `Vertical` – the Child widgets below the bottom of the Container can be scrolled into view by dragging it with a touch. The Container shows a scroll indicator, like the `List` Widget. The Container that is an overlay doesn't scroll.
+-   `Vertical` – the Child widgets below the bottom of the Container can be scrolled into view by dragging it with a touch. The Container shows a scroll indicator, like the `List` Widget.
 
 # INPUTS [EMPTY]
 

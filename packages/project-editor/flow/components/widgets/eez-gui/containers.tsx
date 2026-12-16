@@ -36,7 +36,6 @@ import {
 import { getProjectStore, IContextMenuContext } from "project-editor/store";
 
 import {
-    checkObjectReference,
     getProject,
     ProjectType,
     findPage,
@@ -136,8 +135,6 @@ const enabledInComponentPalette = (projectType: ProjectType) =>
 export class ContainerWidget extends Widget {
     name?: string;
     widgets: Widget[];
-    overlay?: string;
-    shadow?: boolean;
     layout: "static" | "horizontal" | "vertical";
 
     // a row or column (see isRowOrColumn)
@@ -184,15 +181,6 @@ export class ContainerWidget extends Widget {
                 hideInPropertyGrid: true,
                 hideInDocumentation: "all"
             }),
-            makeDataPropertyInfo("overlay"),
-            {
-                name: "shadow",
-                type: PropertyType.Boolean,
-                propertyGridGroup: specificGroup,
-                disabled: (containerWidget: ContainerWidget) => {
-                    return !containerWidget.overlay;
-                }
-            },
             {
                 name: "layout",
                 type: PropertyType.Enum,
@@ -318,8 +306,6 @@ export class ContainerWidget extends Widget {
 
 
         check: (object: ContainerWidget, messages: IMessage[]) => {
-            checkObjectReference(object, "overlay", messages);
-
             // LAYOUT_MAX_CHILDREN in eez-framework gui/layout.h
             const LAYOUT_MAX_CHILDREN = 64;
             if (
@@ -343,8 +329,6 @@ export class ContainerWidget extends Widget {
         makeObservable(this, {
             name: observable,
             widgets: observable,
-            overlay: observable,
-            shadow: observable,
             layout: observable,
             gap: observable,
             justifyContent: observable,
@@ -410,17 +394,6 @@ export class ContainerWidget extends Widget {
         projectStore.undoManager.setCombineCommands(false);
 
         return widgets;
-    }
-
-    styleHook(style: React.CSSProperties, flowContext: IFlowContext) {
-        super.styleHook(style, flowContext);
-
-        if (this.overlay) {
-            if (this.shadow) {
-                style.boxShadow = "1px 1px 8px 1px rgba(0,0,0,0.5)";
-            }
-            style.opacity = this.style.opacityProperty / 255;
-        }
     }
 
     override render(
@@ -588,16 +561,8 @@ export class ContainerWidget extends Widget {
             buildWidget(widget, assets, dataBuffer)
         );
 
-        let overlay = assets.getWidgetDataItemIndex(this, "overlay");
-
         // flags
         let flags = 0;
-
-        const SHADOW_FLAG = 1 << 0;
-
-        if (overlay && this.shadow) {
-            flags |= SHADOW_FLAG;
-        }
 
         // a row or column: the lines between the children
         const CONTAINER_WIDGET_DIVIDERS_FLAG = 1 << 6;
@@ -607,8 +572,8 @@ export class ContainerWidget extends Widget {
 
         dataBuffer.writeUint16(flags);
 
-        // overlay
-        dataBuffer.writeInt16(overlay);
+        // reserved
+        dataBuffer.writeUint16(0);
 
         // layout
         const CONTAINER_WIDGET_LAYOUT_STATIC = 0;
@@ -643,12 +608,10 @@ export class ContainerWidget extends Widget {
             rowOrColumn ? getLayoutAlignValue(this.alignItems ?? "start") : 0
         );
 
-        // scroll (CONTAINER_WIDGET_SCROLL_...), not of an overlay
+        // scroll (CONTAINER_WIDGET_SCROLL_...)
         const CONTAINER_WIDGET_SCROLL_VERTICAL = 1;
         dataBuffer.writeUint8(
-            this.scroll == "vertical" && !this.overlay
-                ? CONTAINER_WIDGET_SCROLL_VERTICAL
-                : 0
+            this.scroll == "vertical" ? CONTAINER_WIDGET_SCROLL_VERTICAL : 0
         );
 
         dataBuffer.writeInt16(rowOrColumn ? this.gap ?? 0 : 0);

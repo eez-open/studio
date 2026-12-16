@@ -987,15 +987,15 @@ export class Page extends Flow {
 
         dataBuffer.writeUint16(flags);
 
-        // overlay
-        dataBuffer.writeInt16(0);
+        // reserved
+        dataBuffer.writeUint16(0);
 
         // layout: static (ContainerWidget in eez-framework)
         const CONTAINER_WIDGET_LAYOUT_STATIC = 0;
 
         dataBuffer.writeUint8(CONTAINER_WIDGET_LAYOUT_STATIC);
 
-        // justifyContent, alignItems, reserved1
+        // justifyContent, alignItems, scroll
         dataBuffer.writeUint8(0);
         dataBuffer.writeUint8(0);
         dataBuffer.writeUint8(0);
