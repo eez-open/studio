@@ -3113,9 +3113,23 @@ const SHOW_PAGE_MODE_SET = 2; // the page stack is cleared, the page is the only
 
 type ShowPageMode = "replace" | "push" | "set";
 
-// the mode is only for the EEZ-GUI projects, the other project types have no
-// page stack
-function isShowPageModeSupported(object: IEezObject) {
+// how the page comes in: the values are written to the flow component data, see
+// PageAnimation in eez-framework gui/transition.h
+const SHOW_PAGE_ANIMATIONS = {
+    none: 0,
+    slideDown: 1,
+    slideUp: 2,
+    slideLeft: 3,
+    slideRight: 4,
+    fade: 5,
+    zoom: 6
+};
+
+type ShowPageAnimation = keyof typeof SHOW_PAGE_ANIMATIONS;
+
+// the mode and the animation are only for the EEZ-GUI projects, the other
+// project types have no page stack
+function isPageStackSupported(object: IEezObject) {
     const project = ProjectEditor.getProject(object);
     return (
         project.projectTypeTraits.isFirmware &&
@@ -3148,7 +3162,25 @@ export class ShowPageActionComponent extends ActionComponent {
                 enumDisallowUndefined: true,
                 propertyGridGroup: specificGroup,
                 hideInPropertyGrid: (object: ShowPageActionComponent) =>
-                    !isShowPageModeSupported(object)
+                    !isPageStackSupported(object)
+            },
+            {
+                // not set means "none"
+                name: "animation",
+                type: PropertyType.Enum,
+                enumItems: [
+                    { id: "none", label: "None" },
+                    { id: "slideDown", label: "Slide down" },
+                    { id: "slideUp", label: "Slide up" },
+                    { id: "slideLeft", label: "Slide left" },
+                    { id: "slideRight", label: "Slide right" },
+                    { id: "fade", label: "Fade in" },
+                    { id: "zoom", label: "Zoom in" }
+                ],
+                enumDisallowUndefined: true,
+                propertyGridGroup: specificGroup,
+                hideInPropertyGrid: (object: ShowPageActionComponent) =>
+                    !isPageStackSupported(object)
             }
         ],
         check: (object: ShowPageActionComponent, messages: IMessage[]) => {
@@ -3171,18 +3203,26 @@ export class ShowPageActionComponent extends ActionComponent {
 
     page: string;
     mode: ShowPageMode | undefined;
+    animation: ShowPageAnimation | undefined;
 
     override makeEditable() {
         super.makeEditable();
 
         makeObservable(this, {
             page: observable,
-            mode: observable
+            mode: observable,
+            animation: observable
         });
     }
 
     get effectiveMode(): ShowPageMode {
-        return isShowPageModeSupported(this) && this.mode ? this.mode : "replace";
+        return isPageStackSupported(this) && this.mode ? this.mode : "replace";
+    }
+
+    get effectiveAnimation(): ShowPageAnimation {
+        return isPageStackSupported(this) && this.animation
+            ? this.animation
+            : "none";
     }
 
     getInputs() {
@@ -3210,13 +3250,19 @@ export class ShowPageActionComponent extends ActionComponent {
     }
 
     getBody(flowContext: IFlowContext): React.ReactNode {
+        const options = [];
+        if (this.effectiveMode != "replace") {
+            options.push(this.effectiveMode);
+        }
+        if (this.effectiveAnimation != "none") {
+            options.push(humanize(this.effectiveAnimation).toLowerCase());
+        }
+
         return (
             <div className="body">
                 <pre>
                     {this.page}
-                    {this.effectiveMode != "replace"
-                        ? ` (${this.effectiveMode})`
-                        : ""}
+                    {options.length > 0 ? ` (${options.join(", ")})` : ""}
                 </pre>
             </div>
         );
@@ -3239,6 +3285,9 @@ export class ShowPageActionComponent extends ActionComponent {
                 ? SHOW_PAGE_MODE_SET
                 : SHOW_PAGE_MODE_REPLACE
         );
+
+        // animation
+        dataBuffer.writeInt16(SHOW_PAGE_ANIMATIONS[this.effectiveAnimation]);
     }
 }
 
