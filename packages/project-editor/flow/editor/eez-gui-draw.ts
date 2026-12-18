@@ -578,6 +578,33 @@ export function drawGlyph2(encoding: number, fontExtract: IFontExtract) {
     return canvas;
 }
 
+// The top of the digits of the font above the baseline, 0 if it has no digits
+// (as measureStrInkAbove("0123456789") in eez-framework).
+function getDigitsInkAbove(font: Font) {
+    let inkAbove = 0;
+    for (let encoding = 0x30; encoding <= 0x39; encoding++) {
+        const glyph = getGlyph(font, encoding);
+        if (glyph && glyph.pixelArray && glyph.width > 0 && glyph.height > 0) {
+            inkAbove = Math.max(inkAbove, glyph.y + glyph.height);
+        }
+    }
+    return inkAbove;
+}
+
+// The top of a font chosen by a font tag (the font tags choose icon fonts),
+// from the top of the line of the text's font: centered on the digits of the
+// text's font, from their top to the baseline, or on the line if the font has
+// no digits (as getTagFontTop in eez-framework display.cpp).
+function getTagFontTop(font: Font, digitsInkAbove: number, tagFont: Font) {
+    let top = 0;
+    let bottom = font.height;
+    if (digitsInkAbove > 0) {
+        top = font.ascent - digitsInkAbove;
+        bottom = font.ascent;
+    }
+    return Math.floor((top + bottom - tagFont.height) / 2);
+}
+
 function drawStr(
     ctx: CanvasRenderingContext2D,
     text: string,
@@ -589,6 +616,20 @@ function drawStr(
     startFontIndex: number = 0
 ) {
     let currentFont = getFontByIndex(startFontIndex, font);
+    // the glyphs of a font chosen by a font tag are centered on the digits
+    let currentTop = 0;
+    let digitsInkAbove: number | undefined;
+    const updateCurrentTop = () => {
+        if (currentFont === font) {
+            currentTop = 0;
+        } else {
+            if (digitsInkAbove == undefined) {
+                digitsInkAbove = getDigitsInkAbove(font);
+            }
+            currentTop = getTagFontTop(font, digitsInkAbove, currentFont);
+        }
+    };
+    updateCurrentTop();
 
     for (let i = 0; i < text.length; i++) {
         let encoding = text.charCodeAt(i);
@@ -598,14 +639,16 @@ function drawStr(
                 i + 1 < text.length ? text.charCodeAt(++i) : 0,
                 font
             );
+            updateCurrentTop();
             continue;
         }
         if (encoding == FONT_END_CHAR.charCodeAt(0)) {
             currentFont = font;
+            updateCurrentTop();
             continue;
         }
 
-        x += drawGlyph(ctx, x, y, encoding, currentFont);
+        x += drawGlyph(ctx, x, y + currentTop, encoding, currentFont);
     }
 }
 
