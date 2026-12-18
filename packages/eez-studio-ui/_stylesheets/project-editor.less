@@ -2686,9 +2686,17 @@
                 overflow: hidden;
 
                 .EezStudio_ExpressionBuilder_GlyphsTitle {
-                    padding: 4px 8px;
-                    font-weight: bold;
+                    padding: 4px;
                     border-bottom: 1px solid @borderColor;
+                }
+
+                .EezStudio_ExpressionBuilder_GlyphsInfo {
+                    padding: 2px 8px;
+                    border-top: 1px solid @borderColor;
+                    font-size: 90%;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
                 }
 
                 .EezStudio_ExpressionBuilder_GlyphsList {
@@ -2710,6 +2718,11 @@
 
                     &:hover {
                         border-color: black;
+                    }
+
+                    &.selected {
+                        border-color: @selectionBackgroundColor;
+                        outline: 2px solid @selectionBackgroundColor;
                     }
                 }
             }

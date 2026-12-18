@@ -270,37 +270,85 @@ const GlyphCanvas = observer(({ font, encoding }: { font: Font; encoding: number
     return <canvas ref={canvasRef} width={width} height={height} />;
 });
 
+function glyphCode(encoding: number) {
+    return `U+${encoding.toString(16).toUpperCase().padStart(4, "0")}`;
+}
+
 const GlyphsPanel = observer(
     ({
+        fontNames,
+        fontName,
         font,
+        onFontChange,
         onInsert
     }: {
-        font: Font;
+        fontNames: string[];
+        fontName: string | undefined;
+        font: Font | undefined;
+        onFontChange: (fontName: string) => void;
         onInsert: (encoding: number) => void;
     }) => {
-        const encodings = font.glyphs
-            .map(glyph => glyph.encoding)
-            .sort((a, b) => a - b);
+        const [selectedEncoding, setSelectedEncoding] = React.useState<
+            number | undefined
+        >(undefined);
+
+        React.useEffect(() => setSelectedEncoding(undefined), [font]);
+
+        const encodings = font
+            ? font.glyphs.map(glyph => glyph.encoding).sort((a, b) => a - b)
+            : [];
+
+        let info;
+        if (!font) {
+            info = "Select a font";
+        } else if (encodings.length == 0) {
+            info = font.vector
+                ? "Vector font, glyphs are not stored in the project"
+                : "No glyphs";
+        } else if (selectedEncoding != undefined) {
+            info = `${glyphCode(
+                selectedEncoding
+            )} (${selectedEncoding}), double-click to insert`;
+        } else {
+            info = "Double-click a glyph to insert it";
+        }
 
         return (
             <div className="EezStudio_ExpressionBuilder_Glyphs">
                 <div className="EezStudio_ExpressionBuilder_GlyphsTitle">
-                    Font: {font.name}
+                    <select
+                        className="form-select form-select-sm"
+                        title="Font of the glyphs"
+                        value={fontName ?? ""}
+                        onChange={event => onFontChange(event.target.value)}
+                    >
+                        {fontName == undefined && <option value="" />}
+                        {fontNames.map(fontName => (
+                            <option key={fontName} value={fontName}>
+                                {fontName}
+                            </option>
+                        ))}
+                    </select>
                 </div>
                 <div className="EezStudio_ExpressionBuilder_GlyphsList">
-                    {encodings.map(encoding => (
-                        <div
-                            key={encoding}
-                            className="EezStudio_ExpressionBuilder_Glyph"
-                            title={`U+${encoding
-                                .toString(16)
-                                .toUpperCase()
-                                .padStart(4, "0")} (${encoding})`}
-                            onDoubleClick={() => onInsert(encoding)}
-                        >
-                            <GlyphCanvas font={font} encoding={encoding} />
-                        </div>
-                    ))}
+                    {font &&
+                        encodings.map(encoding => (
+                            <div
+                                key={encoding}
+                                className={classNames(
+                                    "EezStudio_ExpressionBuilder_Glyph",
+                                    { selected: encoding == selectedEncoding }
+                                )}
+                                title={`${glyphCode(encoding)} (${encoding})`}
+                                onClick={() => setSelectedEncoding(encoding)}
+                                onDoubleClick={() => onInsert(encoding)}
+                            >
+                                <GlyphCanvas font={font} encoding={encoding} />
+                            </div>
+                        ))}
+                </div>
+                <div className="EezStudio_ExpressionBuilder_GlyphsInfo">
+                    {info}
                 </div>
             </div>
         );
@@ -327,6 +375,7 @@ const SelectItemDialog = observer(
         value: string;
         selection: string | undefined;
         cursorPosition: number = 0;
+        selectedGlyphsFontName: string | undefined = undefined;
         skipInitialSelectEvent = false;
 
         expressionBuilderState: ExpressionBuilderState;
@@ -352,7 +401,13 @@ const SelectItemDialog = observer(
                 value: observable,
                 selection: observable,
                 cursorPosition: observable,
+                selectedGlyphsFontName: observable,
+                glyphsEnabled: computed,
+                styleFont: computed,
+                fontNames: computed,
+                cursorFont: computed,
                 glyphsFont: computed,
+                glyphsFontName: computed,
                 component: computed,
                 flow: computed,
                 componentInputs: computed,
@@ -533,38 +588,96 @@ const SelectItemDialog = observer(
             return ProjectEditor.getFlow(this.component);
         }
 
-        // Font whose glyphs are listed in the glyphs column: font from the
-        // <font name="..."> tag that encloses the cursor, otherwise the style
-        // font of the widget. Only for text properties of widgets that
-        // support font tags.
-        get glyphsFont(): Font | undefined {
+        // The glyphs column is shown only for the text properties of the
+        // widgets that support font tags.
+        get glyphsEnabled() {
             const component = this.component;
-            if (
-                !component ||
-                !supportsFontTags(component) ||
-                (this.props.propertyInfo.name != "text" &&
-                    this.props.propertyInfo.name != "data")
-            ) {
-                return undefined;
-            }
+            return (
+                !!component &&
+                supportsFontTags(component) &&
+                (this.props.propertyInfo.name == "text" ||
+                    this.props.propertyInfo.name == "data")
+            );
+        }
 
-            let fontName: string | undefined;
-            for (const match of this.value
-                .substring(0, this.cursorPosition)
-                .matchAll(FONT_TAG_REGEX)) {
-                fontName = match[1] ?? match[2];
-            }
+        get styleFont(): Font | undefined {
+            return (this.component as Widget | undefined)?.style?.fontObject;
+        }
 
+        // names of all the fonts that can be used in the font tags
+        get fontNames() {
+            const fontNames: string[] = [];
+            const allAssets = this.context.project._assets.maps["name"].allAssets;
+            for (const [key, objects] of allAssets) {
+                if (key.startsWith("fonts/") && objects.length === 1) {
+                    fontNames.push(key.slice("fonts/".length));
+                }
+            }
+            fontNames.sort(stringCompare);
+            return fontNames;
+        }
+
+        // font at the position in the edited text: font from the
+        // <font name="..."> tag that encloses the position, otherwise the style
+        // font of the widget
+        getFontAt(position: number) {
+            const fontName = getFontTagNameAt(this.value, position);
             if (fontName != undefined) {
                 const font = findFont(this.context.project, fontName);
                 if (font) {
                     return font;
                 }
             }
-
-            return (component as Widget).style?.fontObject;
+            return this.styleFont;
         }
 
+        get cursorFont(): Font | undefined {
+            return this.glyphsEnabled
+                ? this.getFontAt(this.cursorPosition)
+                : undefined;
+        }
+
+        // Font whose glyphs are listed in the glyphs column: the font selected
+        // in the glyphs column, by default the font at the cursor.
+        get glyphsFont(): Font | undefined {
+            if (this.selectedGlyphsFontName != undefined) {
+                const font = findFont(
+                    this.context.project,
+                    this.selectedGlyphsFontName
+                );
+                if (font) {
+                    return font;
+                }
+            }
+            return this.cursorFont;
+        }
+
+        get glyphsFontName() {
+            const font = this.glyphsFont;
+            if (!font) {
+                return undefined;
+            }
+            if (
+                this.selectedGlyphsFontName != undefined &&
+                findFont(this.context.project, this.selectedGlyphsFontName) ==
+                    font
+            ) {
+                return this.selectedGlyphsFontName;
+            }
+            return this.fontNames.find(
+                fontName => findFont(this.context.project, fontName) == font
+            );
+        }
+
+        selectGlyphsFont = action((fontName: string) => {
+            this.selectedGlyphsFontName = fontName || undefined;
+        });
+
+        // Inserts the glyph as an \u escape sequence. A glyph of a font that is
+        // not the font at the cursor is put inside a font tag, and a glyph
+        // inserted outside of a string literal is put inside a new string
+        // literal. The cursor is left after the glyph, inside the font tag,
+        // so the next glyph of the same font is inserted without a new tag.
         insertGlyph = action((encoding: number) => {
             const start = this.textarea.selectionStart ?? 0;
             const end = this.textarea.selectionEnd ?? start;
@@ -574,12 +687,50 @@ const SelectItemDialog = observer(
                     ? `\\u${hex.padStart(4, "0")}`
                     : `\\u{${hex}}`;
 
+            const stringQuote = getStringLiteralQuoteAt(this.value, start);
+            const quote = stringQuote ?? '"';
+            const tagQuote = quote == '"' ? "'" : '"';
+            const fontTag = (fontName: string) =>
+                `<font name=${tagQuote}${fontName}${tagQuote}>`;
+
+            let prefix = "";
+            let suffix = "";
+
+            const glyphsFont = this.glyphsFont;
+            const glyphsFontName = this.glyphsFontName;
+            if (
+                glyphsFont &&
+                glyphsFontName != undefined &&
+                glyphsFont != this.getFontAt(start)
+            ) {
+                const tagFontName = getFontTagNameAt(this.value, start);
+                if (tagFontName != undefined) {
+                    // close the enclosing font tag and reopen it after the
+                    // glyph
+                    prefix =
+                        glyphsFont == this.styleFont
+                            ? "</font>"
+                            : fontTag(glyphsFontName);
+                    suffix = fontTag(tagFontName);
+                } else {
+                    prefix = fontTag(glyphsFontName);
+                    suffix = "</font>";
+                }
+            }
+
+            if (stringQuote == undefined) {
+                prefix = quote + prefix;
+                suffix = suffix + quote;
+            }
+
             this.value =
                 this.value.substring(0, start) +
+                prefix +
                 char +
+                suffix +
                 this.value.substring(end);
 
-            const newPosition = start + char.length;
+            const newPosition = start + prefix.length + char.length;
             this.cursorPosition = newPosition;
 
             setTimeout(() => {
@@ -1538,9 +1689,12 @@ const SelectItemDialog = observer(
                                         onDoubleClick={this.onDoubleClick}
                                     />
                                 )}
-                                {this.glyphsFont && (
+                                {this.glyphsEnabled && (
                                     <GlyphsPanel
+                                        fontNames={this.fontNames}
+                                        fontName={this.glyphsFontName}
                                         font={this.glyphsFont}
+                                        onFontChange={this.selectGlyphsFont}
                                         onInsert={this.insertGlyph}
                                     />
                                 )}
@@ -1600,6 +1754,37 @@ function getLine(str: string, start: number, end: number) {
     }
 
     return line;
+}
+
+// Name of the font from the <font name="..."> tag that encloses the position,
+// undefined if the position is not inside of a font tag.
+function getFontTagNameAt(str: string, position: number) {
+    let fontName: string | undefined;
+    for (const match of str
+        .substring(0, position)
+        .matchAll(FONT_TAG_REGEX)) {
+        fontName = match[1] ?? match[2];
+    }
+    return fontName;
+}
+
+// Quote character of the string literal that encloses the position, undefined
+// if the position is not inside of a string literal.
+function getStringLiteralQuoteAt(str: string, position: number) {
+    let quote: string | undefined;
+    for (let i = 0; i < position; i++) {
+        const c = str[i];
+        if (quote) {
+            if (c == "\\") {
+                i++;
+            } else if (c == quote) {
+                quote = undefined;
+            }
+        } else if (c == '"' || c == "'" || c == "`") {
+            quote = c;
+        }
+    }
+    return quote;
 }
 
 function isInsideExpression(str: string, start: number, end: number) {
