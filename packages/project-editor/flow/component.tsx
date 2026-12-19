@@ -3606,6 +3606,7 @@ export class Widget extends Component {
                 name: "flexGrow",
                 displayName: "Grow",
                 type: PropertyType.Boolean,
+                checkboxStyleSwitch: true,
                 propertyGridGroup: geometryGroup,
                 // rows and columns are only in the EEZ-GUI projects
                 disabled: (widget: Widget) => !isEezGuiProject(widget),

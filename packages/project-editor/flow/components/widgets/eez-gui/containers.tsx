@@ -201,6 +201,7 @@ export class ContainerWidget extends Widget {
             {
                 name: "dividers",
                 type: PropertyType.Boolean,
+                checkboxStyleSwitch: true,
                 propertyGridGroup: layoutGroup,
                 hideInPropertyGrid: (widget: ContainerWidget) =>
                     !isRowOrColumn(widget)
