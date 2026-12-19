@@ -4392,6 +4392,15 @@
             margin-bottom: 0;
         }
 
+        // the variant rules list of a widget, above its style properties
+        &:has(> div > .EezStudio_ArrayProperty):has(
+                + .EezStudio_PropertyGrid_Property
+                    > div
+                    > .EezStudio_StylesDefinition
+            ) {
+            margin-bottom: 10px;
+        }
+
         & > .property-name {
             white-space: nowrap;
             overflow: hidden;
