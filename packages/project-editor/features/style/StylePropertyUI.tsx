@@ -69,6 +69,9 @@ export const StylePropertyUI = observer(
             return (
                 <div className="EezStudio_StylesDefinition">
                     <div>
+                        <div className="EezStudio_StylesDefinition_Title">
+                            <span>Part</span>
+                        </div>
                         <StylesDefinitionTree
                             styleProperties={this.styleProperties}
                             selectedStylePropertyName={
@@ -78,16 +81,22 @@ export const StylePropertyUI = observer(
                         />
                     </div>
                     <div>
-                        {this.selectedStyleProperty && (
-                            <PropertyGrid
-                                objects={this.props.objects.map(
-                                    object =>
-                                        (object as any)[
-                                            this.selectedStyleProperty.name
-                                        ]
+                        <div className="EezStudio_StylesDefinition_Title">
+                            <span>
+                                {getObjectPropertyDisplayName(
+                                    this.props.objects[0],
+                                    this.selectedStyleProperty
                                 )}
-                            />
-                        )}
+                            </span>
+                        </div>
+                        <PropertyGrid
+                            objects={this.props.objects.map(
+                                object =>
+                                    (object as any)[
+                                        this.selectedStyleProperty.name
+                                    ]
+                            )}
+                        />
                     </div>
                 </div>
             );
