@@ -2075,6 +2075,51 @@ function getLayoutBoxLabel(component: Component) {
         : "Drawn at";
 }
 
+// The properties the "Widget is outside of its parent" warning is about (the
+// warning itself is suppressed by allowOutside).
+function getOutsideOfParentProperties(
+    widget: Widget
+): ("left" | "top" | "width" | "height")[] {
+    // a row or column places and sizes its children
+    if (
+        widget instanceof ProjectEditor.LVGLWidgetClass ||
+        getLayoutParent(widget)
+    ) {
+        return [];
+    }
+
+    const parent = getWidgetParent(widget);
+
+    // a container that scrolls vertically has children below its bottom
+    if (
+        (parent instanceof ProjectEditor.ContainerDashboardWidgetClass &&
+            parent.layout == "docking-manager") ||
+        (parent instanceof ProjectEditor.ContainerWidgetClass &&
+            parent.scroll == "vertical")
+    ) {
+        return [];
+    }
+
+    // The size the parent has in the project, not where the page editor
+    // shows it (Component.rect): a parent in a row or column is laid out only
+    // while its page is open in the editor, and the check must not depend on
+    // that.
+    const result: ("left" | "top" | "width" | "height")[] = [];
+    if (widget.left < 0) {
+        result.push("left");
+    }
+    if (widget.top < 0) {
+        result.push("top");
+    }
+    if (widget.left + widget.width > parent.width) {
+        result.push("width");
+    }
+    if (widget.top + widget.height > parent.height) {
+        result.push("height");
+    }
+    return result;
+}
+
 // A position or size of a widget in an EEZ-GUI project that the user can't
 // change: the compact geometry row shows it read only, with the value the
 // widget is drawn with.
@@ -3680,11 +3725,14 @@ export class Widget extends Component {
                 type: PropertyType.Boolean,
                 propertyGridGroup: geometryGroup,
                 disabled: component => isLVGLProject(component),
-                // a child of a Select is never outside of it
+                // only when there is such a warning, or it is hidden
+                // (a child of a Select is never outside of it)
                 hideInPropertyGrid: (widget: Widget) =>
                     isWidgetUnderDockingManager(widget) ||
                     isPresetWidget(widget) ||
-                    isSelectChild(widget)
+                    isSelectChild(widget) ||
+                    (!widget.allowOutside &&
+                        getOutsideOfParentProperties(widget).length == 0)
             },
             {
                 name: "locked",
@@ -4133,77 +4181,17 @@ export class Widget extends Component {
         },
 
         check: (object: Component, messages: IMessage[]) => {
-            // a row or column places and sizes its children
-            if (
-                object instanceof Widget &&
-                !(object instanceof ProjectEditor.LVGLWidgetClass) &&
-                !object.allowOutside &&
-                !getLayoutParent(object)
-            ) {
-                const parent = getWidgetParent(object);
-                // a container that scrolls vertically has children below
-                // its bottom
-                if (
-                    !(
-                        (parent instanceof
-                            ProjectEditor.ContainerDashboardWidgetClass &&
-                            parent.layout == "docking-manager") ||
-                        (parent instanceof ProjectEditor.ContainerWidgetClass &&
-                            parent.scroll == "vertical")
-                    )
-                ) {
-                    // The size the parent has in the project, not where the
-                    // page editor shows it (Component.rect): a parent in a
-                    // row or column is laid out only while its page is open
-                    // in the editor, and the check must not depend on that.
-                    const parentWidth = parent.width;
-                    const parentHeight = parent.height;
-
-                    if (object.left < 0) {
-                        messages.push(
-                            new Message(
-                                MessageType.WARNING,
-                                "Widget is outside of its parent",
-                                getChildOfObject(object, "left")
-                            )
-                        );
-                    }
-
-                    if (object.top < 0) {
-                        messages.push(
-                            new Message(
-                                MessageType.WARNING,
-                                "Widget is outside of its parent",
-                                getChildOfObject(object, "top")
-                            )
-                        );
-                    }
-
-                    if (
-                        object.left + object.width >
-                        parentWidth
-                    ) {
-                        messages.push(
-                            new Message(
-                                MessageType.WARNING,
-                                "Widget is outside of its parent",
-                                getChildOfObject(object, "width")
-                            )
-                        );
-                    }
-
-                    if (
-                        object.top + object.height >
-                        parentHeight
-                    ) {
-                        messages.push(
-                            new Message(
-                                MessageType.WARNING,
-                                "Widget is outside of its parent",
-                                getChildOfObject(object, "height")
-                            )
-                        );
-                    }
+            if (object instanceof Widget && !object.allowOutside) {
+                for (const propertyName of getOutsideOfParentProperties(
+                    object
+                )) {
+                    messages.push(
+                        new Message(
+                            MessageType.WARNING,
+                            "Widget is outside of its parent",
+                            getChildOfObject(object, propertyName)
+                        )
+                    );
                 }
             }
 
