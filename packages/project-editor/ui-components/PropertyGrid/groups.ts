@@ -14,8 +14,15 @@ export const indentationGroup: IPropertyGridGroupDefinition = {
 export const generalGroup: IPropertyGridGroupDefinition = {
     id: "general",
     title: "General",
+    // of a widget the first, before the position and size (only the timeline
+    // keyframe is above it), LVGL widgets have their own (lvgl-general)
     position: (object: IEezObject) =>
-        object instanceof ProjectEditor.ActionComponentClass ? 0 : 1
+        object instanceof ProjectEditor.ActionComponentClass
+            ? 0
+            : object instanceof ProjectEditor.WidgetClass &&
+              !(object instanceof ProjectEditor.LVGLWidgetClass)
+            ? -1
+            : 1
 };
 
 export const specificGroup: IPropertyGridGroupDefinition = {
