@@ -2056,16 +2056,39 @@ function isPositionHidden(component: Component, propertyName: "left" | "top") {
     );
 }
 
-function isSizeHidden(component: Component, propertyName: "width" | "height") {
+function isAbsolutePositionHidden(component: Component) {
+    return isWidgetUnderDockingManager(component) || isPresetWidget(component);
+}
+
+// "layoutBox": where a widget is drawn when its parent lays it out or is drawn
+// in another size than in the project
+function isLayoutBoxHidden(component: Component) {
     return (
-        isWidgetUnderDockingManager(component) ||
-        isSetByLayout(component, propertyName) ||
-        isSelectChild(component)
+        !(component instanceof Widget) ||
+        (!getLayoutParent(component) && !getStaticParentResize(component))
     );
 }
 
-function isAbsolutePositionHidden(component: Component) {
-    return isWidgetUnderDockingManager(component) || isPresetWidget(component);
+function getLayoutBoxLabel(component: Component) {
+    return component instanceof Widget && getLayoutParent(component)
+        ? "Laid out at"
+        : "Drawn at";
+}
+
+// A position or size of a widget in an EEZ-GUI project that the user can't
+// change: the compact geometry row shows it read only, with the value the
+// widget is drawn with.
+function getGeometryReadOnlyReason(
+    widget: Widget,
+    propertyName: "left" | "top" | "width" | "height"
+) {
+    if (isSetByLayout(widget, propertyName)) {
+        return "Set by the layout of the parent";
+    }
+    if (isSelectChild(widget)) {
+        return "Set by the parent Select";
+    }
+    return undefined;
 }
 
 // In EEZ-GUI projects the position, the size, the absolute position, the
@@ -2088,23 +2111,35 @@ const WidgetGeometryProperties = observer(
         renderField(
             label: string,
             title: string,
-            propertyName: string,
-            hidden: boolean
+            propertyName: "left" | "top" | "width" | "height"
         ) {
-            if (hidden) {
-                // keep the other fields in their grid cells
-                return (
-                    <>
-                        <div />
-                        <div />
-                    </>
-                );
-            }
-
             const propertyInfo = findPropertyByNameInClassInfo(
                 Component.classInfo,
                 propertyName
             )!;
+
+            const readOnlyReasons = new Set(
+                this.widgets.map(widget =>
+                    getGeometryReadOnlyReason(widget, propertyName)
+                )
+            );
+            const readOnlyReason = readOnlyReasons.has(undefined)
+                ? undefined
+                : readOnlyReasons.size == 1
+                ? readOnlyReasons.values().next().value
+                : "Set by the parent";
+
+            let readOnlyValue = "";
+            if (readOnlyReason) {
+                // the value the widget is drawn with, not the one in the
+                // project
+                const values = new Set(
+                    this.widgets.map(widget => widget.rect[propertyName])
+                );
+                if (values.size == 1) {
+                    readOnlyValue = String(values.values().next().value);
+                }
+            }
 
             // e.g. "Widget is outside of its parent"
             const inError =
@@ -2133,29 +2168,36 @@ const WidgetGeometryProperties = observer(
                             { inError }
                         )}
                     >
-                        <Property
-                            propertyInfo={propertyInfo}
-                            objects={this.props.objects}
-                            readOnly={this.props.readOnly}
-                            updateObject={this.props.updateObject}
-                        />
+                        {readOnlyReason ? (
+                            <input
+                                type="text"
+                                className="form-control"
+                                value={readOnlyValue}
+                                title={readOnlyReason}
+                                readOnly
+                            />
+                        ) : (
+                            <Property
+                                propertyInfo={propertyInfo}
+                                objects={this.props.objects}
+                                readOnly={this.props.readOnly}
+                                updateObject={this.props.updateObject}
+                            />
+                        )}
                     </div>
                 </>
             );
         }
 
         render() {
+            // the fields set by a layout or a Select are shown read only
+            // (getGeometryReadOnlyReason), only these are hidden
             const positionHidden = this.isHidden(
                 widget =>
-                    isPositionHidden(widget, "left") ||
-                    isPositionHidden(widget, "top")
+                    isWidgetUnderDockingManager(widget) ||
+                    isPresetWidget(widget)
             );
-            const widthHidden = this.isHidden(widget =>
-                isSizeHidden(widget, "width")
-            );
-            const heightHidden = this.isHidden(widget =>
-                isSizeHidden(widget, "height")
-            );
+            const sizeHidden = this.isHidden(isWidgetUnderDockingManager);
 
             let absolutePosition: string | undefined;
             if (!this.isHidden(isAbsolutePositionHidden)) {
@@ -2164,6 +2206,19 @@ const WidgetGeometryProperties = observer(
                 );
                 if (values.size == 1) {
                     absolutePosition = values.values().next().value;
+                }
+            }
+
+            let layoutBox: string | undefined;
+            if (!this.isHidden(isLayoutBoxHidden)) {
+                const values = new Set(
+                    this.widgets.map(
+                        widget =>
+                            `${getLayoutBoxLabel(widget)}: ${widget.layoutBox}`
+                    )
+                );
+                if (values.size == 1) {
+                    layoutBox = values.values().next().value;
                 }
             }
 
@@ -2180,32 +2235,28 @@ const WidgetGeometryProperties = observer(
                     <div className="EezStudio_WidgetGeometryProperty_Fields">
                         {!positionHidden && (
                             <>
-                                {this.renderField("X", "Left", "left", false)}
-                                {this.renderField("Y", "Top", "top", false)}
+                                {this.renderField("X", "Left", "left")}
+                                {this.renderField("Y", "Top", "top")}
                             </>
                         )}
-                        {(!widthHidden || !heightHidden) && (
+                        {!sizeHidden && (
                             <>
-                                {this.renderField(
-                                    "W",
-                                    "Width",
-                                    "width",
-                                    widthHidden
-                                )}
-                                {this.renderField(
-                                    "H",
-                                    "Height",
-                                    "height",
-                                    heightHidden
-                                )}
+                                {this.renderField("W", "Width", "width")}
+                                {this.renderField("H", "Height", "height")}
                             </>
                         )}
                         {(absolutePosition != undefined ||
+                            layoutBox != undefined ||
                             showCenterButtons) && (
                             <div className="EezStudio_WidgetGeometryProperty_Info">
                                 {absolutePosition != undefined && (
                                     <span title="Absolute position (X, Y) on the page">
                                         Absolute: {absolutePosition}
+                                    </span>
+                                )}
+                                {layoutBox != undefined && (
+                                    <span title="Where the widget is drawn (X, Y, W x H) in its parent">
+                                        {layoutBox}
                                     </span>
                                 )}
                                 {showCenterButtons && (
@@ -2416,18 +2467,14 @@ export class Component extends EezObject {
             },
             {
                 name: "layoutBox",
-                displayName: (component: Component) =>
-                    component instanceof Widget && getLayoutParent(component)
-                        ? "Laid out at"
-                        : "Drawn at",
+                displayName: getLayoutBoxLabel,
                 type: PropertyType.String,
                 propertyGridGroup: geometryGroup,
                 computed: true,
                 skipSearch: true,
                 hideInPropertyGrid: (component: Component) =>
-                    !(component instanceof Widget) ||
-                    (!getLayoutParent(component) &&
-                        !getStaticParentResize(component)),
+                    hasCompactGeometry(component) ||
+                    isLayoutBoxHidden(component),
                 hideInDocumentation: "all"
             },
             {
