@@ -24,9 +24,11 @@ More about the `struct:$ScrollbarState` system structure can be found in the `Sc
 
 ## Default style
 
-Style used when rendering the background of the Widget.
+Style used when rendering the background of the Widget. The grid elements are laid out inside the border and the padding of the style; while the Grid scrolls they move under the padding, up to the border.
 
-## Item widget [EMPTY]
+## Item widget
+
+The Child widget. It is always at the position 0, 0, the first grid element is drawn at the start of the area inside the border and the padding.
 
 
 ## Grid flow

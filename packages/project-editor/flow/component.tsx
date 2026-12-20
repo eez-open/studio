@@ -228,7 +228,9 @@ function isResizingHidden(widget: Widget) {
         isPresetWidget(widget) ||
         // has the size of the Select, also when the Select is drawn in
         // another size (build/widgets.ts)
-        isSelectChild(widget)
+        isSelectChild(widget) ||
+        // the List draws its items where it lays them out
+        isListItem(widget)
     );
 }
 
@@ -929,6 +931,17 @@ export function getRectToSet(component: Component, value: Partial<Rect>) {
         height: value.height ?? rect.height
     };
 
+    // the item widget of a List: at 0, 0, its size changes by as much as the
+    // drawn one (the List can draw it in another size)
+    if (isListItem(component)) {
+        return {
+            left: 0,
+            top: 0,
+            width: component.width + box.width - rect.width,
+            height: component.height + box.height - rect.height
+        };
+    }
+
     if (component instanceof Widget) {
         const resize = getStaticParentResize(component);
         if (resize) {
@@ -993,9 +1006,127 @@ export function fitSelectChildren(
     }
 }
 
+// The insets of the content box of a List or Grid (eez-framework
+// getScrollContentBox): the border and the padding of its style.
+export function getScrollContentInsets(widget: Widget) {
+    const border = widget.style.borderSizeRect;
+    const padding = widget.style.paddingRect;
+    return {
+        left: border.left + padding.left,
+        top: border.top + padding.top,
+        right: border.right + padding.right,
+        bottom: border.bottom + padding.bottom
+    };
+}
+
+// the size of the content box of a List or Grid of the given size
+export function getScrollContentSize(
+    widget: Widget,
+    width: number = widget.width,
+    height: number = widget.height
+) {
+    const insets = getScrollContentInsets(widget);
+    return {
+        width: Math.max(width - insets.left - insets.right, 0),
+        height: Math.max(height - insets.top - insets.bottom, 0)
+    };
+}
+
+// The item widget of a List or Grid of an EEZ-GUI project is at 0, 0: the
+// framework draws the items in the content box of the List (without the
+// border and the padding). It keeps its own size (the framework scales it with
+// the List or, with "Fit items" set to "All items", makes all the items fill
+// the List along it), with "Single item" it is as big as the content box.
+export function isListItem(object: IEezObject) {
+    if (!(object instanceof ProjectEditor.WidgetClass)) {
+        return false;
+    }
+    const list = getParent(object);
+    return (
+        (list instanceof ProjectEditor.ListWidgetClass ||
+            list instanceof ProjectEditor.GridWidgetClass) &&
+        list.itemWidget == object &&
+        isEezGuiProject(object)
+    );
+}
+
+// the sizes of the item widget a List sets (from values: the new properties
+// of the List when it changes them)
+function getListItemSetSizes(
+    list: ListWidget,
+    values: Partial<Pick<ListWidget, "fitItems">> = {}
+): ("width" | "height")[] {
+    return (values.fitItems ?? list.fitItems) == "single"
+        ? ["width", "height"]
+        : [];
+}
+
+// set while fitListItem changes the item widget
+let fittingListItem = false;
+
+// Puts the item widget of a List at 0, 0 and gives it the sizes the List sets,
+// of its content box (from values: the new properties of the List when it
+// changes them).
+export function fitListItem(
+    list: ListWidget,
+    values: Partial<Pick<ListWidget, "width" | "height" | "fitItems">> = {}
+) {
+    const item = list.itemWidget;
+    if (!item || !isEezGuiProject(list)) {
+        return;
+    }
+
+    const newValues: Partial<Rect> = {};
+    if (item.left != 0) {
+        newValues.left = 0;
+    }
+    if (item.top != 0) {
+        newValues.top = 0;
+    }
+    const content = getScrollContentSize(
+        list,
+        values.width ?? list.width,
+        values.height ?? list.height
+    );
+    for (const size of getListItemSetSizes(list, values)) {
+        if (item[size] != content[size]) {
+            newValues[size] = content[size];
+        }
+    }
+    if (Object.keys(newValues).length == 0) {
+        return;
+    }
+
+    const saved = fittingListItem;
+    fittingListItem = true;
+    try {
+        getProjectStore(item).updateObject(item, newValues);
+    } finally {
+        fittingListItem = saved;
+    }
+}
+
 // The values of an update of a widget: a child of a Select keeps the position
-// and the size it has from the Select.
-function keepSelectChildGeometry(widget: Widget, values: Partial<Rect>) {
+// and the size it has from the Select, the item widget of a List the position
+// and the sizes the List sets.
+function keepParentGeometry(widget: Widget, values: Partial<Rect>) {
+    if (!fittingListItem && isListItem(widget)) {
+        const list = getParent(widget) as ListWidget;
+        if (values.left !== undefined) {
+            values.left = 0;
+        }
+        if (values.top !== undefined) {
+            values.top = 0;
+        }
+        const content = getScrollContentSize(list);
+        for (const size of getListItemSetSizes(list)) {
+            if (values[size] !== undefined) {
+                values[size] = content[size];
+            }
+        }
+        return;
+    }
+
     if (fittingSelectChildren || !isSelectChild(widget)) {
         return;
     }
@@ -2052,7 +2183,8 @@ function isPositionHidden(component: Component, propertyName: "left" | "top") {
         isWidgetUnderDockingManager(component) ||
         isPresetWidget(component) ||
         isSetByLayout(component, propertyName) ||
-        isSelectChild(component)
+        isSelectChild(component) ||
+        isListItem(component)
     );
 }
 
@@ -2132,6 +2264,16 @@ function getGeometryReadOnlyReason(
     }
     if (isSelectChild(widget)) {
         return "Set by the parent Select";
+    }
+    if (
+        isListItem(widget) &&
+        (propertyName == "left" ||
+            propertyName == "top" ||
+            getListItemSetSizes(getParent(widget) as ListWidget).includes(
+                propertyName
+            ))
+    ) {
+        return "Set by the parent List or Grid";
     }
     return undefined;
 }
@@ -2271,7 +2413,8 @@ const WidgetGeometryProperties = observer(
                 this.widgets.length == 1 &&
                 !isWidgetUnderDockingManager(this.widgets[0]) &&
                 !isPresetWidget(this.widgets[0]) &&
-                !isSelectChild(this.widgets[0]);
+                !isSelectChild(this.widgets[0]) &&
+                !isListItem(this.widgets[0]);
 
             const showResizing = !this.isHidden(isResizingHidden);
 
@@ -3044,6 +3187,40 @@ export class Component extends EezObject {
                 };
             }
 
+            // the item widget of a List or Grid: the first item, where the
+            // framework drew it in the page editor (before that at the start
+            // of the content box, with "Single item" as big as it)
+            if (isListItem(this)) {
+                const list = getParent(this) as ListWidget;
+                const box = getEditorWidgetBox(this);
+                const listBox = getEditorWidgetBox(list);
+                if (box && listBox) {
+                    return {
+                        left: box.left - listBox.left,
+                        top: box.top - listBox.top,
+                        width: box.width,
+                        height: box.height
+                    };
+                }
+                const listRect = list.rect;
+                const insets = getScrollContentInsets(list);
+                const content = getScrollContentSize(
+                    list,
+                    listRect.width,
+                    listRect.height
+                );
+                return {
+                    left: insets.left,
+                    top: insets.top,
+                    width:
+                        list.fitItems == "single" ? content.width : this.width,
+                    height:
+                        list.fitItems == "single"
+                            ? content.height
+                            : this.height
+                };
+            }
+
             if (isWidgetUnderDockingManager(this)) {
                 const parent = getWidgetParent(this);
                 return {
@@ -3732,6 +3909,7 @@ export class Widget extends Component {
                     isWidgetUnderDockingManager(widget) ||
                     isPresetWidget(widget) ||
                     isSelectChild(widget) ||
+                    isListItem(widget) ||
                     (!widget.allowOutside &&
                         getOutsideOfParentProperties(widget).length == 0)
             },
@@ -4041,8 +4219,17 @@ export class Widget extends Component {
                     }
                 }
 
-                // a child of a Select is as big as the Select
-                if (objects.length === 1 && !isSelectChild(objects[0])) {
+                // a child of a Select is as big as the Select, the item
+                // widget of a List with "Single item" as big as the List
+                if (
+                    objects.length === 1 &&
+                    !isSelectChild(objects[0]) &&
+                    !(
+                        isListItem(objects[0]) &&
+                        (getParent(objects[0]) as ListWidget).fitItems ==
+                            "single"
+                    )
+                ) {
                     resizeMenuItems.push({
                         label: "Resize...",
                         click: async () => {
@@ -4208,7 +4395,7 @@ export class Widget extends Component {
         },
 
         updateObjectValueHook: (object: Widget, values: any) => {
-            keepSelectChildGeometry(object, values);
+            keepParentGeometry(object, values);
 
             if (values.outputWidgetHandle !== undefined) {
                 if (!values.outputWidgetHandle && object.outputWidgetHandle) {
@@ -4242,8 +4429,9 @@ export class Widget extends Component {
                 return false;
             }
 
-            // a child of a Select is where the Select is
-            if (isSelectChild(widget)) {
+            // a child of a Select is where the Select is, the item widget
+            // of a List where the List draws it
+            if (isSelectChild(widget) || isListItem(widget)) {
                 return false;
             }
 
@@ -5006,6 +5194,20 @@ export class Widget extends Component {
         // a child of a Select is as big as the Select
         if (isSelectChild(this)) {
             return [];
+        }
+
+        // the item widget of a List: the right and the bottom edge (none
+        // with "Single item": as big as the List)
+        if (isListItem(this)) {
+            const list = getParent(this) as ListWidget;
+            if (list.fitItems == "single") {
+                return [];
+            }
+            return [
+                { x: 100, y: 50, type: "e-resize" },
+                { x: 50, y: 100, type: "s-resize" },
+                { x: 100, y: 100, type: "se-resize" }
+            ];
         }
 
         // a child of a row or column: the right and the bottom edge, for the

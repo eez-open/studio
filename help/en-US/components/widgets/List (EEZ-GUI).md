@@ -16,10 +16,11 @@ More about the `struct:$ScrollbarState` system structure can be found in the `Sc
 
 ## Default style
 
-Style used when rendering the background of the Widget.
+Style used when rendering the background of the Widget. The list elements are laid out inside the border and the padding of the style; while the List scrolls they move under the padding, up to the border.
 
-## Item widget [EMPTY]
+## Item widget
 
+The Child widget. It is always at the position 0, 0, the first list element is drawn at the start of the area inside the border and the padding. Along the List the size of the list elements depends on `Fit items`.
 
 ## List type
 
@@ -28,6 +29,14 @@ Defines vertical or horizontal orientation.
 ## Gap
 
 The distance in pixels between two list elements.
+
+## Fit items
+
+The size of the list elements along the List:
+
+-   _None_: the size of the Child widget. The List scrolls if not all the elements fit in it.
+-   _All items_: all the list elements fill the List: each element is made bigger or smaller along the List so that all of them fit in it, and the List doesn't scroll. If the size of the List isn't divisible, the elements differ in size by at most one pixel. The page editor shows as many elements as fit in the List with the size of the Child widget.
+-   _Single item_: each element is as big as the area inside the border and the padding of the List, the List scrolls by one element. The Child widget then has the size of that area.
 
 ## Page dots style
 

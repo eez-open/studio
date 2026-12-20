@@ -1,5 +1,11 @@
 import type { Page } from "project-editor/features/page/page";
-import { isSelectChild, type Widget } from "project-editor/flow/component";
+import { getParent } from "project-editor/core/object";
+import {
+    getScrollContentSize,
+    isListItem,
+    isSelectChild,
+    type Widget
+} from "project-editor/flow/component";
 import type { Assets, DataBuffer } from "project-editor/build/assets";
 import { ProjectEditor } from "project-editor/project-editor-interface";
 
@@ -46,11 +52,22 @@ export function buildWidget(
     // y
     dataBuffer.writeInt16(object.top || 0);
 
-    // width
-    dataBuffer.writeInt16(object.width || 0);
-
-    // height
-    dataBuffer.writeInt16(object.height || 0);
+    // width, height: the item widget of a List with "Single item" is as big
+    // as the content box of the List (its own size can be from another
+    // style of the List)
+    let width = object.width || 0;
+    let height = object.height || 0;
+    if (isListItem(object)) {
+        const list = getParent(object);
+        if (
+            list instanceof ProjectEditor.ListWidgetClass &&
+            list.fitItems == "single"
+        ) {
+            ({ width, height } = getScrollContentSize(list));
+        }
+    }
+    dataBuffer.writeInt16(width);
+    dataBuffer.writeInt16(height);
 
     // style (a Spacer has none)
     dataBuffer.writeInt16(

@@ -71,7 +71,10 @@ import {
     isRowOrColumn,
     getLayoutParent,
     getLayoutAlignValue,
-    fitSelectChildren
+    fitSelectChildren,
+    fitListItem,
+    getScrollContentInsets,
+    getScrollContentSize
 } from "project-editor/flow/component";
 
 import {
@@ -628,6 +631,12 @@ export class ListWidget extends Widget {
     itemWidget?: Widget;
     listType?: string;
     gap?: number;
+    // the size of the items along the List (eez-framework
+    // LIST_WIDGET_FIT_ITEMS_...): "none" (not set) the size of the item
+    // widget, "all" the items share the List (each of them is made bigger or
+    // smaller so that all of them fill it), "single" an item is as big as
+    // the List
+    fitItems?: "none" | "all" | "single";
     // a horizontal list shows page dots in this style instead of the scroll
     // indicator (not set: the indicator); a dot is a box of the border and
     // the padding of the style, the current one is in its selected state (see
@@ -667,6 +676,18 @@ export class ListWidget extends Widget {
                 type: PropertyType.Number,
                 propertyGridGroup: specificGroup
             },
+            {
+                name: "fitItems",
+                displayName: "Fit items",
+                type: PropertyType.Enum,
+                enumItems: [
+                    { id: "none", label: "None" },
+                    { id: "all", label: "All items" },
+                    { id: "single", label: "Single item" }
+                ],
+                enumDisallowUndefined: true,
+                propertyGridGroup: specificGroup
+            },
             makeStylePropertyInfo("style", "Default style"),
             makeStylePropertyInfo("pageDotsStyle", "Page dots style", {
                 styleWithoutFont: true
@@ -676,6 +697,27 @@ export class ListWidget extends Widget {
 
         beforeLoadHook: (object: IEezObject, jsObject: any) => {
             migrateOptionalStyleProperty(jsObject, "pageDotsStyle");
+        },
+
+        // the item widget is at 0, 0 (isListItem); not the size with "Single
+        // item": the content box needs the style, a copied List is loaded
+        // outside of the project (the build writes the size, buildWidget)
+        afterLoadHook: (listWidget: ListWidget) => {
+            const itemWidget = listWidget.itemWidget;
+            if (itemWidget) {
+                itemWidget.left = 0;
+                itemWidget.top = 0;
+            }
+        },
+
+        updateObjectValueHook: (listWidget: ListWidget, values: any) => {
+            if (
+                values.width !== undefined ||
+                values.height !== undefined ||
+                values.fitItems !== undefined
+            ) {
+                fitListItem(listWidget, values);
+            }
         },
 
         defaultValue: {
@@ -692,7 +734,8 @@ export class ListWidget extends Widget {
             width: 64,
             height: 32,
             listType: "vertical",
-            gap: 0
+            gap: 0,
+            fitItems: "none"
         },
 
         icon: (
@@ -734,6 +777,7 @@ export class ListWidget extends Widget {
             itemWidget: observable,
             listType: observable,
             gap: observable,
+            fitItems: observable,
             pageDotsStyle: observable
         });
     }
@@ -764,16 +808,20 @@ export class ListWidget extends Widget {
         const iterators =
             flowContext.dataContext.get(FLOW_ITERATOR_INDEXES_VARIABLE) || [];
 
+        const count = flowContext.flowState ? dataValue.length : 1;
+
         return (
             <>
-                {range(flowContext.flowState ? dataValue.length : 1).map(i => (
+                {range(count).map(i => (
                     <ListWidgetItem
                         key={i}
                         flowContext={flowContext}
                         listWidget={this}
                         itemWidget={itemWidget}
                         i={i}
-                        gap={this.gap || 0}
+                        count={count}
+                        width={width}
+                        height={height}
                         iterators={iterators}
                     />
                 ))}
@@ -810,6 +858,18 @@ export class ListWidget extends Widget {
                 ? getOptionalStyleIndex(assets, this, "pageDotsStyle")
                 : 0
         );
+
+        // fitItems (LIST_WIDGET_FIT_ITEMS_NONE, _ALL, _SINGLE)
+        const LIST_WIDGET_FIT_ITEMS: { [id: string]: number } = {
+            none: 0,
+            all: 1,
+            single: 2
+        };
+        dataBuffer.writeUint8(LIST_WIDGET_FIT_ITEMS[this.fitItems ?? "none"]);
+
+        // reserved
+        dataBuffer.writeUint8(0);
+        dataBuffer.writeUint16(0);
     }
 }
 
@@ -819,19 +879,55 @@ const ListWidgetItem = observer(
         listWidget: ListWidget;
         itemWidget: Widget;
         i: number;
-        gap: number;
+        count: number;
+        width: number;
+        height: number;
         iterators: any;
     }> {
         render() {
-            const { flowContext, listWidget, itemWidget, i, gap, iterators } =
-                this.props;
-            let xListItem = 0;
-            let yListItem = 0;
+            const {
+                flowContext,
+                listWidget,
+                itemWidget,
+                i,
+                count,
+                width,
+                height,
+                iterators
+            } = this.props;
 
-            if (listWidget.listType === "horizontal") {
-                xListItem += i * (itemWidget.width + gap);
+            // as eez-framework ListWidgetState: in the content box, the size
+            // of the item widget (as drawn), along the List with "All items"
+            // a share of the content box, with "Single item" as big as it
+            const insets = getScrollContentInsets(listWidget);
+            const content = getScrollContentSize(listWidget, width, height);
+            const horizontal = listWidget.listType === "horizontal";
+            const gap = listWidget.gap || 0;
+            const extent = horizontal ? content.width : content.height;
+            let offset;
+            let itemExtent;
+            if (listWidget.fitItems == "all") {
+                const fitOffset = (index: number) =>
+                    Math.floor((index * (extent + gap)) / count);
+                offset = fitOffset(i);
+                itemExtent = fitOffset(i + 1) - gap - offset;
             } else {
-                yListItem += i * (itemWidget.height + gap);
+                if (listWidget.fitItems == "single") {
+                    itemExtent = extent;
+                } else {
+                    itemExtent = horizontal
+                        ? itemWidget.rect.width
+                        : itemWidget.rect.height;
+                }
+                offset = i * (itemExtent + gap);
+            }
+            let crossSize;
+            if (listWidget.fitItems == "single") {
+                crossSize = horizontal ? content.height : content.width;
+            } else {
+                crossSize = horizontal
+                    ? itemWidget.rect.height
+                    : itemWidget.rect.width;
             }
 
             const overridenFlowContext = flowContext.overrideDataContext({
@@ -843,8 +939,10 @@ const ListWidgetItem = observer(
                 <ComponentEnclosure
                     component={itemWidget}
                     flowContext={overridenFlowContext}
-                    left={xListItem}
-                    top={yListItem}
+                    left={insets.left + (horizontal ? offset : 0)}
+                    top={insets.top + (horizontal ? 0 : offset)}
+                    width={horizontal ? itemExtent : crossSize}
+                    height={horizontal ? crossSize : itemExtent}
                 />
             );
         }
@@ -1037,8 +1135,17 @@ const GridWidgetItem = observer(
                 iterators
             } = this.props;
 
-            const rows = Math.floor(height / itemWidget.height);
-            const cols = Math.floor(width / itemWidget.width);
+            // in the content box, as eez-framework GridWidgetState
+            const insets = getScrollContentInsets(gridWidget);
+            const content = getScrollContentSize(gridWidget, width, height);
+            const rows = Math.max(
+                Math.floor(content.height / itemWidget.height),
+                1
+            );
+            const cols = Math.max(
+                Math.floor(content.width / itemWidget.width),
+                1
+            );
 
             let row;
             let col;
@@ -1050,8 +1157,8 @@ const GridWidgetItem = observer(
                 row = Math.floor(i / cols);
             }
 
-            let xListItem = col * itemWidget.width;
-            let yListItem = row * itemWidget.height;
+            let xListItem = insets.left + col * itemWidget.width;
+            let yListItem = insets.top + row * itemWidget.height;
 
             const overridenFlowContext = flowContext.overrideDataContext({
                 [FLOW_ITERATOR_INDEX_VARIABLE]: i,

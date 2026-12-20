@@ -3,7 +3,10 @@
 
 import { visitObjects } from "project-editor/core/search";
 import type { Page } from "project-editor/features/page/page";
-import type { Widget } from "project-editor/flow/component";
+import {
+    getScrollContentSize,
+    type Widget
+} from "project-editor/flow/component";
 import { evalConstantExpression } from "project-editor/flow/expression";
 import { findPage, getProject } from "project-editor/project/project";
 import { ProjectEditor } from "project-editor/project-editor-interface";
@@ -45,7 +48,8 @@ function getListItemSize(
     gap: number,
     size: number
 ) {
-    const designSize = horizontal ? list.width : list.height;
+    const content = getScrollContentSize(list);
+    const designSize = horizontal ? content.width : content.height;
     if (size == designSize || designSize <= 0) {
         return itemSize;
     }
@@ -70,8 +74,11 @@ function getListItemSize(
 }
 
 // The page editor shows as many items of a List or Grid as fit completely in
-// it (at least one), when it has the given size (the design size if not
-// given), as eez-framework ListWidgetState and GridWidgetState lay them out.
+// its content box (at least one), when it has the given size (the design size
+// if not given), as eez-framework ListWidgetState and GridWidgetState lay them
+// out
+// (a List with "Fit items" "All items": as many as fit in the size of the item
+// widget, with "Single item": one).
 export function getEditorListItemCount(
     widget: Widget,
     width: number = widget.width,
@@ -82,18 +89,30 @@ export function getEditorListItemCount(
         return 1;
     }
 
+    ({ width, height } = getScrollContentSize(widget, width, height));
+
     if (widget instanceof ProjectEditor.ListWidgetClass) {
         const horizontal = widget.listType == "horizontal";
         const gap = widget.gap || 0;
         const extent = horizontal ? width : height;
-        const pitch =
-            getListItemSize(
+        const itemExtent = horizontal ? itemWidget.width : itemWidget.height;
+        // "All items": as many as fit in the size of the item widget, the
+        // framework makes them fill the list; "Single item": one
+        let itemSize;
+        if (widget.fitItems == "all") {
+            itemSize = itemExtent;
+        } else if (widget.fitItems == "single") {
+            itemSize = extent;
+        } else {
+            itemSize = getListItemSize(
                 widget,
                 horizontal,
-                horizontal ? itemWidget.width : itemWidget.height,
+                itemExtent,
                 gap,
                 extent
-            ) + gap;
+            );
+        }
+        const pitch = itemSize + gap;
         return Math.max(pitch > 0 ? Math.floor((extent + gap) / pitch) : 0, 1);
     }
 
