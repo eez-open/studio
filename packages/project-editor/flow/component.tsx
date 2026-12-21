@@ -325,9 +325,9 @@ export function migrateStyleProperty(jsObject: any, propertyName: string) {
 }
 
 // The style of a part of a widget (the label and the unit of the DisplayData,
-// the label and the line of the Input, the page dots of the List): not set
-// while it is empty (no style used, no values of its own), then built as 0
-// and the firmware draws the part in the widget style (no line, no dots).
+// the label and the line of the Input): not set while it is empty (no style
+// used, no values of its own), then built as 0 and the firmware draws the part
+// in the widget style (no line).
 export function migrateOptionalStyleProperty(
     jsObject: any,
     propertyName: string

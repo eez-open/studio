@@ -38,10 +38,6 @@ The size of the list elements along the List:
 -   _All items_: all the list elements fill the List: each element is made bigger or smaller along the List so that all of them fit in it, and the List doesn't scroll. If the size of the List isn't divisible, the elements differ in size by at most one pixel. The page editor shows as many elements as fit in the List with the size of the Child widget.
 -   _Single item_: each element is as big as the area inside the border and the padding of the List, the List scrolls by one element. The Child widget then has the size of that area.
 
-## Page dots style
-
-A horizontal list with this style set shows page dots instead of the scroll indicator. A dot is a box of the border and the padding of the style, the dot of the current page is drawn in the selected state of the style.
-
 # INPUTS [EMPTY]
 
 # OUTPUTS [EMPTY]

@@ -66,8 +66,6 @@ import {
     ComponentInput,
     ComponentOutput,
     makeStylePropertyInfo,
-    migrateOptionalStyleProperty,
-    getOptionalStyleIndex,
     isRowOrColumn,
     getLayoutParent,
     getLayoutAlignValue,
@@ -86,7 +84,6 @@ import {
 
 import { Assets, DataBuffer } from "project-editor/build/assets";
 import { buildWidget } from "project-editor/build/widgets";
-import type { Style } from "project-editor/features/style/style";
 import {
     WIDGET_TYPE_CONTAINER,
     WIDGET_TYPE_LIST,
@@ -637,11 +634,6 @@ export class ListWidget extends Widget {
     // smaller so that all of them fill it), "single" an item is as big as
     // the List
     fitItems?: "none" | "all" | "single";
-    // a horizontal list shows page dots in this style instead of the scroll
-    // indicator (not set: the indicator); a dot is a box of the border and
-    // the padding of the style, the current one is in its selected state (see
-    // eez-framework ScrollableWidgetState::pageDotsStyle)
-    pageDotsStyle: Style;
 
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette,
@@ -689,15 +681,8 @@ export class ListWidget extends Widget {
                 propertyGridGroup: specificGroup
             },
             makeStylePropertyInfo("style", "Default style"),
-            makeStylePropertyInfo("pageDotsStyle", "Page dots style", {
-                styleWithoutFont: true
-            }),
             makeDataPropertyInfo("data")
         ],
-
-        beforeLoadHook: (object: IEezObject, jsObject: any) => {
-            migrateOptionalStyleProperty(jsObject, "pageDotsStyle");
-        },
 
         // the item widget is at 0, 0 (isListItem); not the size with "Single
         // item": the content box needs the style, a copied List is loaded
@@ -777,8 +762,7 @@ export class ListWidget extends Widget {
             itemWidget: observable,
             listType: observable,
             gap: observable,
-            fitItems: observable,
-            pageDotsStyle: observable
+            fitItems: observable
         });
     }
 
@@ -852,12 +836,8 @@ export class ListWidget extends Widget {
         // gap
         dataBuffer.writeUint8(this.gap || 0);
 
-        // pageDotsStyle (0 if not set or vertical: the scroll indicator)
-        dataBuffer.writeInt16(
-            this.listType === "horizontal"
-                ? getOptionalStyleIndex(assets, this, "pageDotsStyle")
-                : 0
-        );
+        // reserved
+        dataBuffer.writeUint16(0);
 
         // fitItems (LIST_WIDGET_FIT_ITEMS_NONE, _ALL, _SINGLE)
         const LIST_WIDGET_FIT_ITEMS: { [id: string]: number } = {
