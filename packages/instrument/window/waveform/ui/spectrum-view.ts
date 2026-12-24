@@ -1015,8 +1015,10 @@ export class ScopeSpectrum {
             capture?.capturedAt,
             buffer?.getNewestTime(),
             buffer?.size,
+            buffer?.revision,
             voltageBuffer?.getNewestTime(),
-            voltageBuffer?.size
+            voltageBuffer?.size,
+            voltageBuffer?.revision
         ]);
         if (key == this.analysisKey) {
             return;
@@ -1038,7 +1040,13 @@ export class ScopeSpectrum {
                 ? buffer.getNewestSamples(start, end, MAX_SPECTRUM_SAMPLES)
                 : undefined;
         if (!samples) {
-            this.setResult(undefined, "No samples in the time shown", 0);
+            this.setResult(
+                undefined,
+                buffer.isSummary?.(start, end)
+                    ? "Not every sample of the time shown is recorded or loaded: the spectrum needs them. Zoom in, or record the detail of the field."
+                    : "No samples in the time shown",
+                0
+            );
             return;
         }
 
@@ -1048,7 +1056,7 @@ export class ScopeSpectrum {
             voltageBuffer && voltageBuffer.size > 0
                 ? voltageBuffer.getValuesAt(
                       samples.firstTime,
-                      buffer.period,
+                      samples.period,
                       samples.values.length,
                       false
                   )
@@ -1059,7 +1067,7 @@ export class ScopeSpectrum {
         this.analyzer
             .analyze(
                 samples.values,
-                buffer.period,
+                samples.period,
                 {
                     window: settings.window,
                     method: settings.method,

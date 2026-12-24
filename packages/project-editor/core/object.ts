@@ -279,6 +279,11 @@ export interface PropertyInfo {
         | ((object: IEezObject | undefined) => FlowPropertyType | undefined);
     expressionType?: ValueType;
     expressionIsConstant?: boolean;
+    // set if the expression is evaluated in the flow of this object, and not in
+    // the flow of the object with the property
+    expressionObject?: IEezObject;
+    // additional identifiers which can be used in the expression
+    expressionParameterNames?: (object: IEezObject) => string[];
     isOutputOptional?:
         | boolean
         | ((object: IEezObject, propertyInfo: PropertyInfo) => boolean);

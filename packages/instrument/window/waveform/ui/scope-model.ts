@@ -1,8 +1,12 @@
 // Shared data model interfaces for the waveform chart component:
-// implemented by both live instrument scope models (LiveScopeModel) and
-// offline DLOG recordings (DlogChartModel).
+// implemented by live instrument scope models (LiveScopeModel), DLOG
+// recordings (DlogChartModel) and the history of BB3+ (HistoryModel).
 
-import type { SampleBuffer } from "instrument/window/waveform/ui/sample-buffer";
+import type {
+    BitPoints,
+    SampleStats,
+    StatsOptions
+} from "instrument/window/waveform/ui/sample-buffer";
 import type { MeasurementKind } from "instrument/window/waveform/ui/scope-measurements";
 import type {
     SpectrumWindow,
@@ -140,6 +144,65 @@ export const DEFAULT_SPECTRUM_SETTINGS: ScopeSpectrumSettings = {
     height: 0.45
 };
 
+export interface ScopeSample {
+    time: number;
+    value: number;
+    // the value is of several samples: their minimum and maximum (of a bit
+    // field the AND and the OR)
+    min?: number;
+    max?: number;
+}
+
+// The values of a trace, what the chart needs of them: SampleBuffer, or
+// HistoryBuffer of the history.
+export interface ScopeBuffer {
+    readonly size: number;
+    // seconds per sample, 0 if there are none
+    readonly period: number;
+    // another number: other values, also with the same times
+    readonly revision?: number;
+    getOldestTime(): number;
+    getNewestTime(): number;
+    getWindowPoints(
+        tFrom: number,
+        tTo: number,
+        pixels: number
+    ): { times: number[]; values: number[]; envelope: boolean };
+    getWindowBits(tFrom: number, tTo: number, pixels: number): BitPoints;
+    getSampleAt(time: number, steps: boolean): ScopeSample | undefined;
+    getRange(
+        tFrom: number,
+        tTo: number
+    ): { min: number; max: number } | undefined;
+    getStats(
+        tFrom: number,
+        tTo: number,
+        options?: StatsOptions
+    ): SampleStats | undefined;
+    getNewestSamples(
+        tFrom: number,
+        tTo: number,
+        maxCount: number
+    ):
+        | {
+              values: Float32Array;
+              firstTime: number;
+              // of these samples, others in the buffer can have another one
+              period: number;
+              windowCount: number;
+          }
+        | undefined;
+    getValuesAt(
+        start: number,
+        step: number,
+        count: number,
+        steps: boolean
+    ): Float32Array;
+    // some values in the time range are not samples, but the minimum, the
+    // maximum and the average of several
+    isSummary?(tFrom: number, tTo: number): boolean;
+}
+
 export interface ScopeTraceModel {
     readonly key: string;
     name: string;
@@ -153,7 +216,7 @@ export interface ScopeTraceModel {
     pins: ScopePin[];
     readonly shownPins: ScopePin[];
     fullRange: { min: number; max: number } | undefined;
-    buffer: SampleBuffer;
+    buffer: ScopeBuffer;
     hidden: boolean;
     measurements: MeasurementKind[];
     // >= 0 when data is available; < 0 for disconnected live fields
@@ -165,7 +228,7 @@ export interface ScopeCaptureModel {
     pre: number;
     post: number;
     capturedAt: number;
-    buffers: Map<ScopeTraceModel, SampleBuffer>;
+    buffers: Map<ScopeTraceModel, ScopeBuffer>;
 }
 
 export interface ScopeBookmark {
@@ -244,6 +307,11 @@ export interface ScopeModel {
     setScopeSpectrumHeight(height: number): void;
 
     onScopeChange(listener: () => void): () => void;
+
+    // Bookmarks in the history of the instrument, its time (UTC, seconds
+    // since 1970) now.
+    getHistoryTime?(): Promise<number>;
+    addBookmark?(text: string, time: number): Promise<void>;
 }
 
 export interface LiveScopeModel extends ScopeModel {
@@ -290,7 +358,134 @@ export interface LiveScopeModel extends ScopeModel {
         trace: ScopeTraceModel
     ): { slotFields: SampledSlotFields; field: SampledFieldInfo } | undefined;
     onFieldsChange(listener: () => void): () => void;
+    // The window (times of the samples) starts before the oldest sample kept:
+    // shown in the history of the instrument.
+    continueInHistory?(start: number, end: number): Promise<void>;
     onStatusChange(listener: () => void): () => void;
+}
+
+// an event of the history in its lane under the plots
+export interface ScopeEvent {
+    time: number;
+    type: string;
+    // what the details show
+    title: string;
+    lines: string[];
+    color: string;
+    // a button in the details
+    action?: { label: string; run: () => Promise<void> };
+}
+
+// a time range of the history that is not deleted
+export interface ProtectedRange {
+    start: number;
+    end: number;
+    text: string;
+}
+
+// a time range of the history, or a recording, as a DLOG file
+export interface HistoryDlog {
+    data: Buffer;
+    // the name of the recording, undefined of the history
+    recording?: string;
+    start: number;
+    end: number;
+    // seconds per row
+    period: number;
+    // longer than the ones of the samples, there were too many
+    isReduced: boolean;
+    // its columns, a bit field has one for each bit
+    columns: { trace: ScopeTraceModel; bit?: number }[];
+}
+
+export interface ScopeRecording {
+    readonly name: string;
+    // samples are added to it now
+    readonly isRunning: boolean;
+}
+
+// The recorded values of BB3+: the time axis is UTC (seconds since 1970),
+// shown as the local date and time. The values and the events of the time
+// shown are loaded as it changes, the ones before stay until they come.
+export interface HistoryScopeModel extends ScopeModel {
+    readonly isLive: false;
+    readonly isHistory: true;
+    // One recording of the history: its time and its fields can't be changed, the
+    // times are shown relative to its trigger (the ref of the time window).
+    readonly recording?: ScopeRecording;
+    readonly instrument: { id: string };
+    readonly maxTraces: number;
+    getFullTimeWindow(): ScopeFullTimeWindow;
+    // the time window shown
+    getTimeWindow(): { start: number; end: number };
+
+    // while it is shown it follows the values recorded
+    setShown(shown: boolean): void;
+    // the time window drawn and its pixels
+    setDrawnWindow(start: number, end: number, pixels: number): void;
+    getConnectionStatus(): { text: string; error: boolean };
+    // The longest and the shortest period drawn in the time window and if all
+    // of it are samples, undefined if nothing is drawn.
+    getResolution():
+        | { period: number; shortest: number; samples: boolean }
+        | undefined;
+
+    // the window ends at the newest value and moves with it
+    readonly isFollowing: boolean;
+    follow(): void;
+    // the window from the time, as long as it is
+    showFrom(time: number): void;
+    // the window this long, all of the history if undefined
+    setRange(span: number | undefined): void;
+
+    // of the time shown, the types not hidden
+    readonly events: ScopeEvent[];
+    readonly selectedEvent: ScopeEvent | undefined;
+    selectEvent(event: ScopeEvent | undefined): void;
+    // the event before (-1) or after (1) the selected one, or the first one
+    // outside of the start or the end of the window: selected and shown
+    goToEvent(direction: -1 | 1): Promise<void>;
+    readonly eventTypes: { type: string; label: string; color: string }[];
+    isEventTypeHidden(type: string): boolean;
+    setEventTypeHidden(type: string, hidden: boolean): void;
+
+    // the recorded fields not shown yet, by their module
+    getAvailableFields(): {
+        title: string;
+        fields: { key: string; label: string; name: string }[];
+    }[];
+    addTrace(key: string): void;
+    removeTrace(trace: ScopeTraceModel): void;
+    onStatusChange(listener: () => void): () => void;
+
+    getHistoryTime(): Promise<number>;
+    addBookmark(text: string, time: number): Promise<void>;
+
+    readonly protectedRanges: ProtectedRange[];
+    protect(range: ProtectedRange): Promise<void>;
+    unprotect(range: ProtectedRange): Promise<void>;
+    // everything recorded in the time range
+    deleteRange(start: number, end: number): Promise<void>;
+
+    // BB3+ makes a recording of the traces shown in the time range
+    saveRecording(name: string, start: number, end: number): Promise<void>;
+
+    // The traces shown in the time range (of a recording: all of it), undefined
+    // if it was canceled; its progress, undefined while there is none.
+    exportDlog(start: number, end: number): Promise<HistoryDlog | undefined>;
+    cancelExport(): void;
+    readonly exportProgress: string | undefined;
+}
+
+export function isHistoryScopeModel(
+    model: ScopeModel
+): model is HistoryScopeModel {
+    return "isHistory" in model;
+}
+
+// the time axis is the date and time, else seconds
+export function hasDateAxis(model: ScopeModel) {
+    return isHistoryScopeModel(model) && !model.recording;
 }
 
 export function isLiveScopeModel(model: ScopeModel): model is LiveScopeModel {

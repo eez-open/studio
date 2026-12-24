@@ -634,6 +634,9 @@ export class ListWidget extends Widget {
     // smaller so that all of them fill it), "single" an item is as big as
     // the List
     fitItems?: "none" | "all" | "single";
+    // a child of a row or column: the size of all its items (not with "Single
+    // item")
+    fitToContent?: "none" | "width" | "height" | "both";
 
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette,
@@ -679,6 +682,20 @@ export class ListWidget extends Widget {
                 ],
                 enumDisallowUndefined: true,
                 propertyGridGroup: specificGroup
+            },
+            {
+                name: "fitToContent",
+                displayName: "Fit to content",
+                type: PropertyType.Enum,
+                enumItems: [
+                    { id: "none", label: "None" },
+                    { id: "width", label: "Width" },
+                    { id: "height", label: "Height" },
+                    { id: "both", label: "Both" }
+                ],
+                propertyGridGroup: geometryGroup,
+                hideInPropertyGrid: (widget: ListWidget) =>
+                    !getLayoutParent(widget) || widget.fitItems == "single"
             },
             makeStylePropertyInfo("style", "Default style"),
             makeDataPropertyInfo("data")
@@ -762,7 +779,8 @@ export class ListWidget extends Widget {
             itemWidget: observable,
             listType: observable,
             gap: observable,
-            fitItems: observable
+            fitItems: observable,
+            fitToContent: observable
         });
     }
 

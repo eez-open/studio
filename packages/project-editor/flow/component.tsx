@@ -854,7 +854,11 @@ export function isSetByLayout(
         }
     }
 
-    const fitToContent = (widget as any).fitToContent;
+    // (a List with "Single item" keeps its own size)
+    const fitToContent =
+        (widget as any).fitItems == "single"
+            ? "none"
+            : (widget as any).fitToContent;
     return propertyName == "width"
         ? fitToContent == "width" || fitToContent == "both"
         : fitToContent == "height" || fitToContent == "both";
@@ -4596,7 +4600,7 @@ export class Widget extends Component {
 
     // The Widget::flags bits of a child of a row or column (eez-framework
     // core/assets.h): WIDGET_FLAG_GROW, the align self and the fit to content
-    // ("fitToContent" of Text, DisplayData and a row or column).
+    // ("fitToContent" of Text, DisplayData, List and a row or column).
     get variantExpression(): string | undefined {
         return getVariantRulesExpression(this, this.variantRules);
     }

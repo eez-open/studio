@@ -19,6 +19,9 @@
 //           or their groups (IecValue) of each, aggregated over the windows
 //           (RMS)
 //
+// BB3+ has the same analysis in C++. After a change here run
+// tests/bb3plus/make-analysis-vectors.mjs, the unit tests of BB3+ compare the results.
+//
 // No imports: spectrum.test.mjs runs this file in Node.
 
 export type SpectrumWindow =

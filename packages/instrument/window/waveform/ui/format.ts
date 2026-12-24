@@ -41,11 +41,21 @@ const UNIT_NAMES = [
     "mApp",
     "uApp",
     "us",
-    "ns"
+    "ns",
+    "Ah",
+    "mAh",
+    "Wh",
+    "mWh"
 ];
 
 export function getUnitName(unit: number) {
     return UNIT_NAMES[unit] ?? "";
+}
+
+// the unit with the name, 255 (none) if there is no such unit
+export function getUnitByName(name: string) {
+    const unit = name ? UNIT_NAMES.indexOf(name) : 0;
+    return unit == -1 ? 255 : unit;
 }
 
 export function formatNumber(value: number, digits: number = 6) {

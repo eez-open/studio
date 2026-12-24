@@ -21,15 +21,7 @@ import {
 } from "instrument/window/waveform/ui/labels";
 import { getUnitName } from "instrument/window/waveform/ui/format";
 import {
-    ScopeModel,
-    ScopeTraceModel,
     ScopePin,
-    ScopeAxisSide,
-    ScopeAxisSettings,
-    ScopeMarkerKind,
-    ScopeMarkerPositions,
-    ScopeSpectrumSettings,
-    ScopeSettingsModel,
     ScopeFullTimeWindow,
     ScopeBookmark,
     DEFAULT_READOUT_SIZE,
@@ -38,41 +30,17 @@ import {
     SPECTRUM_MIN_HEIGHT,
     SPECTRUM_MAX_HEIGHT
 } from "instrument/window/waveform/ui/scope-model";
-
-const PALETTE_DARK = [
-    "#f0c050",
-    "#60b4ff",
-    "#58d078",
-    "#ff7868",
-    "#c088ff",
-    "#48d8d0",
-    "#ffa848",
-    "#f078c8"
-];
-
-const PALETTE_LIGHT = [
-    "#b07800",
-    "#0060b8",
-    "#187c38",
-    "#c42c1c",
-    "#6e38b8",
-    "#007c78",
-    "#b85800",
-    "#a8287c"
-];
-
-const DEFAULT_DLOG_AXIS_SETTINGS: ScopeAxisSettings = {
-    mode: "auto",
-    min: 0,
-    max: 1,
-    includeZero: false
-};
+import {
+    StoredScopeModel,
+    StoredTrace,
+    getPaletteColor
+} from "instrument/window/waveform/ui/stored-scope-model";
 
 export interface DlogPinRef extends ScopePin {
     columnIndex: number;
 }
 
-export class DlogTrace implements ScopeTraceModel {
+export class DlogTrace implements StoredTrace {
     readonly key: string;
     name: string;
     subtitle?: string;
@@ -148,41 +116,28 @@ export class DlogTrace implements ScopeTraceModel {
             ? this.channelColorSpec || this.fieldColorSpec
             : this.fieldColorSpec || this.channelColorSpec;
         const parsed = getThemeColor(spec, theme);
-        const palette = darkTheme ? PALETTE_DARK : PALETTE_LIGHT;
-        this.fieldColor = parsed || palette[this.paletteIndex % palette.length];
+        this.fieldColor =
+            parsed || getPaletteColor(this.paletteIndex, darkTheme);
         this.color = this.customColor || this.fieldColor;
     }
 }
 
-export class DlogChartModel implements ScopeModel {
-    readonly isLive = false as const;
+export class DlogChartModel extends StoredScopeModel<DlogTrace> {
     readonly dlog: IDlog<Unit>;
     readonly rawData: Uint8Array;
-    readonly traces: DlogTrace[] = [];
     readonly bookmarks: ScopeBookmark[];
     readonly supportsChannelColors: boolean;
 
-    darkTheme: boolean;
     scopeSpan: number;
-    scopeViewSpan: number | undefined;
-    scopeViewEnd: number | undefined;
     private xStart: number;
-
-    settings: ScopeSettingsModel;
-    private axisSides: { [key: string]: ScopeAxisSide } = {};
-    private markerTraceKey = "";
-
-    private listeners = new Set<() => void>();
-    private editListeners = new Set<() => void>();
-    dirty = false;
 
     constructor(
         rawData: Uint8Array,
         darkTheme: boolean,
         decoded?: IDlog<Unit>
     ) {
+        super(darkTheme);
         this.rawData = rawData;
-        this.darkTheme = darkTheme;
         const dlog = decoded ?? decodeDlog(rawData, u => u);
         if (!dlog) {
             throw new Error("Invalid DLOG data");
@@ -191,6 +146,11 @@ export class DlogChartModel implements ScopeModel {
 
         const vs = dlog.viewState;
         const channelColors = vs?.channelColors ?? false;
+
+        this.xStart =
+            dlog.xAxis.range && isFinite(dlog.xAxis.range.min)
+                ? dlog.xAxis.range.min
+                : 0;
 
         this.settings = {
             scopeAxes: {},
@@ -202,8 +162,9 @@ export class DlogChartModel implements ScopeModel {
             scopeMarkersY: vs?.markers?.markersY ?? false,
             scopeMarkerPositions: vs?.markers
                 ? {
-                      x1: vs.markers.x1,
-                      x2: vs.markers.x2,
+                      // (in the file from the first sample)
+                      x1: vs.markers.x1 + this.xStart,
+                      x2: vs.markers.x2 + this.xStart,
                       y1: vs.markers.y1,
                       y2: vs.markers.y2
                   }
@@ -216,10 +177,6 @@ export class DlogChartModel implements ScopeModel {
         const step = dlog.xAxis.step > 0 && isFinite(dlog.xAxis.step)
             ? dlog.xAxis.step
             : 1;
-        this.xStart =
-            dlog.xAxis.range && isFinite(dlog.xAxis.range.min)
-                ? dlog.xAxis.range.min
-                : 0;
         const computedDuration =
             dlog.length > 1
                 ? (dlog.length - 1) * step
@@ -496,228 +453,12 @@ export class DlogChartModel implements ScopeModel {
         return t ? t.columnIndex + 1 : 0;
     }
 
-    setDarkTheme(darkTheme: boolean) {
-        if (darkTheme === this.darkTheme) {
-            return;
-        }
-        this.darkTheme = darkTheme;
-        for (const trace of this.traces) {
-            trace.updateColors(darkTheme, this.settings.scopeChannelColors);
-        }
-        this.emit(false);
-    }
-
+    // The time labels as in the file: of a recording with samples before its
+    // trigger from the trigger.
     getFullTimeWindow(): ScopeFullTimeWindow {
         const start = this.xStart;
         const end = start + this.scopeSpan;
-        return { start, end, ref: start, oldest: start };
-    }
-
-    setScopeView(span: number | undefined, end: number | undefined) {
-        this.scopeViewSpan = span;
-        this.scopeViewEnd = end;
-        this.emit(true);
-    }
-
-    getScopeAxis(key: string): ScopeAxisSettings {
-        return this.settings.scopeAxes[key] ?? DEFAULT_DLOG_AXIS_SETTINGS;
-    }
-
-    setScopeAxis(key: string, changes: Partial<ScopeAxisSettings>) {
-        const current = this.getScopeAxis(key);
-        this.settings.scopeAxes = {
-            ...this.settings.scopeAxes,
-            [key]: { ...current, ...changes }
-        };
-        this.emit(true);
-    }
-
-    setScopeAxes(axes: { [key: string]: ScopeAxisSettings }) {
-        this.settings.scopeAxes = { ...axes };
-        this.emit(true);
-    }
-
-    resetScopeAxes(keys?: string[]) {
-        if (!keys) {
-            this.settings.scopeAxes = {};
-        } else {
-            const next = { ...this.settings.scopeAxes };
-            for (const key of keys) {
-                delete next[key];
-            }
-            this.settings.scopeAxes = next;
-        }
-        this.emit(true);
-    }
-
-    getScopeAxisSide(key: string, index: number): ScopeAxisSide {
-        return this.axisSides[key] ?? (index % 2 === 0 ? "left" : "right");
-    }
-
-    setScopeAxisSide(key: string, side: ScopeAxisSide) {
-        this.axisSides[key] = side;
-        this.emit(true);
-    }
-
-    setScopeAlignAxes(align: boolean) {
-        this.settings.scopeAlignAxes = align;
-        this.emit(true);
-    }
-
-    setScopeReadoutSize(size: number) {
-        this.settings.scopeReadoutSize = size;
-        this.emit(true);
-    }
-
-    setScopeShowOptions(show: boolean) {
-        this.settings.scopeShowOptions = show;
-        this.emit(true);
-    }
-
-    setScopeChannelColors(channelColors: boolean) {
-        this.settings.scopeChannelColors = channelColors;
-        for (const trace of this.traces) {
-            trace.updateColors(this.darkTheme, channelColors);
-        }
-        this.emit(true);
-    }
-
-    setTraceHidden(trace: ScopeTraceModel, hidden: boolean) {
-        trace.hidden = hidden;
-        this.emit(true);
-    }
-
-    setTraceColor(trace: ScopeTraceModel, color: string | undefined) {
-        trace.customColor = color;
-        trace.color = color || trace.fieldColor;
-        this.emit(true);
-    }
-
-    setTraceMeasurements(
-        trace: ScopeTraceModel,
-        measurements: MeasurementKind[]
-    ) {
-        trace.measurements = [...measurements];
-        this.emit(true);
-    }
-
-    setTracePinHidden(trace: ScopeTraceModel, bit: number, hidden: boolean) {
-        const dt = trace as DlogTrace;
-        if (hidden) {
-            dt.hiddenPins |= 1 << bit;
-        } else {
-            dt.hiddenPins &= ~(1 << bit);
-        }
-        this.emit(true);
-    }
-
-    showAllTracePins(trace: ScopeTraceModel) {
-        const dt = trace as DlogTrace;
-        dt.hiddenPins = 0;
-        this.emit(true);
-    }
-
-    get scopeMarkerTrace(): ScopeTraceModel | undefined {
-        const analog = this.traces.filter(t => !t.bits && !t.hidden);
-        if (analog.length === 0) {
-            return this.traces.find(t => !t.bits);
-        }
-        return (
-            analog.find(t => t.key === this.markerTraceKey) ?? analog[0]
-        );
-    }
-
-    setScopeMarkersShown(
-        kind: ScopeMarkerKind,
-        shown: boolean,
-        positions?: Partial<ScopeMarkerPositions>
-    ) {
-        if (kind === "x") {
-            this.settings.scopeMarkersX = shown;
-        } else {
-            this.settings.scopeMarkersY = shown;
-        }
-        if (positions) {
-            this.settings.scopeMarkerPositions = {
-                ...this.settings.scopeMarkerPositions,
-                ...positions
-            };
-        }
-        this.emit(true);
-    }
-
-    setScopeMarkerPositions(positions: Partial<ScopeMarkerPositions>) {
-        this.settings.scopeMarkerPositions = {
-            ...this.settings.scopeMarkerPositions,
-            ...positions
-        };
-        this.emit(true);
-    }
-
-    setScopeMarkerTrace(key: string) {
-        this.markerTraceKey = key;
-        this.emit(true);
-    }
-
-    get scopeSpectrumSource(): ScopeTraceModel | undefined {
-        const analog = this.traces.filter(t => !t.bits && !t.hidden);
-        if (analog.length === 0) {
-            return this.traces.find(t => !t.bits);
-        }
-        return (
-            analog.find(t => t.key === this.settings.scopeSpectrum.source) ??
-            analog[0]
-        );
-    }
-
-    setScopeSpectrum(changes: Partial<ScopeSpectrumSettings>) {
-        this.settings.scopeSpectrum = {
-            ...this.settings.scopeSpectrum,
-            ...changes
-        };
-        this.emit(true);
-    }
-
-    setScopeSpectrumHeight(height: number) {
-        this.settings.scopeSpectrum = {
-            ...this.settings.scopeSpectrum,
-            height: Math.max(
-                SPECTRUM_MIN_HEIGHT,
-                Math.min(SPECTRUM_MAX_HEIGHT, height)
-            )
-        };
-        this.dirty = true;
-        for (const l of this.editListeners) {
-            l();
-        }
-    }
-
-    onScopeChange(listener: () => void) {
-        this.listeners.add(listener);
-        return () => {
-            this.listeners.delete(listener);
-        };
-    }
-
-    onEdit(listener: () => void) {
-        this.editListeners.add(listener);
-        return () => {
-            this.editListeners.delete(listener);
-        };
-    }
-
-    private emit(edited: boolean) {
-        if (edited) {
-            this.dirty = true;
-        }
-        for (const l of this.listeners) {
-            l();
-        }
-        if (edited) {
-            for (const l of this.editListeners) {
-                l();
-            }
-        }
+        return { start, end, ref: 0, oldest: start };
     }
 
     // Export current view/analysis state into IDlogViewState
@@ -775,8 +516,8 @@ export class DlogChartModel implements ScopeModel {
                           markerTraceColumn: this.columnNumberOfKey(
                               this.markerTraceKey
                           ),
-                          x1: mp.x1,
-                          x2: mp.x2,
+                          x1: mp.x1 - this.xStart,
+                          x2: mp.x2 - this.xStart,
                           y1: mp.y1,
                           y2: mp.y2
                       }

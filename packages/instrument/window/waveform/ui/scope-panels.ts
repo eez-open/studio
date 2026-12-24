@@ -6,6 +6,7 @@
 import {
     ScopeModel,
     LiveScopeModel,
+    HistoryScopeModel,
     ScopeTraceModel as ScopeTrace,
     ScopeTriggerMode,
     ScopeAxisMode,
@@ -17,7 +18,8 @@ import {
     SCOPE_TRIGGER_MODES,
     TRACE_CUSTOM_COLORS,
     HOST_SLOT,
-    isLiveScopeModel
+    isLiveScopeModel,
+    isHistoryScopeModel
 } from "instrument/window/waveform/ui/scope-model";
 import type { SampleStats } from "instrument/window/waveform/ui/sample-buffer";
 import {
@@ -78,12 +80,29 @@ import {
     formatPinStates,
     formatSlope
 } from "instrument/window/waveform/ui/scope-common";
+import {
+    formatDateTime,
+    formatDuration
+} from "instrument/window/waveform/ui/date-axis";
 
 // the short names of the marker readout sizes (READOUT_SIZES)
 const READOUT_SIZE_NAMES = ["S", "M", "L", "XL"];
 
 // the key of copy: the "copy" event of Edit > Copy (see ScopeView)
 export const COPY_SHORTCUT = "Ctrl+C";
+
+// the ranges of the history to choose from (seconds)
+const HISTORY_RANGES = [
+    1,
+    10,
+    60,
+    10 * 60,
+    3600,
+    6 * 3600,
+    86400,
+    7 * 86400,
+    30 * 86400
+];
 
 // how long a section of the scales panel is highlighted when a channel
 // menu opens it (ms)
@@ -116,7 +135,15 @@ const SHORTCUTS: [string, string][] = [
         "Copy a screenshot of the plot to the clipboard"
     ],
     ["Double click", "Reset the zoom: the whole span, the default scales"],
-    ["Double click on an axis", "Its default scale"]
+    ["Double click on an axis", "Its default scale"],
+    [
+        "History: click between the events",
+        "Add a bookmark at that time"
+    ],
+    [
+        "Move the time of a stopped scope past its oldest sample",
+        "Go on in the history of BB3+"
+    ]
 ];
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -212,6 +239,16 @@ function getTraceSubtitle(model: ScopeModel, trace: ScopeTrace) {
         parts.push(field.channelLabel);
     }
     return parts.join(" · ");
+}
+
+// the fields of a recording can't be added or removed
+function canChangeChannels(
+    model: ScopeModel
+): model is LiveScopeModel | HistoryScopeModel {
+    return (
+        isLiveScopeModel(model) ||
+        (isHistoryScopeModel(model) && !model.recording)
+    );
 }
 
 // the scale of the axis in a few words: "Fixed 0–40 V"
@@ -320,15 +357,24 @@ export class ScopeToolbar {
     private spectrumButton: HTMLButtonElement;
     private resetZoomButton: HTMLButtonElement;
     private panelButton: HTMLButtonElement;
+    private history: HistoryToolbarSections | undefined;
+    // in the place of the save button while a time range is exported
+    private saveButton: HTMLButtonElement | undefined;
+    private bookmarkButton: HTMLButtonElement | undefined;
+    private exportText = h("span");
+    private exportButton: HTMLButtonElement;
 
     constructor(
         private model: ScopeModel,
         private scopeCanvas: ScopeCanvas,
         actions: {
-            addToHistory?: () => void;
+            addToHistory?: (button: HTMLElement) => void;
             addScreenshot?: () => void;
             copyScreenshot: () => void;
-        }
+            addBookmark?: () => void;
+            manageHistory?: (button: HTMLElement) => void;
+        },
+        toolbarStart?: HTMLElement
     ) {
         const live = isLiveScopeModel(model)
             ? model
@@ -535,18 +581,41 @@ export class ScopeToolbar {
                 )
         );
 
+        this.exportButton = h(
+            "button",
+            {
+                type: "button",
+                className: "EezStudio_Scope_Chip",
+                title: "Cancel the export",
+                onclick: () => {
+                    if (isHistoryScopeModel(model)) {
+                        model.cancelExport();
+                    }
+                }
+            },
+            svgIcon(ICONS.close, 15),
+            this.exportText
+        );
+
         // save to the history of the instrument: the waveform data, a
         // screenshot; copy a screenshot to the clipboard
         const saveButtons: HTMLElement[] = [];
         if (actions.addToHistory) {
-            saveButtons.push(
-                chipButton(
-                    ICONS.wave,
-                    "Save waveform",
-                    "Save the waveform data of the time shown to the history of the instrument (a DLOG chart: all samples, zoomable later, CSV export)",
-                    () => actions.addToHistory!()
-                )
+            const button = chipButton(
+                ICONS.wave,
+                "Save waveform",
+                isHistoryScopeModel(model) && model.recording
+                    ? "Save the recording to the history of the instrument (a DLOG chart: all samples, zoomable later, CSV export)"
+                    : isHistoryScopeModel(model)
+                    ? "Save the recorded values of the time shown, or between the markers, to the history of the instrument (a DLOG chart: all samples, zoomable later, CSV export)"
+                    : "Save the waveform data of the time shown to the history of the instrument (a DLOG chart: all samples, zoomable later, CSV export)",
+                () => actions.addToHistory!(button)
             );
+            saveButtons.push(button);
+            if (isHistoryScopeModel(model)) {
+                this.saveButton = button;
+                saveButtons.push(this.exportButton);
+            }
         }
         if (actions.addScreenshot) {
             saveButtons.push(
@@ -566,6 +635,25 @@ export class ScopeToolbar {
             )
         );
 
+        if (actions.addBookmark) {
+            this.bookmarkButton = chipButton(
+                ICONS.bookmark,
+                "Bookmark",
+                "Add a bookmark with a text to the field history of BB3+, at the time now",
+                () => actions.addBookmark!()
+            );
+            saveButtons.unshift(this.bookmarkButton);
+        }
+        if (actions.manageHistory) {
+            const button = chipButton(
+                ICONS.lock,
+                "Record, protect, delete",
+                "Save a time range of the history as a recording on BB3+, protect or delete it, the protected ranges",
+                () => actions.manageHistory!(button)
+            );
+            saveButtons.push(button);
+        }
+
         const section = toolbarSection;
 
         if (live && this.connectionStatus) {
@@ -576,6 +664,7 @@ export class ScopeToolbar {
             );
 
             this.element = toolbarCard(
+                toolbarStart ? section(toolbarStart) : null,
                 section(this.runButton, this.statusPill),
                 section(
                     groupLabel("Acquire"),
@@ -633,8 +722,13 @@ export class ScopeToolbar {
                 this.statusSection
             );
         } else {
+            const history = isHistoryScopeModel(model)
+                ? new HistoryToolbarSections(model, this.divText)
+                : undefined;
+            this.history = history;
             const sections: HTMLElement[] = [
-                section(this.divText),
+                ...(toolbarStart ? [section(toolbarStart)] : []),
+                ...(history ? history.elements : [section(this.divText)]),
                 section(
                     groupLabel("Markers"),
                     markerHelpButton(model),
@@ -662,7 +756,15 @@ export class ScopeToolbar {
                 section(...saveButtons),
                 section(this.panelButton)
             ];
-            if (
+            if (history) {
+                this.connectionStatus = h("span", {
+                    className: "EezStudio_Scope_Status"
+                });
+                this.statusSection = toolbarStatusSection(
+                    this.connectionStatus
+                );
+                sections.push(this.statusSection);
+            } else if (
                 model.bookmarks &&
                 model.bookmarks.length > 0
             ) {
@@ -743,6 +845,19 @@ export class ScopeToolbar {
         if (isLiveScopeModel(model)) {
             this.updateTrigger();
             this.updateTriggerStatus();
+        }
+        this.history?.update();
+        if (isHistoryScopeModel(model) && model.recording) {
+            const { isRunning } = model.recording;
+            // there is a time now in it, and all of it can be saved
+            setVisible(this.bookmarkButton!, isRunning);
+            this.saveButton!.disabled = isRunning;
+        }
+        if (isHistoryScopeModel(model) && this.saveButton) {
+            const progress = model.exportProgress;
+            setVisible(this.saveButton, progress == undefined);
+            setVisible(this.exportButton, progress != undefined);
+            setText(this.exportText, progress ?? "");
         }
         this.updateScale();
     }
@@ -884,22 +999,32 @@ export class ScopeToolbar {
 
     updateScale() {
         const time = this.scopeCanvas.scale.time;
-        setText(this.divText, time > 0 ? `${formatTime(time)}/div` : "");
+        setText(
+            this.divText,
+            time > 0
+                ? `${this.history ? formatDuration(time) : formatTime(time)}/div`
+                : ""
+        );
     }
 
     updateStatus() {
+        const model = this.model;
+        const live = isLiveScopeModel(model);
         if (
-            !isLiveScopeModel(this.model) ||
+            !(live || isHistoryScopeModel(model)) ||
             !this.connectionStatus ||
             !this.statusSection
         ) {
             return;
         }
-        const model = this.model;
         const status = model.getConnectionStatus();
         setText(this.connectionStatus, status.text);
         setClass(this.connectionStatus, "text-danger", status.error);
         setVisible(this.connectionStatus, status.text != "");
+        if (!live) {
+            setVisible(this.statusSection, status.text != "");
+            return;
+        }
         this.samplesError.update(model.samplesError);
         setText(
             this.droppedText,
@@ -914,6 +1039,160 @@ export class ScopeToolbar {
                 this.samplesError.element
             ].some(element => element.style.display != "none")
         );
+    }
+}
+
+// The sections of the history in the toolbar: the start of the time window,
+// its length, back to the newest values, the period of the points drawn; the
+// event before and after, the types of events shown. A recording has all of it
+// shown first, so no start and no length to choose.
+class HistoryToolbarSections {
+    elements: HTMLElement[];
+    private startInput: HTMLInputElement;
+    private rangeChip;
+    private newestButton: HTMLButtonElement;
+    private resolutionText = h("span", {
+        className: "EezStudio_Scope_Muted"
+    });
+
+    constructor(
+        private model: HistoryScopeModel,
+        divText: HTMLElement
+    ) {
+        this.startInput = h("input", {
+            type: "datetime-local",
+            step: "1",
+            title: "The date and time at the left end of the plot"
+        });
+        this.startInput.addEventListener("change", () => {
+            const time = new Date(this.startInput.value).getTime() / 1000;
+            if (isFinite(time)) {
+                model.showFrom(time);
+            } else {
+                this.updateStart(true);
+            }
+        });
+        // typed or chosen: now the time shown again
+        this.startInput.addEventListener("blur", () => this.updateStart(true));
+
+        this.rangeChip = createChipSelect<number>(
+            "Range",
+            "The time shown",
+            span => model.setRange(span || undefined)
+        );
+        this.newestButton = chipButton(
+            ICONS.arrowRight,
+            "Newest",
+            "Show the newest values and follow them",
+            () => model.follow()
+        );
+        const typesButton = chipButton(
+            ICONS.eye,
+            "Types",
+            "The types of events shown",
+            () =>
+                PopupMenu.show(typesButton, () =>
+                    model.eventTypes.map(({ type, label, color }) => {
+                        const hidden = model.isEventTypeHidden(type);
+                        return {
+                            label,
+                            color,
+                            checked: !hidden,
+                            keepOpen: true,
+                            onClick: () =>
+                                model.setEventTypeHidden(type, !hidden)
+                        };
+                    })
+                )
+        );
+        this.elements = [
+            toolbarSection(
+                ...(model.recording
+                    ? []
+                    : [
+                          groupLabel("From"),
+                          h(
+                              "span",
+                              {
+                                  className:
+                                      "EezStudio_Scope_Chip EezStudio_Scope_InputChip"
+                              },
+                              this.startInput
+                          ),
+                          this.rangeChip.element
+                      ]),
+                this.newestButton,
+                divText,
+                this.resolutionText
+            ),
+            toolbarSection(
+                groupLabel("Events"),
+                ghostButton(
+                    ICONS.arrowLeft,
+                    "The event before (the one selected, or the last one before the end of the time shown)",
+                    () => model.goToEvent(-1)
+                ),
+                ghostButton(
+                    ICONS.arrowRight,
+                    "The event after (the one selected, or the first one after the start of the time shown)",
+                    () => model.goToEvent(1)
+                ),
+                typesButton
+            )
+        ];
+    }
+
+    private updateStart(force: boolean) {
+        if (!force && document.activeElement == this.startInput) {
+            return;
+        }
+        const { start } = this.model.getTimeWindow();
+        const value = formatDateTime(Math.floor(start)).replace(" ", "T");
+        if (this.startInput.value != value) {
+            this.startInput.value = value;
+        }
+    }
+
+    update() {
+        const model = this.model;
+        this.updateStart(false);
+
+        // the ranges to choose, with the one shown if it is another one
+        const span = model.scopeViewSpan;
+        const options = HISTORY_RANGES.map(range => ({
+            value: range,
+            label: formatDuration(range)
+        }));
+        if (span != undefined && !HISTORY_RANGES.includes(span)) {
+            options.unshift({ value: span, label: formatDuration(span) });
+        }
+        this.rangeChip.setOptions([...options, { value: 0, label: "All" }]);
+        this.rangeChip.setValue(span ?? 0);
+
+        setClass(this.newestButton, "active", model.isFollowing);
+        setVisible(this.newestButton, model.recording?.isRunning !== false);
+        const resolution = model.getResolution();
+        let text = "";
+        if (resolution) {
+            const { period, shortest, samples } = resolution;
+            const format = (value: number) =>
+                samples
+                    ? formatRate(+(1 / value).toPrecision(3))
+                    : formatDuration(+value.toPrecision(2));
+            // the smaller number first
+            const [first, last] = samples
+                ? [format(period), format(shortest)]
+                : [format(shortest), format(period)];
+            text =
+                (first == last ? first : `${first} – ${last}`) +
+                (samples ? "" : " points");
+        }
+        setText(this.resolutionText, text);
+        this.resolutionText.title = resolution
+            ? resolution.samples
+                ? "Every recorded sample of the time shown is loaded"
+                : "A point is the minimum, the maximum and the average of this time"
+            : "";
     }
 }
 
@@ -979,7 +1258,7 @@ export class ScopeChannels {
         }
         this.key = key;
         this.cards = traces.map(trace => this.createCard(trace));
-        if (model.isLive) {
+        if (canChangeChannels(model)) {
             this.element.replaceChildren(
                 ...this.cards.map(card => card.element),
                 this.addButton
@@ -1098,7 +1377,9 @@ export class ScopeChannels {
                     (trace.hidden ? " hidden-trace" : "") +
                     (missing ? " missing" : ""),
                 title: missing
-                    ? (trace as any).slot == HOST_SLOT
+                    ? isHistoryScopeModel(model)
+                        ? "The history doesn't have this field"
+                        : (trace as any).slot == HOST_SLOT
                         ? "The instrument doesn't have this sampled field"
                         : "The module in the slot doesn't have this sampled field"
                     : trace.details
@@ -1285,14 +1566,14 @@ export class ScopeChannels {
             });
         }
 
-        if (live) {
+        if (canChangeChannels(model)) {
             items.push(
                 { type: "separator" },
                 {
                     label: "Remove channel",
                     icon: ICONS.trash,
                     danger: true,
-                    onClick: () => live.removeTrace(trace)
+                    onClick: () => model.removeTrace(trace)
                 }
             );
         }
@@ -1301,6 +1582,9 @@ export class ScopeChannels {
 
     // the sampled fields not shown yet, by slot
     private getAddItems(): MenuItem[] {
+        if (isHistoryScopeModel(this.model)) {
+            return getHistoryFieldItems(this.model);
+        }
         if (!isLiveScopeModel(this.model)) {
             return [];
         }
@@ -1358,6 +1642,28 @@ export class ScopeChannels {
         }
         return items;
     }
+}
+
+// the recorded fields not shown yet, by module
+function getHistoryFieldItems(model: HistoryScopeModel): MenuItem[] {
+    if (model.traces.length >= model.maxTraces) {
+        return [
+            { label: `At most ${model.maxTraces} channels`, disabled: true }
+        ];
+    }
+    const groups = model.getAvailableFields();
+    if (groups.length == 0) {
+        return [{ label: "No more recorded fields", disabled: true }];
+    }
+    return groups.flatMap(({ title, fields }, i): MenuItem[] => [
+        ...(i > 0 ? [{ type: "separator" as const }] : []),
+        { type: "header", label: title },
+        ...fields.map(field => ({
+            label: field.label,
+            title: field.name,
+            onClick: () => model.addTrace(field.key)
+        }))
+    ]);
 }
 
 // the item of the measurements help at the end of their menus
@@ -1615,13 +1921,14 @@ export class ScopeSidePanel {
         // time
         const full = model.scopeSpan;
         const viewSpan = model.scopeViewSpan;
+        const format = isHistoryScopeModel(model) ? formatDuration : formatTime;
         setText(
             this.timeText,
             viewSpan == undefined
-                ? `Showing whole span · ${formatTime(full)}`
+                ? `Showing whole span · ${format(full)}`
                 : viewSpan >= full * 0.999
-                  ? `Moved · whole span ${formatTime(full)}`
-                  : `Zoomed · ${formatTime(viewSpan)} of ${formatTime(full)}`
+                  ? `Moved · whole span ${format(full)}`
+                  : `Zoomed · ${format(viewSpan)} of ${format(full)}`
         );
         this.showAllButton.disabled = viewSpan == undefined;
 
@@ -1960,10 +2267,10 @@ export class ScopeMarkerBar {
 
         if (settings.scopeMarkersX) {
             add("X1", "The time of the marker X1", "", values =>
-                formatMarkerTime(values.x1, true)
+                this.scopeCanvas.formatTimePosition(values.x1)
             );
             add("X2", "The time of the marker X2", "", values =>
-                formatMarkerTime(values.x2, true)
+                this.scopeCanvas.formatTimePosition(values.x2)
             );
             add("ΔX", "X2 − X1", "", values =>
                 formatMarkerTime(values.x2 - values.x1, false)

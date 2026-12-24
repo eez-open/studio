@@ -31,6 +31,8 @@ import {
 import {
     hasBB3ModuleFieldChannel,
     isBB3ModuleField,
+    isBB3ModuleFieldProduct,
+    isBB3ModuleFieldProductAllowed,
     isBB3ModuleFieldSampledType,
     isBB3ModuleFieldTrace,
     isBB3ModuleFieldTraceAllowed
@@ -55,7 +57,9 @@ export const BB3_MODULE_FIELD_ELEMENT_PROPERTIES = [
     "bb3ModuleFieldTrackingRole",
     "bb3ModuleFieldCoupling",
     "bb3ModuleFieldTrace",
-    "bb3ModuleFieldTracePoints"
+    "bb3ModuleFieldTracePoints",
+    "bb3ModuleFieldProduct",
+    "bb3ModuleFieldSetValue"
 ] as const;
 
 export type BB3ModuleFieldElementProperty =
@@ -85,6 +89,8 @@ export interface BB3ModuleField {
     bb3ModuleFieldCoupling: string | undefined;
     bb3ModuleFieldTrace: boolean | undefined;
     bb3ModuleFieldTracePoints: number | undefined;
+    bb3ModuleFieldProduct: string | undefined;
+    bb3ModuleFieldSetValue: boolean | undefined;
     // a field of a group: the group variable, undefined for a variable outside
     // a group (the field is the variable)
     group?: Variable;
@@ -104,6 +110,7 @@ export interface BB3ModuleFieldRuleValues {
     bb3ModuleFieldMaxSampleRate: number | undefined;
     bb3ModuleFieldTrackingRole: string | undefined;
     bb3ModuleFieldTrace: boolean | undefined;
+    bb3ModuleFieldProduct: string | undefined;
 }
 
 // A module field property the field doesn't use with these values (e.g. the
@@ -116,6 +123,7 @@ export function isBB3ModuleFieldPropertyUnused(
     const traceOn = isBB3ModuleFieldTrace(field);
     const sampledUnused = !isBB3ModuleFieldSampledType(field.type) || traceOn;
     const sampledOn = !sampledUnused && !!field.bb3ModuleFieldSampled;
+    const productOn = isBB3ModuleFieldProduct(field);
 
     switch (propertyName) {
         case "bb3ModuleFieldUnit":
@@ -131,13 +139,17 @@ export function isBB3ModuleFieldPropertyUnused(
         case "bb3ModuleFieldMaxSampleRate":
             return sampledUnused || !field.bb3ModuleFieldSampled;
         case "bb3ModuleFieldLabel":
-            return !sampledOn;
+            return !sampledOn && !productOn;
         case "bb3ModuleFieldColor":
-            return !sampledOn && !traceOn;
+            return !sampledOn && !traceOn && !productOn;
         case "bb3ModuleFieldTrace":
             return !isBB3ModuleFieldTraceAllowed(field);
         case "bb3ModuleFieldTracePoints":
             return !traceOn;
+        case "bb3ModuleFieldProduct":
+            return !isBB3ModuleFieldProductAllowed(field);
+        case "bb3ModuleFieldSetValue":
+            return sampledOn || traceOn || productOn;
         case "bb3ModuleFieldBits":
             return !sampledOn || !isIntegerType(field.type);
         case "bb3ModuleFieldChannel":

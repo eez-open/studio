@@ -34,6 +34,8 @@ export interface EditorBuildOptions {
 }
 
 const WIDGET_FLAG_GROW = 1 << 6;
+const WIDGET_FLAG_FIT_WIDTH = 1 << 10;
+const WIDGET_FLAG_FIT_HEIGHT = 1 << 11;
 const PIN_TO_LEFT = 1;
 const PIN_TO_RIGHT = 2;
 const PIN_TO_TOP = 4;
@@ -51,6 +53,15 @@ function getListItemSize(
     const content = getScrollContentSize(list);
     const designSize = horizontal ? content.width : content.height;
     if (size == designSize || designSize <= 0) {
+        return itemSize;
+    }
+
+    if (
+        list instanceof ProjectEditor.ListWidgetClass &&
+        (list.getLayoutFlags() &
+            (horizontal ? WIDGET_FLAG_FIT_WIDTH : WIDGET_FLAG_FIT_HEIGHT)) !=
+            0
+    ) {
         return itemSize;
     }
 

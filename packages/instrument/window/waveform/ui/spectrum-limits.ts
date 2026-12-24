@@ -17,6 +17,9 @@
 // watt, at most the limits of class A; above 600 W the limits of class A;
 // none up to 75 W.
 //
+// BB3+ has the same analysis in C++. After a change here run
+// tests/bb3plus/make-analysis-vectors.mjs, the unit tests of BB3+ compare the results.
+//
 // Only type imports: spectrum.test.mjs runs this file in Node.
 
 import type { SpectrumResult } from "instrument/window/waveform/ui/spectrum";

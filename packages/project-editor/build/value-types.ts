@@ -33,7 +33,7 @@ export const FLOW_VALUE_TYPE_POINTER = 29;
 export const FLOW_VALUE_TYPE_RESERVED = 30;
 export const FLOW_VALUE_TYPE_IP_ADDRESS = 31;
 export const FLOW_VALUE_TYPE_TIME_ZONE = 32;
-export const FLOW_VALUE_TYPE_YT_DATA_GET_VALUE_FUNCTION_POINTER = 33;
+export const FLOW_VALUE_TYPE_RESERVED_33 = 33;
 export const FLOW_VALUE_TYPE_WIDGET = 34;
 export const FLOW_VALUE_TYPE_JSON = 35;
 export const FLOW_VALUE_TYPE_JSON_MEMBER_VALUE = 36;
@@ -76,7 +76,7 @@ export const basicFlowValueTypes: ValueType[] = [
     "_t9" as any, // FLOW_VALUE_TYPE_RESERVED: 30
     "_t10" as any, // FLOW_VALUE_TYPE_IP_ADDRESS: 31
     "_t11" as any, // FLOW_VALUE_TYPE_TIME_ZONE: 32
-    "_t12" as any, // FLOW_VALUE_TYPE_YT_DATA_GET_VALUE_FUNCTION_POINTER: 33
+    "_t12" as any, // FLOW_VALUE_TYPE_RESERVED_33: 33
     "widget", // FLOW_VALUE_TYPE_WIDGET: 34
     "json", // FLOW_VALUE_TYPE_JSON: 35
     "_t13" as any, // FLOW_VALUE_TYPE_JSON_MEMBER_VALUE: 36

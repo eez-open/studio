@@ -1,27 +1,12 @@
-// The dialogs of the Files view: a question (delete), the names that are
-// already there (replace or skip).
+// The dialogs of the Files view: the names that are already there (replace or
+// skip).
 
 import { h, showModal } from "instrument/bb3plus/components/dom";
+import { dialogButton } from "instrument/window/waveform/ui/dialogs";
 import type { ConflictPolicy } from "instrument/bb3plus/files";
 
 // how many names a dialog lists, then "and n more"
 const MAX_NAMES_LISTED = 8;
-
-export function dialogButton(
-    label: string,
-    className: string,
-    onclick?: () => void
-) {
-    return h(
-        "button",
-        {
-            type: "button",
-            className: `btn ${className}`,
-            onclick
-        },
-        label
-    );
-}
 
 // a list of the names, at most MAX_NAMES_LISTED
 export function namesList(names: string[]) {
@@ -38,34 +23,6 @@ export function namesList(names: string[]) {
               )
             : null
     );
-}
-
-// The question with Cancel and the OK button: true for OK.
-export function confirmDialog(
-    title: string,
-    content: (HTMLElement | string)[],
-    okLabel: string,
-    danger: boolean
-) {
-    return new Promise<boolean>(resolve => {
-        let result = false;
-        const ok = dialogButton(
-            okLabel,
-            danger ? "btn-danger" : "btn-primary",
-            () => {
-                result = true;
-                close();
-            }
-        );
-        const close = showModal(
-            title,
-            h("div", { className: "modal-body" }, ...content),
-            "",
-            [dialogButton("Cancel", "btn-secondary", () => close()), ok],
-            () => resolve(result)
-        );
-        setTimeout(() => ok.focus(), 0);
-    });
 }
 
 // The names already in the destination: replace them (a folder: what is in

@@ -280,6 +280,8 @@ function getPropertyInfoForUserProperty(
               userProperty.type
           );
 
+    propertyInfo.expressionObject = parent;
+
     const onSelect = propertyInfo.onSelect!;
 
     propertyInfo.onSelect = async (

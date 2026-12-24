@@ -50,6 +50,8 @@ import {
     FLOW_ITERATOR_INDEX_VARIABLE
 } from "project-editor/features/variable/defs";
 import { parseIdentifier } from "project-editor/flow/expression";
+import { attachExpressionCompletion } from "project-editor/flow/expression/ExpressionCompletion";
+import { getExpressionScope } from "project-editor/flow/expression/completion";
 import { namedExpressionSignature } from "project-editor/flow/expression/named-expression";
 import {
     FONT_TAG_REGEX,
@@ -381,6 +383,7 @@ const SelectItemDialog = observer(
         expressionBuilderState: ExpressionBuilderState;
 
         autorunDispose: any;
+        disposeExpressionCompletion: (() => void) | undefined;
 
         constructor(props: any) {
             super(props);
@@ -467,6 +470,16 @@ const SelectItemDialog = observer(
                 this.textarea.style.height = textareaHeight;
             }
 
+            this.disposeExpressionCompletion = attachExpressionCompletion(
+                this.textarea,
+                () =>
+                    getExpressionScope(
+                        this.context.project,
+                        this.props.object,
+                        this.props.propertyInfo
+                    )
+            );
+
             this.textarea.focus();
 
             this.skipInitialSelectEvent = true;
@@ -509,6 +522,8 @@ const SelectItemDialog = observer(
             this.expressionBuilderState.unmount();
 
             this.autorunDispose();
+
+            this.disposeExpressionCompletion?.();
         }
 
         onOkEnabled = () => {

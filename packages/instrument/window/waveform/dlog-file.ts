@@ -70,7 +70,11 @@ export enum Unit {
     UNIT_MILLI_AMPER_PP,
     UNIT_MICRO_AMPER_PP,
     UNIT_MICRO_SECOND,
-    UNIT_NANO_SECOND
+    UNIT_NANO_SECOND,
+    UNIT_AMPER_HOUR,
+    UNIT_MILLI_AMPER_HOUR,
+    UNIT_WATT_HOUR,
+    UNIT_MILLI_WATT_HOUR
 }
 
 // Special axis unit code in FIELD_ID_VIEW_Y_AXIS for the digital bits plot

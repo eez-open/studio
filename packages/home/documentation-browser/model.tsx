@@ -59,8 +59,7 @@ import { flagsGroup, statesGroup } from "project-editor/lvgl/widgets/Base";
 import {
     AppViewWidget,
     CanvasWidget,
-    ListGraphWidget,
-    YTGraphWidget
+    ListGraphWidget
 } from "project-editor/flow/components/widgets/eez-gui";
 import {
     LVGL_FLAG_CODES,
@@ -448,8 +447,6 @@ class Model {
                 componentClass.objectClass.classInfo ==
                     AppViewWidget.classInfo ||
                 componentClass.objectClass.classInfo ==
-                    YTGraphWidget.classInfo ||
-                componentClass.objectClass.classInfo ==
                     CanvasWidget.classInfo ||
                 componentClass.objectClass.classInfo ==
                     ListGraphWidget.classInfo ||
@@ -563,7 +560,7 @@ class Model {
             }
 
             // Some components are enabled only for some projects of a type
-            // (e.g. YTChartWidget only for DIB module projects), which can't be
+            // (e.g. ChartWidget only for BB3 module projects), which can't be
             // decided without a project. Such EEZ-GUI widgets are documented
             // as EEZ-GUI components and anything else is left out, because a
             // component must belong to at least one project type here.

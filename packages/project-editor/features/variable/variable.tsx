@@ -116,6 +116,8 @@ import {
     getBB3ModuleFieldItemLabels,
     isBB3ModuleField,
     isBB3ModuleFieldSampledType,
+    getBB3ModuleFieldProductFields,
+    isBB3ModuleFieldProduct,
     isBB3ModuleFieldTrace
 } from "project-editor/features/variable/bb3-module-field-unit";
 import {
@@ -504,7 +506,8 @@ export function makeBB3ModuleFieldProperties(): PropertyInfo[] {
                     bb3ModuleFieldSampled: object.bb3ModuleFieldSampled,
                 bb3ModuleFieldMaxSampleRate: object.bb3ModuleFieldMaxSampleRate,
                 bb3ModuleFieldTrackingRole: object.bb3ModuleFieldTrackingRole,
-                bb3ModuleFieldTrace: object.bb3ModuleFieldTrace
+                bb3ModuleFieldTrace: object.bb3ModuleFieldTrace,
+                bb3ModuleFieldProduct: object.bb3ModuleFieldProduct
             },
             propertyName
         );
@@ -623,7 +626,7 @@ export function makeBB3ModuleFieldProperties(): PropertyInfo[] {
         },
         {
             name: "bb3ModuleFieldTrace",
-            displayName: "Trace (drawn by the ScopeChart widget)",
+            displayName: "Trace (drawn by the Chart widget)",
             type: PropertyType.Boolean,
             checkboxStyleSwitch: true,
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
@@ -636,6 +639,22 @@ export function makeBB3ModuleFieldProperties(): PropertyInfo[] {
             isOptional: true,
             propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
             disabled: disabled("bb3ModuleFieldTracePoints")
+        },
+        {
+            name: "bb3ModuleFieldProduct",
+            displayName: "Product of two sampled fields (e.g. u.mon, i.mon)",
+            type: PropertyType.String,
+            isOptional: true,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: disabled("bb3ModuleFieldProduct")
+        },
+        {
+            name: "bb3ModuleFieldSetValue",
+            displayName: "Set value (its changes are in the history)",
+            type: PropertyType.Boolean,
+            checkboxStyleSwitch: true,
+            propertyGridGroup: bb3ModuleFieldPropertyGridGroup,
+            disabled: disabled("bb3ModuleFieldSetValue")
         }
     ];
 }
@@ -726,6 +745,10 @@ function checkBB3ModuleFieldProperties(
         checkBB3ModuleFieldTrace(field, report, checkColor);
     }
 
+    if (isBB3ModuleFieldProduct(field)) {
+        checkBB3ModuleFieldProduct(project, field, report, checkColor);
+    }
+
     if (
         field.bb3ModuleFieldMin != undefined &&
         field.bb3ModuleFieldMax != undefined &&
@@ -733,6 +756,39 @@ function checkBB3ModuleFieldProperties(
     ) {
         report(`BB3 module field min is greater than max`, "bb3ModuleFieldMin");
     }
+}
+
+// the checks of the two fields of a product field, and of its Label, Color and
+// Channel
+function checkBB3ModuleFieldProduct(
+    project: Project,
+    field: BB3ModuleField,
+    report: BB3ModuleFieldReport,
+    checkColor: (messages: IMessage[]) => void
+) {
+    const names = getBB3ModuleFieldProductFields(field.bb3ModuleFieldProduct);
+    if (!names) {
+        report(
+            "A product needs the names of two fields, separated by a comma",
+            "bb3ModuleFieldProduct"
+        );
+    }
+    for (const name of names ?? []) {
+        const factor = project.bb3ModuleMetadata?.bb3ModuleFields.find(
+            other => other.name == name
+        );
+        if (
+            !factor ||
+            factor.type != "float" ||
+            !isBB3ModuleFieldSampledOnInField(factor)
+        ) {
+            report(
+                `"${name}" is not a sampled float field`,
+                "bb3ModuleFieldProduct"
+            );
+        }
+    }
+    checkBB3ModuleFieldSampled(project, field, report, checkColor);
 }
 
 // the checks of the Label, Color, Bits and Channel of a sampled field
@@ -767,7 +823,7 @@ function checkBB3ModuleFieldSampled(
             );
             if (same) {
                 report(
-                    `Another sampled field of channel ${
+                    `Another field of channel ${
                         field.bb3ModuleFieldChannel ?? "(not set)"
                     } has the label "${same}"`,
                     "bb3ModuleFieldLabel"
@@ -806,8 +862,8 @@ function checkBB3ModuleFieldSampled(
     }
 }
 
-// the sampled fields of the project whose labels must differ from the labels
-// of the field: the other sampled fields of the same module channel
+// The labels that must differ from the labels of the field: of the other
+// sampled and product fields of the same module channel
 function getBB3ModuleFieldLabelsOfChannel(
     project: Project,
     field: BB3ModuleField
@@ -816,7 +872,8 @@ function getBB3ModuleFieldLabelsOfChannel(
     for (const other of project.bb3ModuleMetadata?.bb3ModuleFields ?? []) {
         if (
             other.name != field.name &&
-            isBB3ModuleFieldSampledOnInField(other) &&
+            (isBB3ModuleFieldSampledOnInField(other) ||
+                isBB3ModuleFieldProduct(other)) &&
             other.bb3ModuleFieldChannel == field.bb3ModuleFieldChannel
         ) {
             for (const label of getBB3ModuleFieldItemLabels(other)) {
@@ -1005,6 +1062,8 @@ export class BB3ModuleFieldValue extends EezObject {
     bb3ModuleFieldCoupling: string | undefined;
     bb3ModuleFieldTrace: boolean | undefined;
     bb3ModuleFieldTracePoints: number | undefined;
+    bb3ModuleFieldProduct: string | undefined;
+    bb3ModuleFieldSetValue: boolean | undefined;
 
     static classInfo: ClassInfo = {
         properties: [
@@ -1017,9 +1076,12 @@ export class BB3ModuleFieldValue extends EezObject {
                 type:
                     name == "persistent" ||
                     name == "bb3ModuleFieldSampled" ||
-                    name == "bb3ModuleFieldTrace"
+                    name == "bb3ModuleFieldTrace" ||
+                    name == "bb3ModuleFieldSetValue"
                         ? PropertyType.Boolean
-                        : name == "defaultValue" || name == "bb3ModuleFieldLabel"
+                        : name == "defaultValue" ||
+                          name == "bb3ModuleFieldLabel" ||
+                          name == "bb3ModuleFieldProduct"
                         ? PropertyType.String
                         : name == "bb3ModuleFieldColor"
                         ? PropertyType.ThemedColor
@@ -1055,7 +1117,9 @@ export class BB3ModuleFieldValue extends EezObject {
             bb3ModuleFieldTrackingRole: observable,
             bb3ModuleFieldCoupling: observable,
             bb3ModuleFieldTrace: observable,
-            bb3ModuleFieldTracePoints: observable
+            bb3ModuleFieldTracePoints: observable,
+            bb3ModuleFieldProduct: observable,
+            bb3ModuleFieldSetValue: observable
         });
     }
 }
@@ -1120,6 +1184,8 @@ export class Variable extends EezObject {
     // sets the value to the number of the capture it shows
     bb3ModuleFieldTrace: boolean | undefined;
     bb3ModuleFieldTracePoints: number | undefined;
+    bb3ModuleFieldProduct: string | undefined;
+    bb3ModuleFieldSetValue: boolean | undefined;
     // a group: the module field properties set per field (the others come
     // from the members of the structure, for an array of a scalar from the
     // variable)
@@ -1175,6 +1241,8 @@ export class Variable extends EezObject {
             bb3ModuleFieldCoupling: observable,
             bb3ModuleFieldTrace: observable,
             bb3ModuleFieldTracePoints: observable,
+            bb3ModuleFieldProduct: observable,
+            bb3ModuleFieldSetValue: observable,
             bb3ModuleFieldValues: observable,
             bb3ScriptLabel: observable,
             bb3ScriptUnit: observable,
@@ -2254,6 +2322,8 @@ export class StructureField extends EezObject implements IStructureField {
     bb3ModuleFieldCoupling: string | undefined;
     bb3ModuleFieldTrace: boolean | undefined;
     bb3ModuleFieldTracePoints: number | undefined;
+    bb3ModuleFieldProduct: string | undefined;
+    bb3ModuleFieldSetValue: boolean | undefined;
 
     static classInfo: ClassInfo = {
         properties: [
@@ -2436,7 +2506,9 @@ export class StructureField extends EezObject implements IStructureField {
             bb3ModuleFieldUpdatePeriod: observable,
             bb3ModuleFieldCoupling: observable,
             bb3ModuleFieldTrace: observable,
-            bb3ModuleFieldTracePoints: observable
+            bb3ModuleFieldTracePoints: observable,
+            bb3ModuleFieldProduct: observable,
+            bb3ModuleFieldSetValue: observable
         });
     }
 }
@@ -2912,6 +2984,8 @@ export class NamedExpression extends EezObject implements INamedExpression {
                 // for the search, find usages and rename
                 expressionType: "any",
                 flowProperty: "input",
+                expressionParameterNames: (namedExpression: NamedExpression) =>
+                    namedExpression.parameterNames,
                 monospaceFont: true
             }
         ],

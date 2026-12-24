@@ -14,6 +14,9 @@
 // The average starts again when the bins change (the sample rate, the
 // samples analysed) and by reset (an option, Run).
 //
+// BB3+ has the same analysis in C++. After a change here run
+// tests/bb3plus/make-analysis-vectors.mjs, the unit tests of BB3+ compare the results.
+//
 // Only type imports: spectrum.test.mjs runs this file in Node.
 
 import type { SpectrumResult, Harmonic } from "instrument/window/waveform/ui/spectrum";

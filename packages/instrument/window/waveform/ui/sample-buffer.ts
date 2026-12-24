@@ -47,14 +47,20 @@ const TIMES_PERIOD_TOLERANCE = 0.01;
 // blocks of a level at each end
 const BLOCK_SIZES = [8, 64, 512, 4096, 32768];
 
-// The top and the base of getStats: the most common value of the upper and
-// of the lower half of the range (a histogram of STATS_BINS bins, the
-// average of the samples of the fullest bin and its neighbors) if that bin
-// has at least STATS_FLAT_RATIO times the average count of the bins of its
-// half (a flat top or base, also with noise); else the maximum and the
-// minimum (a sine, a triangle).
+// The top and the base of getStats: the level of the upper and of the lower
+// half of the range where the signal is the longest time (a histogram of
+// STATS_BINS bins, the average of the samples of the fullest bin and its
+// neighbors) if that bin has at least STATS_FLAT_RATIO times the average time
+// of the bins of its half (a flat top or base, also with noise) and more than
+// STATS_PEAK_RATIO times the time of the outermost bin; else the maximum and the
+// minimum (a sine, a triangle). Also the maximum and the minimum if the two
+// levels are closer than STATS_MIN_AMPLITUDE of the range: then both are the
+// noise around one level in the middle, from which the signal goes up and
+// down (the current of a rectifier).
 const STATS_BINS = 256;
 const STATS_FLAT_RATIO = 4;
+const STATS_PEAK_RATIO = 2;
+const STATS_MIN_AMPLITUDE = 0.2;
 
 // The edges of getStats, parts of the amplitude above the base: from below
 // the low level to above the high level is a rising edge (the noise between
@@ -103,46 +109,6 @@ export interface SampleStats {
     negativeDuty: number;
 }
 
-// The level of the histogram bins from to to - 1 (see STATS_BINS), extreme
-// (the maximum or the minimum) if the half has no flat level or its fullest
-// bin is the outermost one (a sine has the most samples at its peaks; a flat
-// level there is the extreme value anyway).
-function getHistogramLevel(
-    counts: Float64Array,
-    sums: Float64Array,
-    from: number,
-    to: number,
-    outermost: number,
-    extreme: number
-) {
-    let mode = from;
-    let total = 0;
-    for (let i = from; i < to; i++) {
-        total += counts[i];
-        if (counts[i] > counts[mode]) {
-            mode = i;
-        }
-    }
-    if (
-        total == 0 ||
-        mode == outermost ||
-        counts[mode] < (STATS_FLAT_RATIO * total) / (to - from)
-    ) {
-        return extreme;
-    }
-    let count = 0;
-    let sum = 0;
-    for (
-        let i = Math.max(from, mode - 1);
-        i <= Math.min(to - 1, mode + 1);
-        i++
-    ) {
-        count += counts[i];
-        sum += sums[i];
-    }
-    return sum / count;
-}
-
 // The passes of getStats over a part of the samples, each a small loop (the
 // JIT makes them fast): the count and the sums of the values minus shift
 // (fewer digits lost for the AC RMS of a small ripple on a large value), the
@@ -186,39 +152,103 @@ class StatsSums {
     }
 }
 
-function addToHistogram(
-    data: Float32Array,
-    begin: number,
-    end: number,
-    min: number,
-    scale: number,
-    counts: Float64Array,
-    sums: Float64Array,
-    gaps: boolean
-) {
-    const last = counts.length - 1;
-    if (!gaps) {
+// The time of the signal in each bin (see STATS_BINS), in samples: between
+// two samples it is a straight line. The samples alone are not enough: with
+// e.g. 20 samples in each period a sine has only 10 values, and each of them
+// looks like a flat level.
+class Histogram {
+    private counts = new Float64Array(STATS_BINS);
+    private sums = new Float64Array(STATS_BINS);
+    private times = new Float64Array(STATS_BINS);
+    // the time in the bins that a line crosses completely, as the difference
+    // to the bin before
+    private crossed = new Float64Array(STATS_BINS + 1);
+    private min: number;
+    private scale: number;
+    // the sample before, in bins; NaN at the start and after a gap
+    private previous = NaN;
+
+    constructor(min: number, max: number) {
+        this.min = min;
+        this.scale = STATS_BINS / (max - min);
+    }
+
+    // gaps: the samples can have NaN
+    add(data: Float32Array, begin: number, end: number, gaps: boolean) {
+        const { counts, sums, times, crossed, min, scale } = this;
+        let previous = this.previous;
         for (let index = begin; index < end; index++) {
             const value = data[index];
-            let bin = ((value - min) * scale) | 0;
-            if (bin > last) {
-                bin = last;
+            if (gaps && value != value) {
+                previous = NaN;
+                continue;
             }
+            const position = (value - min) * scale;
+            const bin = Math.min(position | 0, STATS_BINS - 1);
             counts[bin]++;
             sums[bin] += value;
+            if (previous == previous) {
+                const previousBin = Math.min(previous | 0, STATS_BINS - 1);
+                if (bin == previousBin) {
+                    times[bin]++;
+                } else {
+                    const isUp = position > previous;
+                    const low = isUp ? previous : position;
+                    const high = isUp ? position : previous;
+                    const lowBin = isUp ? previousBin : bin;
+                    const highBin = isUp ? bin : previousBin;
+                    const time = 1 / (high - low);
+                    times[lowBin] += (lowBin + 1 - low) * time;
+                    times[highBin] += (high - highBin) * time;
+                    crossed[lowBin + 1] += time;
+                    crossed[highBin] -= time;
+                }
+            }
+            previous = position;
         }
-        return;
+        this.previous = previous;
     }
-    for (let index = begin; index < end; index++) {
-        const value = data[index];
-        if (value == value) {
-            let bin = ((value - min) * scale) | 0;
-            if (bin > last) {
-                bin = last;
-            }
-            counts[bin]++;
-            sums[bin] += value;
+
+    // after the last add
+    finish() {
+        let time = 0;
+        for (let i = 0; i < STATS_BINS; i++) {
+            time += this.crossed[i];
+            this.times[i] += time;
         }
+    }
+
+    // The level of the bins from to to - 1, extreme (the maximum or the
+    // minimum) if there is no flat one or the signal is about as long in the
+    // outermost bin (a sine is the longest time at its peaks; a flat level
+    // there is the extreme value anyway).
+    getLevel(from: number, to: number, outermost: number, extreme: number) {
+        const { counts, sums, times } = this;
+        let mode = from;
+        let total = 0;
+        for (let i = from; i < to; i++) {
+            total += times[i];
+            if (times[i] > times[mode]) {
+                mode = i;
+            }
+        }
+        if (
+            times[mode] <= STATS_PEAK_RATIO * times[outermost] ||
+            times[mode] < (STATS_FLAT_RATIO * total) / (to - from)
+        ) {
+            return extreme;
+        }
+        let count = 0;
+        let sum = 0;
+        for (
+            let i = Math.max(from, mode - 1);
+            i <= Math.min(to - 1, mode + 1);
+            i++
+        ) {
+            count += counts[i];
+            sum += sums[i];
+        }
+        return count > 0 ? sum / count : extreme;
     }
 }
 
@@ -1435,30 +1465,18 @@ export class SampleBuffer {
             stats.amplitude = 0;
             return stats;
         }
-        const binCounts = new Float64Array(STATS_BINS);
-        const binSums = new Float64Array(STATS_BINS);
+        const histogram = new Histogram(min, max);
         for (const [begin, end] of parts) {
-            addToHistogram(
-                data,
-                begin,
-                end,
-                min,
-                STATS_BINS / (max - min),
-                binCounts,
-                binSums,
-                sums.gaps
-            );
+            histogram.add(data, begin, end, sums.gaps);
         }
+        histogram.finish();
         const half = STATS_BINS / 2;
-        const top = getHistogramLevel(
-            binCounts,
-            binSums,
-            half,
-            STATS_BINS,
-            STATS_BINS - 1,
-            max
-        );
-        const base = getHistogramLevel(binCounts, binSums, 0, half, 0, min);
+        let top = histogram.getLevel(half, STATS_BINS, STATS_BINS - 1, max);
+        let base = histogram.getLevel(0, half, 0, min);
+        if (top - base < STATS_MIN_AMPLITUDE * (max - min)) {
+            top = max;
+            base = min;
+        }
         const amplitude = top - base;
         stats.top = top;
         stats.base = base;
@@ -1518,8 +1536,9 @@ export class SampleBuffer {
     }
 
     // The newest samples kept with a time from tFrom to tTo, at most
-    // maxCount (NaN for a gap): their values, the time of the first one and
-    // the count of all the samples of the window; undefined if none.
+    // maxCount (NaN for a gap): their values, the time of the first one, the
+    // seconds between them and the count of all the samples of the window;
+    // undefined if none.
     getNewestSamples(tFrom: number, tTo: number, maxCount: number) {
         const window = this.getWindow(tFrom, tTo);
         if (!window) {
@@ -1535,6 +1554,7 @@ export class SampleBuffer {
         return {
             values,
             firstTime: this.getTime(first),
+            period: this.period,
             windowCount: window.last - window.first + 1
         };
     }

@@ -1,6 +1,6 @@
 // Tests of the pins of a bit field in the scope samples
 // (packages/instrument/window/waveform/ui/sample-buffer.ts getWindowBits, run as
-// TypeScript by Node 23.6+):
+// TypeScript by Node 23.6+), and of the measurements:
 //     node --test "tests/bb3plus/*.test.mjs"
 
 import { test } from "node:test";
@@ -259,4 +259,35 @@ test("bit field: few samples are the samples, not columns", () => {
     assert.equal(points.values.length, 102);
     assert.deepEqual(points.values, Array.from(values.subarray(99, 201)));
     assert.deepEqual(points.ands, []);
+});
+
+test("measurements: pulses up and down from a noisy middle", () => {
+    // as the current of a rectifier: 50 Hz, 200 samples in a period
+    const next = random(3);
+    const values = Float32Array.from({ length: 10000 }, (_, n) => {
+        const sine = Math.sin((2 * Math.PI * n) / 200);
+        return Math.sign(sine) * Math.max(Math.abs(sine) - 0.8, 0) + (next() - 0.5) * 0.002;
+    });
+    const buffer = new SampleBuffer();
+    buffer.setSpan(10);
+    buffer.add(1, 0, 1e-4, values, 1);
+    const stats = buffer.getStats(-1e9, 1e9, { levels: true, edges: true });
+    assert.equal(stats.top, stats.max);
+    assert.equal(stats.base, stats.min);
+    assert.ok(Math.abs(stats.frequency - 50) < 0.1, `${stats.frequency}`);
+});
+
+test("measurements: a sine with a few samples in each period has no flat top", () => {
+    for (const samplesInPeriod of [8, 10, 16, 20, 32, 40, 64, 100]) {
+        const values = Float32Array.from({ length: 4000 }, (_, n) =>
+            Math.sin((2 * Math.PI * (n + 0.3)) / samplesInPeriod)
+        );
+        const buffer = new SampleBuffer();
+        buffer.setSpan(10);
+        buffer.add(1, 0, 1e-3, values, 1);
+        const stats = buffer.getStats(-1e9, 1e9, { levels: true, edges: true });
+        const text = `${samplesInPeriod}: ${stats.base} - ${stats.top}, ${stats.positiveDuty} %`;
+        assert.ok(stats.max - stats.top < 0.06 && stats.base - stats.min < 0.06, text);
+        assert.ok(Math.abs(stats.positiveDuty - 50) < 1.5, text);
+    }
 });

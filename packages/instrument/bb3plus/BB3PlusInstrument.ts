@@ -28,6 +28,7 @@ import {
     FRAME_SAMPLES_RANGE,
     FRAME_DISPLAY,
     FRAME_SAMPLES_TIME,
+    FRAME_HISTORY_DATA,
     parseScpiDone,
     parseDropped,
     parseSamples,
@@ -81,6 +82,14 @@ import {
 } from "instrument/window/waveform/ui/spectrum-average";
 import { LimitClass, LIMIT_CLASSES } from "instrument/window/waveform/ui/spectrum-limits";
 import { BB3PlusFiles } from "instrument/bb3plus/files";
+import {
+    HistoryModel,
+    HistorySettings,
+    getFieldKey
+} from "instrument/bb3plus/HistoryModel";
+import { RecordingModel } from "instrument/bb3plus/RecordingModel";
+import { RecordingsModel } from "instrument/bb3plus/RecordingsModel";
+import { parseHistoryData } from "instrument/bb3plus/history-data";
 import { FileSortColumn, countLineFeeds } from "instrument/bb3plus/files-model";
 
 const DEFAULT_RATE = 10000;
@@ -147,6 +156,8 @@ export type BB3PlusChange =
     | "scope"
     | "display"
     | "files";
+
+export type ScopeMode = "live" | "history" | "recordings";
 
 // the output and the errors of the input sent with sendData; closed: the
 // connection closed before all of it was executed
@@ -396,6 +407,8 @@ interface Settings {
     scopeMarkerPositions: ScopeMarkerPositions;
     scopeMarkerTrace: string;
     scopeSpectrum: ScopeSpectrumSettings;
+    // the history of the Scope view, undefined until something is changed
+    scopeHistory: HistorySettings | undefined;
     displayFps: number;
     displayZoom: DisplayZoom;
     // the Display view doesn't send the input to BB3+
@@ -583,6 +596,14 @@ export class BB3PlusInstrument implements LiveScopeModel {
     // the Display views shown, the display is subscribed while there is one
     private displayViewers = 0;
 
+    // what the Scope view shows (the models are made when they are shown the
+    // first time)
+    scopeMode: ScopeMode = "live";
+    private historyModel: HistoryModel | undefined;
+    private recordingsModel: RecordingsModel | undefined;
+    // the recording shown in the mode "recordings", undefined: their list
+    openedRecording: RecordingModel | undefined;
+
     // the files of the storage, for the Files view
     files: BB3PlusFiles;
 
@@ -625,6 +646,7 @@ export class BB3PlusInstrument implements LiveScopeModel {
                 if (darkTheme != this.darkTheme) {
                     this.darkTheme = darkTheme;
                     this.updateTraceLooks();
+                    this.forEachHistory(model => model.setDarkTheme(darkTheme));
                     this.emit("scope");
                     // the slot colors
                     this.emit("fields");
@@ -652,6 +674,8 @@ export class BB3PlusInstrument implements LiveScopeModel {
         }
         this.disposers = [];
         this.files.terminate();
+        this.forEachHistory(model => model.terminate());
+        this.recordingsModel?.terminate();
         this.disconnectPush();
         if (this.updateTimer) {
             clearTimeout(this.updateTimer);
@@ -797,6 +821,10 @@ export class BB3PlusInstrument implements LiveScopeModel {
                 ? saved.displayZoom
                 : "fit",
             displayViewOnly: saved.displayViewOnly === true,
+            scopeHistory:
+                saved.scopeHistory && typeof saved.scopeHistory == "object"
+                    ? saved.scopeHistory
+                    : undefined,
             displayDocked: saved.displayDocked === true,
             displayDockWidth:
                 saved.displayDockWidth >= DISPLAY_DOCK_MIN_WIDTH &&
@@ -840,6 +868,101 @@ export class BB3PlusInstrument implements LiveScopeModel {
             this.saveTimer = undefined;
             this.saveSettings();
         }, SAVE_SETTINGS_DELAY);
+    }
+
+    get history() {
+        if (!this.historyModel) {
+            const model = new HistoryModel(this, this.settings.scopeHistory);
+            model.onEdit(() => {
+                this.settings.scopeHistory = model.getSettings();
+                this.settingsChanged();
+            });
+            this.on("status", () => model.onHostStatusChange());
+            this.historyModel = model;
+        }
+        return this.historyModel;
+    }
+
+    get recordings() {
+        if (!this.recordingsModel) {
+            const model = new RecordingsModel(this);
+            this.on("status", () => model.onHostStatusChange());
+            this.recordingsModel = model;
+        }
+        return this.recordingsModel;
+    }
+
+    // the history and the opened recording
+    private forEachHistory(callback: (model: HistoryModel) => void) {
+        for (const model of [this.historyModel, this.openedRecording]) {
+            if (model) {
+                callback(model);
+            }
+        }
+    }
+
+    setScopeMode(mode: ScopeMode) {
+        this.scopeMode = mode;
+        this.emit("scope");
+    }
+
+    async openRecording(id: number) {
+        const { recording, columns } = await this.recordings.load(id);
+        this.setOpenedRecording(
+            new RecordingModel(
+                this,
+                this.history.getSettings(),
+                recording,
+                columns
+            )
+        );
+        this.setScopeMode("recordings");
+    }
+
+    closeRecording() {
+        this.setOpenedRecording(undefined);
+        this.emit("scope");
+    }
+
+    private setOpenedRecording(model: RecordingModel | undefined) {
+        this.removeRecordingListener?.();
+        this.openedRecording?.terminate();
+        this.openedRecording = model;
+        this.removeRecordingListener =
+            model && this.on("status", () => model.onHostStatusChange());
+    }
+
+    private removeRecordingListener: (() => void) | undefined;
+
+    // the time of the recording, with some more on both sides, in the history
+    async showRecordingInHistory(id: number) {
+        const { recording, columns } = await this.recordings.load(id);
+        const { from, to } = recording;
+        const margin = (to - from) / 4;
+        await this.history.showFields(
+            from - margin,
+            to + margin,
+            columns.map(({ source, name }) => getFieldKey(source, name))
+        );
+        this.setScopeMode("history");
+    }
+
+    getHistoryTime() {
+        return this.history.getHistoryTime();
+    }
+
+    addBookmark(text: string, time: number) {
+        return this.history.addBookmark(text, time);
+    }
+
+    // the times of the samples are performance.now(), in seconds
+    async continueInHistory(start: number, end: number) {
+        const sentTime = performance.now();
+        const historyTime = await this.getHistoryTime();
+        const offset =
+            historyTime - (sentTime + performance.now()) / 2 / 1000;
+        await this.history.showLiveWindow(start + offset, end + offset);
+        this.setScopeMode("history");
     }
 
     setLogLevel(level: number) {
@@ -987,6 +1110,7 @@ export class BB3PlusInstrument implements LiveScopeModel {
             });
         }
         this.pending = [];
+        this.forEachHistory(model => model.onDisconnected());
         this.subscribedLogLevel = 0;
         this.subscribedFieldsInterval = 0;
         this.subscribedDisplayFps = 0;
@@ -1101,6 +1225,7 @@ export class BB3PlusInstrument implements LiveScopeModel {
             const slot = this.fields.applyCatalog(payload.toString("utf8"));
             if (slot != -1) {
                 this.onCatalog(slot);
+                this.forEachHistory(model => model.onHostCatalogChange());
             }
             this.fieldsChanged = true;
             this.scheduleUpdate();
@@ -1114,6 +1239,11 @@ export class BB3PlusInstrument implements LiveScopeModel {
             this.onSamples(payload);
         } else if (type == FRAME_SAMPLES_TIME) {
             this.onSamplesTime(payload);
+        } else if (type == FRAME_HISTORY_DATA) {
+            const data = parseHistoryData(payload);
+            if (data) {
+                this.forEachHistory(model => model.onHistoryData(data));
+            }
         } else if (type == FRAME_DISPLAY) {
             this.display.apply(payload);
             this.emit("display");

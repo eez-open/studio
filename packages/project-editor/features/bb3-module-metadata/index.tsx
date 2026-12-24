@@ -33,9 +33,11 @@ import {
 import {
     BB3_MODULE_FIELD_MAX_BITS,
     hasBB3ModuleFieldChannel,
+    getBB3ModuleFieldProductFields,
     getBB3ModuleFieldTrackingRoleValue,
     getBB3ModuleFieldUnitValue,
     isBB3ModuleField,
+    isBB3ModuleFieldProduct,
     isBB3ModuleFieldSampled,
     isBB3ModuleFieldTrace
 } from "project-editor/features/variable/bb3-module-field-unit";
@@ -54,6 +56,7 @@ import {
     BB3_MODULE_FIELD_FLAG_COUPLING_FROM_LEADER,
     BB3_MODULE_FIELD_FLAG_COUPLING_FROM_FOLLOWER,
     BB3_MODULE_FIELD_FLAG_TRACE,
+    BB3_MODULE_FIELD_FLAG_SET_VALUE,
     SCPI_DEFAULT_TIMEOUT_MS,
     SCPI_PARAM_FLAG_CALIBRATION_PASSWORD,
     SCPI_PARAM_FLAG_LIST,
@@ -75,6 +78,10 @@ import {
     getWireTypeMask
 } from "project-editor/features/scpi/scpi-wire";
 
+import {
+    BB3ModuleHistoryRule,
+    getBB3ModuleHistoryRuleFields
+} from "project-editor/features/bb3-module-metadata/history-rule";
 import { getBB3ModulePageContractMessages } from "project-editor/features/bb3-module-metadata/bb3-module-contract";
 
 const DEFAULT_SCPI_MAX_MESSAGE_SIZE = 1024;
@@ -107,6 +114,9 @@ export class BB3ModuleMetadata extends EezObject {
     couplingSplitRails: boolean;
     couplingParallel: boolean;
     couplingSeries: boolean;
+    // the rules BB3+ records the detail of the history by, until the user
+    // changes them
+    historyRules: BB3ModuleHistoryRule[] | undefined;
 
     static classInfo: ClassInfo = {
         properties: [
@@ -170,6 +180,16 @@ export class BB3ModuleMetadata extends EezObject {
                 displayName: "Coupling: series",
                 type: PropertyType.Boolean,
                 checkboxStyleSwitch: true
+            },
+            {
+                name: "historyRules",
+                displayName: "History rules",
+                type: PropertyType.Array,
+                typeClass: BB3ModuleHistoryRule,
+                isOptional: true,
+                partOfNavigation: false,
+                enumerable: false,
+                defaultValue: []
             }
         ],
         defaultValue: {
@@ -301,7 +321,8 @@ export class BB3ModuleMetadata extends EezObject {
             couplingCommonGround: observable,
             couplingSplitRails: observable,
             couplingParallel: observable,
-            couplingSeries: observable
+            couplingSeries: observable,
+            historyRules: observable
         });
     }
 
@@ -366,10 +387,13 @@ registerClass("BB3ModuleMetadata", BB3ModuleMetadata);
 // BB3+). BB3+ starts a module only if it is the number BB3+ knows
 // (MODULE_METADATA_VERSION in bb3/module/module-metadata.h): add one when one
 // of them changes.
-export const BB3_MODULE_METADATA_VERSION = 8;
+export const BB3_MODULE_METADATA_VERSION = 10;
 
 // the color of a field without one (TRANSPARENT_COLOR_INDEX of eez-framework)
 const BB3_MODULE_FIELD_NO_COLOR = 0xffff;
+
+// productFields of a field that is not a product (MODULE_FIELD_NO_PRODUCT)
+const BB3_MODULE_FIELD_NO_PRODUCT = 0xffff;
 
 // size of the field value on the wire and in the BB3+ copy, 0 for a type
 // that is not supported (the project check reports it)
@@ -391,7 +415,9 @@ export function writeBB3ModuleMetadata(
     // becomes a custom color of the assets, and the colors are written before
     // the field records
     const fieldColors = metadata.bb3ModuleFields.map(variable =>
-        (isBB3ModuleFieldSampled(variable) || isBB3ModuleFieldTrace(variable)) &&
+        (isBB3ModuleFieldSampled(variable) ||
+            isBB3ModuleFieldProduct(variable) ||
+            isBB3ModuleFieldTrace(variable)) &&
         variable.bb3ModuleFieldColor
             ? getColorIndex(variable.bb3ModuleFieldColor)
             : BB3_MODULE_FIELD_NO_COLOR
@@ -416,6 +442,7 @@ export function writeBB3ModuleMetadata(
         dataBuffer.writeArray(metadata.bb3ModuleFields, (variable, fieldIndex) => {
             const sampled = isBB3ModuleFieldSampled(variable);
             const trace = isBB3ModuleFieldTrace(variable);
+            const product = isBB3ModuleFieldProduct(variable);
 
             // valueType
             dataBuffer.writeUint16(getValueType(variable.type as ValueType));
@@ -431,10 +458,13 @@ export function writeBB3ModuleMetadata(
                     (variable.bb3ModuleFieldCoupling == "follower"
                         ? BB3_MODULE_FIELD_FLAG_COUPLING_FROM_FOLLOWER
                         : 0) |
-                    (trace ? BB3_MODULE_FIELD_FLAG_TRACE : 0)
+                    (trace ? BB3_MODULE_FIELD_FLAG_TRACE : 0) |
+                    (variable.bb3ModuleFieldSetValue && !sampled && !trace && !product
+                        ? BB3_MODULE_FIELD_FLAG_SET_VALUE
+                        : 0)
             );
-            // channel: the module channel of a sampled field or a field with
-            // a tracking role
+            // channel: the module channel of a sampled field, a product field
+            // or a field with a tracking role
             dataBuffer.writeUint8(
                 hasBB3ModuleFieldChannel(variable)
                     ? variable.bb3ModuleFieldChannel ?? 0
@@ -450,9 +480,9 @@ export function writeBB3ModuleMetadata(
 
             // name
             dataBuffer.writeStringPtr(variable.name);
-            // label: the name of a sampled field in BB3+ and in its views,
-            // empty for the other fields
-            dataBuffer.writeStringPtr(sampled ? variable.bb3ModuleFieldLabel ?? "" : "");
+            // label: the name of a sampled or product field in BB3+ and in its
+            // views, empty for the other fields
+            dataBuffer.writeStringPtr(sampled || product ? variable.bb3ModuleFieldLabel ?? "" : "");
 
             // unit
             dataBuffer.writeUint16(getBB3ModuleFieldUnitValue(variable.bb3ModuleFieldUnit));
@@ -481,14 +511,26 @@ export function writeBB3ModuleMetadata(
                     : 0;
             dataBuffer.writeFloat(resolution);
 
-            // color: the color of a sampled field or a trace, the index in
-            // the assets as the widgets have it
+            // color: the color of a sampled field, a product field or a
+            // trace, the index in the assets as the widgets have it
             dataBuffer.writeUint16(fieldColors[fieldIndex]);
             // tracePoints: the number of points of a trace, 0 for the other
             // fields
             dataBuffer.writeUint16(
                 trace ? variable.bb3ModuleFieldTracePoints ?? 0 : 0
             );
+            // productFields: the indexes of the two fields of a product field
+            const names = product
+                ? getBB3ModuleFieldProductFields(variable.bb3ModuleFieldProduct)
+                : undefined;
+            for (let i = 0; i < 2; i++) {
+                const index = names
+                    ? metadata.getBB3ModuleFieldIndex(names[i])
+                    : -1;
+                dataBuffer.writeUint16(
+                    index >= 0 ? index : BB3_MODULE_FIELD_NO_PRODUCT
+                );
+            }
 
             offset += size;
         })
@@ -523,6 +565,23 @@ export function writeBB3ModuleMetadata(
                 dataBuffer.writeString(action.name);
             }
         );
+
+        // historyRules
+        dataBuffer.writeArray(metadata.historyRules ?? [], rule => {
+            // name
+            dataBuffer.writeStringPtr(rule.name);
+            // fields
+            dataBuffer.writeStringPtr(
+                getBB3ModuleHistoryRuleFields(rule.fields).join(",")
+            );
+            // condition
+            dataBuffer.writeStringPtr(rule.condition ?? "");
+            // period, before, after, keep (seconds)
+            dataBuffer.writeFloat(rule.period ?? 0);
+            dataBuffer.writeFloat(rule.before ?? 0);
+            dataBuffer.writeFloat(rule.after ?? 0);
+            dataBuffer.writeFloat(rule.keep ?? 0);
+        });
     });
 }
 

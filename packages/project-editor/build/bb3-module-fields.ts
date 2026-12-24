@@ -39,6 +39,7 @@ import { evalConstantExpression } from "project-editor/flow/expression";
 import { BB3_MODULE_METADATA_VERSION } from "project-editor/features/bb3-module-metadata";
 import {
     isBB3ModuleFieldSampled,
+    isBB3ModuleFieldProduct,
     isBB3ModuleFieldTrace
 } from "project-editor/features/variable/bb3-module-field-unit";
 import {
@@ -131,6 +132,9 @@ function getFieldComment(field: BB3ModuleField) {
     }
     if (isBB3ModuleFieldTrace(field)) {
         parts.push(`trace of ${field.bb3ModuleFieldTracePoints} points`);
+    }
+    if (isBB3ModuleFieldProduct(field)) {
+        parts.push(`the product of ${field.bb3ModuleFieldProduct}`);
     }
     return parts.join(", ");
 }

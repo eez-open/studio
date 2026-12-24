@@ -23,7 +23,13 @@ import {
     ScopeMarkerId,
     ScopeMarkerKind,
     ScopeMarkerPositions,
-    isLiveScopeModel
+    ScopeBuffer,
+    ScopeEvent,
+    HistoryScopeModel,
+    HistoryDlog,
+    hasDateAxis,
+    isLiveScopeModel,
+    isHistoryScopeModel
 } from "instrument/window/waveform/ui/scope-model";
 import {
     SampleBuffer,
@@ -31,9 +37,19 @@ import {
     BitPoints
 } from "instrument/window/waveform/ui/sample-buffer";
 import { getUnitName, formatNumber } from "instrument/window/waveform/ui/format";
-import { encodeDlog, DlogColumn } from "instrument/window/waveform/ui/dlog-writer";
+import {
+    encodeDlog,
+    updateDlogMeta,
+    DlogColumn,
+    DlogMetaPatch
+} from "instrument/window/waveform/ui/dlog-writer";
 import { getStatsOptions } from "instrument/window/waveform/ui/scope-measurements";
-import { h } from "instrument/window/waveform/ui/dom";
+import {
+    h,
+    setVisible,
+    svgIcon,
+    ICONS
+} from "instrument/window/waveform/ui/dom";
 import {
     Axis,
     Range,
@@ -56,12 +72,23 @@ import {
     formatMarkerValue
 } from "instrument/window/waveform/ui/scope-common";
 import {
+    formatDateTime,
+    formatDuration,
+    getDateTicks
+} from "instrument/window/waveform/ui/date-axis";
+import {
     ScopeToolbar,
     ScopeChannels,
     ScopeSidePanel,
     ScopeMarkerBar,
     ScopeMeasureBar
 } from "instrument/window/waveform/ui/scope-panels";
+import {
+    addBookmark,
+    chooseRange,
+    runAction,
+    showManageMenu
+} from "instrument/window/waveform/ui/history-actions";
 import { ScopeSpectrum } from "instrument/window/waveform/ui/spectrum-view";
 import {
     composeScreenshot,
@@ -71,6 +98,20 @@ import {
 const AXIS_WIDTH = 58;
 // the time labels and their unit under them
 const TIME_AXIS_HEIGHT = 34;
+// The lane of the events of the history between the plots and the time
+// labels: its height, the radius of an event, the events selected by a click
+// (px); the details show at most this many of them.
+const EVENT_LANE_HEIGHT = 20;
+const EVENT_RADIUS = 4;
+const EVENT_HIT_DISTANCE = 6;
+const EVENT_DETAILS_MAX = 6;
+// the band of a protected time range in the lane, and its opacity
+const PROTECTED_COLOR = "#1c7ed6";
+const PROTECTED_ALPHA = 0.22;
+
+// A stopped live view moved this much of the window past its oldest sample
+// goes on in the history.
+const HISTORY_PULL = 0.1;
 // above each plot: the titles of its axes
 const PLOT_GAP = 20;
 const TOP_MARGIN = 20;
@@ -174,6 +215,8 @@ const WHEEL_ZOOM = 1.25;
 // the shortest time window: this many samples of the fastest trace
 const MIN_VIEW_SAMPLES = 10;
 const MIN_VIEW_SPAN = 1e-5;
+// of the history: its times are UTC, a double has them to 0.2 us
+const MIN_HISTORY_VIEW_SPAN = 1e-4;
 
 // a mouse move shorter than this (px) is not a drag
 const DRAG_THRESHOLD = 4;
@@ -514,6 +557,9 @@ interface AxisLayout {
 interface Layout {
     plotLeft: number;
     plotRight: number;
+    plotsBottom: number;
+    // the lane of the events under it, undefined if there is none
+    eventLane: { top: number; bottom: number } | undefined;
     window: TimeWindow;
     plots: PlotLayout[];
     axes: AxisLayout[];
@@ -572,6 +618,8 @@ type Hit =
     | { kind: "position"; plot: PlotLayout; outside: boolean }
     | { kind: "marker"; marker: MarkerLayout; plot: PlotLayout }
     | { kind: "plot"; plot: PlotLayout }
+    // the lane of the events, none if there is none at the mouse
+    | { kind: "events"; events: ScopeEvent[] }
     | undefined;
 
 type Drag =
@@ -593,6 +641,8 @@ type Drag =
           movedTime: boolean;
           movedValues: boolean;
           before: ZoomState;
+          // the window wanted, before the oldest sample
+          older?: { start: number; end: number };
           // the scope was running, the drag stopped it (Esc runs it again)
           stopped: boolean;
       }
@@ -795,7 +845,19 @@ export class ScopeCanvas {
         axes: new Map()
     };
     private scaleKey = "";
+    // of the event selected in the lane
+    private eventDetails: EventDetails | undefined;
     onScaleChange: (() => void) | undefined;
+    // a click between the events of the history
+    onEventLaneClick: ((time: number) => void) | undefined;
+    // the time moved to before the oldest sample of the live view
+    onContinueInHistory: ((start: number, end: number) => void) | undefined;
+    private historyHint = h(
+        "div",
+        { className: "EezStudio_Scope_HistoryHint" },
+        svgIcon(ICONS.history, 15),
+        "Release to go on in the history"
+    );
 
     constructor(
         private model: ScopeModel,
@@ -810,6 +872,13 @@ export class ScopeCanvas {
             this.canvas
         );
         if (!options?.offscreen) {
+            if (isHistoryScopeModel(model)) {
+                this.eventDetails = new EventDetails(model);
+                this.container.append(this.eventDetails.element);
+            } else {
+                setVisible(this.historyHint, false);
+                this.container.append(this.historyHint);
+            }
             this.container.onpointerdown = (event: PointerEvent) =>
                 this.onPointerDown(event);
             this.container.onpointermove = (event: PointerEvent) =>
@@ -926,7 +995,7 @@ export class ScopeCanvas {
     bufferOf(
         trace: ScopeTrace,
         capture: ScopeCapture | undefined = this.getShownCapture()
-    ) {
+    ): ScopeBuffer {
         return capture
             ? (capture.buffers.get(trace) ?? EMPTY_BUFFER)
             : trace.buffer;
@@ -1006,6 +1075,10 @@ export class ScopeCanvas {
     }
 
     private getMinViewSpan() {
+        if (isHistoryScopeModel(this.model)) {
+            // the shorter it is, the more detail is loaded
+            return MIN_HISTORY_VIEW_SPAN;
+        }
         let period = 0;
         for (const trace of this.model.traces) {
             const tracePeriod = this.bufferOf(trace).period;
@@ -1100,6 +1173,13 @@ export class ScopeCanvas {
         const layout = this.layout;
         if (!layout) {
             return undefined;
+        }
+        const lane = layout.eventLane;
+        if (lane && y >= lane.top && y < lane.bottom) {
+            const events = this.getEventsAt(x, EVENT_HIT_DISTANCE);
+            return x >= layout.plotLeft && x <= layout.plotRight
+                ? { kind: "events", events }
+                : undefined;
         }
         // the plot under the mouse
         const plot =
@@ -1207,6 +1287,22 @@ export class ScopeCanvas {
         const { x, y } = this.getMousePosition(event);
         const hit = this.hitTest(x, y);
         if (!hit) {
+            return;
+        }
+        if (hit.kind == "events") {
+            if (isHistoryScopeModel(this.model) && event.button == 0) {
+                const selected = this.model.selectedEvent;
+                if (hit.events.length == 0 && !selected) {
+                    this.onEventLaneClick?.(this.xToTime(x));
+                } else {
+                    this.model.selectEvent(
+                        selected && hit.events.includes(selected)
+                            ? undefined
+                            : hit.events[0]
+                    );
+                }
+                event.preventDefault();
+            }
             return;
         }
         if (hit.kind == "axis") {
@@ -1342,6 +1438,7 @@ export class ScopeCanvas {
         }
         this.dragPointerId = undefined;
         this.container.style.cursor = "";
+        setVisible(this.historyHint, false);
         this.invalidate();
     }
 
@@ -1406,7 +1503,18 @@ export class ScopeCanvas {
                             : "ns-resize"
                         : hit?.kind == "plot"
                           ? "crosshair"
-                          : "";
+                          : hit?.kind == "events"
+                            ? hit.events.length > 0
+                                ? "pointer"
+                                : "copy"
+                            : "";
+            const title =
+                hit?.kind == "events" && hit.events.length == 0
+                    ? "Click to add a bookmark here"
+                    : "";
+            if (this.container.title != title) {
+                this.container.title = title;
+            }
             return;
         }
         this.invalidate();
@@ -1499,7 +1607,16 @@ export class ScopeCanvas {
                 const dt =
                     ((drag.x0 - x) / (layout.plotRight - layout.plotLeft)) *
                     drag.window.span;
-                this.setTimeWindow(drag.window.span, drag.window.end + dt);
+                const end = drag.window.end + dt;
+                this.setTimeWindow(drag.window.span, end);
+                const start = end - drag.window.span;
+                const { oldest } = this.getFullWindow(this.getShownCapture());
+                drag.older =
+                    this.onContinueInHistory &&
+                    start < oldest - HISTORY_PULL * drag.window.span
+                        ? { start, end }
+                        : undefined;
+                setVisible(this.historyHint, drag.older != undefined);
             }
             if (drag.movedValues || Math.abs(y - drag.y0) > DRAG_THRESHOLD) {
                 drag.movedValues = true;
@@ -1530,6 +1647,9 @@ export class ScopeCanvas {
                 this.model.scopeViewSpan,
                 undefined
             );
+        }
+        if (drag.kind == "move" && drag.older) {
+            this.onContinueInHistory?.(drag.older.start, drag.older.end);
         }
         if (drag.kind != "box") {
             return;
@@ -1588,7 +1708,7 @@ export class ScopeCanvas {
         if (hit?.kind == "axis") {
             this.model.resetScopeAxes([hit.axis.key]);
             this.growRanges.delete(hit.axis.key);
-        } else if (hit) {
+        } else if (hit && hit.kind != "events") {
             this.resetZoom();
         }
     }
@@ -1721,7 +1841,7 @@ export class ScopeCanvas {
                 range.min + (range.max - range.min) * MARKER_NEW_POSITIONS[i];
             positions[id] =
                 round > 0
-                    ? +(Math.round(value / round) * round).toPrecision(12)
+                    ? +(Math.round(value / round) * round).toPrecision(15)
                     : value;
         });
         return positions;
@@ -1816,7 +1936,10 @@ export class ScopeCanvas {
                 factor,
                 this.yToValue(hit.axis, hit.axis.plot, y)
             );
-        } else if (event.ctrlKey || event.metaKey) {
+        } else if (
+            (event.ctrlKey || event.metaKey) &&
+            hit.kind != "events"
+        ) {
             const plot = hit.plot;
             for (const axis of plot.axes) {
                 this.zoomAxis(axis, factor, this.yToValue(axis, plot, y));
@@ -1966,6 +2089,9 @@ export class ScopeCanvas {
         const live = isLiveScopeModel(model)
             ? model
             : undefined;
+        const history = isHistoryScopeModel(model)
+            ? model
+            : undefined;
         // the capture of the trigger shown in this frame
         const capture = live?.scopeShownCapture;
         if (showOverlays) {
@@ -2026,7 +2152,8 @@ export class ScopeCanvas {
 
         // the lower plot: the lanes, as high as they want with plots of
         // values (up to a part of the height), else all of it
-        const plotsBottom = height - TIME_AXIS_HEIGHT;
+        const plotsBottom =
+            height - TIME_AXIS_HEIGHT - (history ? EVENT_LANE_HEIGHT : 0);
         let analogBottom = plotsBottom;
         const lanes: Lane[] = [];
         if (lanePins.length > 0) {
@@ -2062,6 +2189,10 @@ export class ScopeCanvas {
 
         const timeToX = (time: number) =>
             plotLeft + ((time - start) / span) * plotWidth;
+
+        if (showOverlays) {
+            history?.setDrawnWindow(start, end, plotWidth * ratio);
+        }
 
         // the points of the window, the envelope columns on device pixels
         // (a column of the envelope is a pixel wide, see fillEnvelope); of
@@ -2104,6 +2235,10 @@ export class ScopeCanvas {
         const layout: Layout = {
             plotLeft,
             plotRight,
+            plotsBottom,
+            eventLane: history
+                ? { top: plotsBottom, bottom: plotsBottom + EVENT_LANE_HEIGHT }
+                : undefined,
             window: timeWindow,
             plots: [],
             axes: [],
@@ -2139,16 +2274,24 @@ export class ScopeCanvas {
                 : undefined;
 
         const timeCount = Math.max(2, plotWidth / 100);
-        const timeStep = getTickStep(
-            start - timeWindow.ref,
-            end - timeWindow.ref,
-            timeCount
-        );
-        const timeTicks = getTicksWithStep(
-            start - timeWindow.ref,
-            end - timeWindow.ref,
-            timeStep
-        );
+        // the history: dates and times
+        const dateTicks = hasDateAxis(model)
+            ? getDateTicks(start, end, timeCount)
+            : undefined;
+        const timeStep = dateTicks
+            ? dateTicks.step
+            : getTickStep(
+                  start - timeWindow.ref,
+                  end - timeWindow.ref,
+                  timeCount
+              );
+        const timeTicks = dateTicks
+            ? dateTicks.ticks.map(tick => tick.time - timeWindow.ref)
+            : getTicksWithStep(
+                  start - timeWindow.ref,
+                  end - timeWindow.ref,
+                  timeStep
+              );
         scale.time = timeStep;
 
         for (const plot of plots) {
@@ -2539,6 +2682,9 @@ export class ScopeCanvas {
         }
 
         if (showOverlays) {
+            if (history) {
+                this.drawEvents(ctx, layout, history, timeToX, colors);
+            }
             this.drawMarkers(ctx, layout, capture, textColor);
 
             this.layout = layout;
@@ -2554,27 +2700,34 @@ export class ScopeCanvas {
             )
         );
         const signed = timeTicks.some(tick => tick < 0);
+        const labelsTop =
+            plotsBottom + (layout.eventLane ? EVENT_LANE_HEIGHT : 0) + 5;
         ctx.fillStyle = mutedColor;
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
-        for (const tick of timeTicks) {
-            const label = withSign(
-                formatNumber(+(tick * timeUnit.scale).toPrecision(10), 4),
-                tick,
-                signed
-            );
+        timeTicks.forEach((tick, i) => {
+            const label = dateTicks
+                ? dateTicks.ticks[i].label
+                : withSign(
+                      formatNumber(
+                          +(tick * timeUnit.scale).toPrecision(10),
+                          4
+                      ),
+                      tick,
+                      signed
+                  );
             // inside the canvas
             const half = ctx.measureText(label).width / 2;
             const x = Math.min(
                 Math.max(timeToX(timeWindow.ref + tick), half + 2),
                 width - half - 2
             );
-            ctx.fillText(label, x, plotsBottom + 5);
-        }
+            ctx.fillText(label, x, labelsTop);
+        });
         ctx.fillText(
-            timeUnit.name,
+            dateTicks ? dateTicks.context : timeUnit.name,
             (plotLeft + plotRight) / 2,
-            plotsBottom + 19
+            labelsTop + 14
         );
 
         if (!showOverlays) {
@@ -2612,10 +2765,11 @@ export class ScopeCanvas {
             this.mouse &&
             this.mouse.x >= plotLeft &&
             this.mouse.x <= plotRight &&
+            !(history && this.mouse.y >= plotsBottom) &&
             traces.length > 0
         ) {
             // the values at the mouse (also with the markers)
-            this.drawReadout(ctx, layout, plots, points, textColor, height);
+            this.drawReadout(ctx, layout, plots, points, textColor);
         } else {
             // the next readout starts from the templates
             this.readoutWidths = undefined;
@@ -2760,14 +2914,17 @@ export class ScopeCanvas {
         layout: Layout,
         plots: DrawnPlot[],
         points: Map<ScopeTrace, TracePoints>,
-        textColor: string,
-        height: number
+        textColor: string
     ) {
-        const { plotLeft, plotRight, window: timeWindow } = layout;
+        const {
+            plotLeft,
+            plotRight,
+            plotsBottom,
+            window: timeWindow
+        } = layout;
         const mouseX = this.mouse!.x;
         const x = Math.round(mouseX) + 0.5;
         const time = this.xToTime(mouseX);
-        const plotsBottom = height - TIME_AXIS_HEIGHT;
 
         ctx.strokeStyle = textColor;
         ctx.globalAlpha = 0.7;
@@ -2813,7 +2970,10 @@ export class ScopeCanvas {
                         name: trace.name,
                         value: isNaN(value)
                             ? "-"
-                            : formatNumber(value, 6) + (unit ? " " + unit : ""),
+                            : (sample!.min != undefined
+                                  ? `${formatNumber(sample!.min, 5)} … ${formatNumber(sample!.max!, 5)}  avg ${formatNumber(value, 5)}`
+                                  : formatNumber(value, 6)) +
+                              (unit ? " " + unit : ""),
                         template:
                             READOUT_VALUE_TEMPLATE + (unit ? " " + unit : "")
                     });
@@ -2845,10 +3005,18 @@ export class ScopeCanvas {
                 ).getSampleAt(time, true);
                 const value = sample ? sample.value : NaN;
                 const state = isNaN(value) ? NaN : bitOf(value, lane.pin.bit);
+                // both in the time of the sample
+                const changes =
+                    sample?.min != undefined &&
+                    bitOf(sample.min, lane.pin.bit) != state;
                 rows.push({
                     trace: lane.trace,
                     name: lane.pin.name,
-                    value: isNaN(state) ? "-" : String(state),
+                    value: isNaN(state)
+                        ? "-"
+                        : changes
+                          ? "0, 1"
+                          : String(state),
                     template: READOUT_PIN_TEMPLATE
                 });
                 if (!isNaN(state)) {
@@ -2873,7 +3041,12 @@ export class ScopeCanvas {
         if (Math.abs(relative) < timeWindow.span * 1e-9) {
             relative = 0;
         }
-        const header = "t = " + withSign(formatTime(relative), relative, true);
+        const header = hasDateAxis(this.model)
+            ? formatDateTime(
+                  time,
+                  timeWindow.span / Math.max(1, plotRight - plotLeft)
+              )
+            : "t = " + withSign(formatTime(relative), relative, true);
         ctx.font = valueFont;
         let headerWidth = Math.max(
             ctx.measureText(header).width,
@@ -2955,6 +3128,123 @@ export class ScopeCanvas {
             ctx.fillText(row.value, boxX + boxWidth - padding, y);
         }
         ctx.font = FONT;
+    }
+
+    // the time of an X marker: of the history the date and time
+    formatTimePosition(position: number) {
+        const timeWindow = this.getTimeWindow();
+        return hasDateAxis(this.model) && isFinite(position)
+            ? formatDateTime(
+                  timeWindow.ref + position,
+                  timeWindow.span / 1000
+              )
+            : formatMarkerTime(position, true);
+    }
+
+    // the events drawn at most this far (px) from x, the nearest one first
+    private getEventsAt(x: number, distance: number) {
+        const layout = this.layout;
+        if (!layout || !isHistoryScopeModel(this.model)) {
+            return [];
+        }
+        const time = this.xToTime(x);
+        const maxTime =
+            (distance / (layout.plotRight - layout.plotLeft)) *
+            layout.window.span;
+        return this.model.events
+            .filter(event => Math.abs(event.time - time) <= maxTime)
+            .sort((a, b) => Math.abs(a.time - time) - Math.abs(b.time - time));
+    }
+
+    // The events of the history in their lane, one on another where they are
+    // close; the selected one with a line through the plots and its details.
+    private drawEvents(
+        ctx: CanvasRenderingContext2D,
+        layout: Layout,
+        history: HistoryScopeModel,
+        timeToX: (time: number) => number,
+        colors: { mutedColor: string; gridColor: string }
+    ) {
+        const { plotLeft, plotRight, eventLane } = layout;
+        if (!eventLane) {
+            return;
+        }
+        const y = Math.round((eventLane.top + eventLane.bottom) / 2) + 0.5;
+        ctx.save();
+        ctx.strokeStyle = colors.gridColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(plotLeft, y);
+        ctx.lineTo(plotRight, y);
+        ctx.stroke();
+        ctx.fillStyle = PROTECTED_COLOR;
+        ctx.globalAlpha = PROTECTED_ALPHA;
+        for (const range of history.protectedRanges) {
+            const x0 = clamp(timeToX(range.start), plotLeft, plotRight);
+            const x1 = clamp(timeToX(range.end), plotLeft, plotRight);
+            if (x1 > plotLeft && x0 < plotRight) {
+                ctx.fillRect(
+                    x0,
+                    eventLane.top + 2,
+                    Math.max(1, x1 - x0),
+                    eventLane.bottom - eventLane.top - 4
+                );
+            }
+        }
+        ctx.globalAlpha = 1;
+        ctx.font = FONT;
+        ctx.fillStyle = colors.mutedColor;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillText(
+            fitText(ctx, "Events", plotLeft - 10),
+            plotLeft - EVENT_RADIUS - 4,
+            y
+        );
+
+        const drawEvent = (event: ScopeEvent, radius: number) => {
+            ctx.fillStyle = event.color;
+            ctx.beginPath();
+            ctx.arc(timeToX(event.time), y, radius, 0, Math.PI * 2);
+            ctx.fill();
+        };
+        // one of a color at a pixel
+        const drawn = new Set<string>();
+        for (const event of history.events) {
+            const x = Math.round(timeToX(event.time));
+            const key = `${x} ${event.color}`;
+            if (x >= plotLeft && x <= plotRight && !drawn.has(key)) {
+                drawn.add(key);
+                drawEvent(event, EVENT_RADIUS);
+            }
+        }
+
+        const selected = history.selectedEvent;
+        const selectedX = selected ? timeToX(selected.time) : NaN;
+        if (selected && selectedX >= plotLeft && selectedX <= plotRight) {
+            const x = Math.round(selectedX) + 0.5;
+            ctx.strokeStyle = selected.color;
+            ctx.globalAlpha = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(x, layout.plots[0]?.top ?? eventLane.top);
+            ctx.lineTo(x, y);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+            drawEvent(selected, EVENT_RADIUS + 2);
+            // with the ones that can't be clicked apart from it
+            const close =
+                (EVENT_RADIUS / (plotRight - plotLeft)) * layout.window.span;
+            this.eventDetails?.show(
+                history.events.filter(
+                    event => Math.abs(event.time - selected.time) <= close
+                ),
+                selected,
+                selectedX
+            );
+        } else {
+            this.eventDetails?.hide();
+        }
+        ctx.restore();
     }
 
     // the bottom of the names of the X markers and of the time between them
@@ -3240,7 +3530,7 @@ export class ScopeCanvas {
         const timeTags = xMarkers
             .filter(marker => marker.inside)
             .map(marker => {
-                const text = formatMarkerTime(positions[marker.id], true);
+                const text = this.formatTimePosition(positions[marker.id]);
                 return {
                     marker,
                     text,
@@ -3420,6 +3710,13 @@ function placeApart(
     }
 }
 
+// "100 SPS", from a second on "1 min per point"
+function formatPeriodRate(period: number) {
+    return period < 1
+        ? formatRate(+(1 / period).toPrecision(3))
+        : `${formatDuration(period)} per point`;
+}
+
 // the text color on the color (#rgb or #rrggbb): dark on a light color,
 // else white
 function getContrastText(color: string) {
@@ -3487,6 +3784,183 @@ export function renderScopeThumbnail(
 // The scope: the toolbar (run, acquisition, trigger, markers, zoom), a card
 // per trace, the plot with the scales panel next to it, the markers strip,
 // the measure bar, the spectrum.
+// The details of the event selected in the lane of the events, and of the
+// ones at the same place, over the plot at it.
+class EventDetails {
+    element = h("div", { className: "EezStudio_Scope_EventDetails" });
+    private key = "";
+
+    constructor(private history: HistoryScopeModel) {
+        this.close = () => history.selectEvent(undefined);
+        // not a drag in the plot
+        for (const type of ["pointerdown", "wheel", "dblclick"]) {
+            this.element.addEventListener(type, event =>
+                event.stopPropagation()
+            );
+        }
+        this.hide();
+    }
+
+    private close: () => void;
+
+    // in a recording also as its time axis has it
+    private formatTime(time: number) {
+        const text = formatDateTime(time, 1e-3);
+        const { recording } = this.history;
+        const { ref } = this.history.getFullTimeWindow();
+        return recording
+            ? `${formatMarkerTime(time - ref, true)} · ${text}`
+            : text;
+    }
+
+    hide() {
+        setVisible(this.element, false);
+    }
+
+    show(events: ScopeEvent[], selected: ScopeEvent, x: number) {
+        const shown = events.includes(selected)
+            ? events
+            : [selected, ...events];
+        const key = JSON.stringify(
+            shown.map(event => [event.time, event.title, event.lines])
+        );
+        if (key != this.key) {
+            this.key = key;
+            // the selected one is always there
+            const first = clamp(
+                shown.indexOf(selected) - (EVENT_DETAILS_MAX >> 1),
+                0,
+                Math.max(0, shown.length - EVENT_DETAILS_MAX)
+            );
+            const listed = shown.slice(first, first + EVENT_DETAILS_MAX);
+            this.element.replaceChildren(
+                h(
+                    "button",
+                    {
+                        type: "button",
+                        className: "EezStudio_Scope_GhostButton close",
+                        title: "Close",
+                        onclick: () => this.close()
+                    },
+                    svgIcon(ICONS.close, 14)
+                ),
+                ...listed.map(event =>
+                    h(
+                        "div",
+                        {
+                            className:
+                                "event" + (event == selected ? " selected" : "")
+                        },
+                        h("span", {
+                            className: "dot",
+                            style: { backgroundColor: event.color }
+                        }),
+                        h(
+                            "div",
+                            null,
+                            h("div", { className: "title" }, event.title),
+                            ...event.lines.map(line => h("div", null, line)),
+                            event.action
+                                ? h(
+                                      "button",
+                                      {
+                                          type: "button",
+                                          className: "EezStudio_Scope_LinkButton",
+                                          onclick: () =>
+                                              void runAction(event.action!.run)
+                                      },
+                                      event.action.label
+                                  )
+                                : null,
+                            h(
+                                "div",
+                                { className: "time" },
+                                this.formatTime(event.time)
+                            )
+                        )
+                    )
+                ),
+                shown.length > listed.length
+                    ? h(
+                          "div",
+                          { className: "time" },
+                          `${shown.length - listed.length} more here, zoom in to see them`
+                      )
+                    : ""
+            );
+        }
+        setVisible(this.element, true);
+        const parent = this.element.parentElement;
+        if (parent) {
+            const width = this.element.offsetWidth;
+            const left =
+                x + 10 + width <= parent.clientWidth ? x + 10 : x - 10 - width;
+            this.element.style.left = `${Math.max(0, left)}px`;
+        }
+    }
+}
+
+// the DLOG file with its picture in the history of the instrument
+function logDlog(
+    instrumentId: string,
+    data: Buffer,
+    comment: string,
+    darkTheme: boolean
+) {
+    let thumbnail: Buffer | undefined;
+    try {
+        const thumbModel = new DlogChartModel(data, darkTheme);
+        thumbnail = renderScopeThumbnail(thumbModel, 800, 480);
+    } catch (err) {
+        console.error("Failed to render DLOG thumbnail:", err);
+    }
+
+    log(
+        activityLogStore,
+        {
+            oid: instrumentId,
+            type: "instrument/file-attachment",
+            message: JSON.stringify({
+                state: "success",
+                fileType: { ext: "dlog", mime: MIME_EEZ_DLOG },
+                dataLength: data.length,
+                note: JSON.stringify([{ insert: comment }]),
+                thumbnailTheme: darkTheme ? "dark" : "light"
+            }),
+            data,
+            thumbnail
+        },
+        { undoable: false }
+    );
+    notification.success("DLOG chart added to the history of the instrument");
+}
+
+// A part of the field history or a recording, patch: how the chart looks. A
+// recording keeps its own comment (or its name) in the file.
+export function logHistoryDlog(
+    instrumentId: string,
+    { data, recording, start, end, period, isReduced }: HistoryDlog,
+    patch: DlogMetaPatch,
+    darkTheme: boolean
+) {
+    const rate = formatPeriodRate(period);
+    const comment = `${recording ?? "Field history"}, ${formatDateTime(start, (end - start) / 1000)}, ${formatDuration(end - start)}, ${rate}`;
+    logDlog(
+        instrumentId,
+        updateDlogMeta(
+            data,
+            recording == undefined ? { ...patch, comment } : patch
+        ),
+        comment,
+        darkTheme
+    );
+    if (isReduced) {
+        notification.info(
+            `There are too many samples for a DLOG chart, it has their averages (${rate})`
+        );
+    }
+}
+
 export class ScopeView {
     element: HTMLElement;
     private disposers: (() => void)[] = [];
@@ -3508,7 +3982,11 @@ export class ScopeView {
     // performance.now() of the next measurements (see MEASURE_MAX_LOAD)
     private nextMeasureTime = 0;
 
-    constructor(public model: ScopeModel) {
+    // toolbarStart: an element in front of the toolbar
+    constructor(
+        public model: ScopeModel,
+        options?: { toolbarStart?: HTMLElement }
+    ) {
         this.element = h("div", {
             className:
                 "EezStudio_Scope_View EezStudio_Scope_Page EezStudio_Scope_Scope"
@@ -3530,13 +4008,32 @@ export class ScopeView {
         const live = isLiveScopeModel(model)
             ? model
             : undefined;
-        this.toolbar = new ScopeToolbar(model, this.scopeCanvas, {
-            addToHistory: live ? () => this.addDlogToHistory() : undefined,
-            addScreenshot: live
-                ? () => this.addScreenshotToHistory()
-                : undefined,
-            copyScreenshot: () => this.copyScreenshot()
-        });
+        const history = isHistoryScopeModel(model)
+            ? model
+            : undefined;
+        this.toolbar = new ScopeToolbar(
+            model,
+            this.scopeCanvas,
+            {
+                addToHistory: live
+                    ? () => this.addDlogToHistory()
+                    : history
+                      ? button => this.exportHistory(history, button)
+                      : undefined,
+                addScreenshot:
+                    live || history
+                        ? () => this.addScreenshotToHistory()
+                        : undefined,
+                copyScreenshot: () => this.copyScreenshot(),
+                addBookmark: model.addBookmark
+                    ? () => addBookmark(model)
+                    : undefined,
+                manageHistory: history && !history.recording
+                    ? button => showManageMenu(history, button)
+                    : undefined
+            },
+            options?.toolbarStart
+        );
         this.channels = new ScopeChannels(
             model,
             this.scopeCanvas,
@@ -3576,6 +4073,15 @@ export class ScopeView {
             this.measureBar.element,
             this.spectrum.element
         );
+
+        if (history) {
+            this.scopeCanvas.onEventLaneClick = time =>
+                addBookmark(history, time);
+        }
+        if (live?.continueInHistory) {
+            this.scopeCanvas.onContinueInHistory = (start, end) =>
+                runAction(() => live.continueInHistory!(start, end));
+        }
 
         // the steps of the grid: the time per division, the values per
         // division of the cards
@@ -3623,8 +4129,13 @@ export class ScopeView {
                 () => live.onStatusChange(() => this.scheduleStatusUpdate())
             );
         }
+        if (history) {
+            this.listenModel(
+                () => history.onStatusChange(() => this.scheduleStatusUpdate())
+            );
+        }
         this.update();
-        if (live) {
+        if (live || history) {
             this.toolbar.updateStatus();
         }
 
@@ -3672,6 +4183,9 @@ export class ScopeView {
             return;
         }
         this.visible = visible;
+        if (isHistoryScopeModel(this.model)) {
+            this.model.setShown(visible);
+        }
         if (visible) {
             const listeners = Array.from(this.pendingListeners);
             this.pendingListeners.clear();
@@ -3712,6 +4226,9 @@ export class ScopeView {
             disposer();
         }
         this.disposers = [];
+        if (this.visible && isHistoryScopeModel(this.model)) {
+            this.model.setShown(false);
+        }
     }
 
     // The measurements of the analog traces in the time window shown, again
@@ -3737,7 +4254,8 @@ export class ScopeView {
             traces.map(trace => [
                 trace.key,
                 this.scopeCanvas.bufferOf(trace, capture).getNewestTime(),
-                this.scopeCanvas.bufferOf(trace, capture).size
+                this.scopeCanvas.bufferOf(trace, capture).size,
+                this.scopeCanvas.bufferOf(trace, capture).revision
             ])
         ]);
         if (key == this.measureKey) {
@@ -3789,8 +4307,12 @@ export class ScopeView {
             }
         }
         const referenceBuffer = reference ? bufferOf(reference) : undefined;
-        const samples = referenceBuffer?.getSamples(start, end);
-        if (!reference || !referenceBuffer || !samples) {
+        if (!reference || !(referenceBuffer instanceof SampleBuffer)) {
+            notification.warn("No samples in the time shown");
+            return undefined;
+        }
+        const samples = referenceBuffer.getSamples(start, end);
+        if (!samples) {
             notification.warn("No samples in the time shown");
             return undefined;
         }
@@ -3878,7 +4400,96 @@ export class ScopeView {
             }
         });
 
-        // Capture active Scope View state (axes, markers, spectrum, display options)
+        const viewState = this.getDlogViewState(
+            traces,
+            traceToColumn,
+            firstTime
+        );
+
+        const comment = `Scope, ${formatRate(
+            Math.max(1, Math.round(1 / period))
+        )}, ${formatTime(count * period)}`;
+        // the sample times are performance.now() seconds
+        const startTime = Math.floor(
+            Date.now() / 1000 - (performance.now() / 1000 - firstTime)
+        );
+        logDlog(
+            model.instrument.id,
+            encodeDlog({
+                comment,
+                startTime,
+                period,
+                numRows: count,
+                columns,
+                viewState
+            }),
+            comment,
+            model.darkTheme
+        );
+    }
+
+    // of a recording all of it
+    private exportHistory(history: HistoryScopeModel, button: HTMLElement) {
+        const save = (start: number, end: number) =>
+            void runAction(() => this.exportToHistory(history, start, end));
+        if (history.recording) {
+            const { start, end } = history.getFullTimeWindow();
+            save(start, end);
+        } else {
+            chooseRange(history, button, save);
+        }
+    }
+
+    // The traces of the field history in the time range as a DLOG chart in
+    // the history of the instrument: BB3+ makes the file, with all samples.
+    private async exportToHistory(
+        history: HistoryScopeModel,
+        start: number,
+        end: number
+    ) {
+        const dlog = await history.exportDlog(start, end);
+        if (!dlog) {
+            return;
+        }
+        const traceToColumn = new Map<ScopeTrace, number>();
+        const columns = dlog.columns.map(({ trace, bit }, i) => {
+            if (!traceToColumn.has(trace)) {
+                traceToColumn.set(trace, i + 1);
+            }
+            const { customColor, hidden, measurements } = trace;
+            return bit != undefined
+                ? {
+                      hidden:
+                          hidden ||
+                          !trace.shownPins.some(pin => pin.bit == bit),
+                      customColor
+                  }
+                : { hidden, customColor, measurements };
+        });
+        logHistoryDlog(
+            history.instrument.id,
+            dlog,
+            {
+                columns,
+                viewState: this.getDlogViewState(
+                    Array.from(traceToColumn.keys()),
+                    traceToColumn,
+                    dlog.start
+                )
+            },
+            this.model.darkTheme
+        );
+    }
+
+    // The view as shown now for a DLOG chart with the traces in the columns
+    // (from 1), which starts at firstTime: the axes, the markers, the
+    // spectrum, the display options.
+    private getDlogViewState(
+        traces: ScopeTrace[],
+        traceToColumn: Map<ScopeTrace, number>,
+        firstTime: number
+    ): IDlogViewState {
+        const model = this.model;
         const s = model.settings;
         const viewAxes: IDlogViewAxisState[] = [];
         const activeAxes = getAxes(traces);
@@ -3916,7 +4527,7 @@ export class ScopeView {
         const specSource = model.scopeSpectrumSource;
         const specVolt = traces.find(t => t.key === spec.limitVoltage);
 
-        const viewState: IDlogViewState = {
+        return {
             alignAxes: s.scopeAlignAxes,
             showOptions: s.scopeShowOptions,
             channelColors: s.scopeChannelColors,
@@ -3962,54 +4573,6 @@ export class ScopeView {
                 limitPowerFactor: spec.limitPowerFactor
             }
         };
-
-        const comment = `Scope, ${formatRate(
-            Math.max(1, Math.round(1 / period))
-        )}, ${formatTime(count * period)}`;
-        // the sample times are performance.now() seconds
-        const startTime = Math.floor(
-            Date.now() / 1000 - (performance.now() / 1000 - firstTime)
-        );
-        const data = encodeDlog({
-            comment,
-            startTime,
-            period,
-            numRows: count,
-            columns,
-            viewState
-        });
-
-        let thumbnail: Buffer | undefined;
-        try {
-            const thumbModel = new DlogChartModel(
-                data,
-                model.darkTheme
-            );
-            thumbnail = renderScopeThumbnail(thumbModel, 800, 480);
-        } catch (err) {
-            console.error("Failed to render DLOG thumbnail:", err);
-        }
-
-        log(
-            activityLogStore,
-            {
-                oid: model.instrument.id,
-                type: "instrument/file-attachment",
-                message: JSON.stringify({
-                    state: "success",
-                    fileType: { ext: "dlog", mime: MIME_EEZ_DLOG },
-                    dataLength: data.length,
-                    note: JSON.stringify([{ insert: comment }]),
-                    thumbnailTheme: model.darkTheme
-                        ? "dark"
-                        : "light"
-                }),
-                data,
-                thumbnail
-            },
-            { undoable: false }
-        );
-        notification.success("DLOG chart added to the history");
     }
 
     // Ctrl+C (Edit > Copy fires the "copy" event on the focused element, or
@@ -4054,7 +4617,12 @@ export class ScopeView {
         const time = this.scopeCanvas.scale.time;
         const timeItems =
             time > 0
-                ? [{ label: "Time", value: `${formatTime(time)}/div` }]
+                ? [
+                      {
+                          label: "Time",
+                          value: `${isHistoryScopeModel(this.model) ? formatDuration(time) : formatTime(time)}/div`
+                      }
+                  ]
                 : [];
         return composeScreenshot(
             plot,
@@ -4088,16 +4656,20 @@ export class ScopeView {
     // its note.
     private async addScreenshotToHistory() {
         const model = this.model;
-        if (!isLiveScopeModel(model)) {
+        const history = isHistoryScopeModel(model);
+        if (!isLiveScopeModel(model) && !history) {
             return;
         }
         const data = await this.captureScreenshot();
         if (!data) {
             return;
         }
-        const comment = `Scope screenshot, ${formatRate(
-            model.settings.scopeRate
-        )}, ${formatTime(this.scopeCanvas.getTimeWindow().span)}`;
+        const { start, span } = this.scopeCanvas.getTimeWindow();
+        const comment = history
+            ? `${model.recording?.name ?? "Field history"}, ${formatDateTime(start, span / 1000)}, ${formatDuration(span)}`
+            : `Scope screenshot, ${formatRate(
+                  model.settings.scopeRate
+              )}, ${formatTime(span)}`;
         log(
             activityLogStore,
             {
@@ -4113,7 +4685,7 @@ export class ScopeView {
             },
             { undoable: false }
         );
-        notification.success("Screenshot added to the history");
+        notification.success("Screenshot added to the history of the instrument");
     }
 
     private update() {

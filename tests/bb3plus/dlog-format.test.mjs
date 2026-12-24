@@ -361,6 +361,52 @@ test("DlogChartModel groups bit pins, mutates state, and round-trips through toD
     assert.equal(reloaded.settings.scopeSpectrum.method, "fft");
 });
 
+test("the times of a chart with samples before its trigger are from the trigger, its markers in the file from the first sample", () => {
+    const numRows = 60;
+    const dlogBuf = encodeDlog({
+        comment: "Recording 2",
+        startTime: 1700000000,
+        period: 0.1,
+        numRows,
+        xRangeMin: -2,
+        xRangeMax: 4,
+        columns: [
+            {
+                unit: Unit.UNIT_VOLT,
+                bits: false,
+                rangeMin: 0,
+                rangeMax: 60,
+                label: "U",
+                values: Float32Array.from({ length: numRows }, (_, i) => i)
+            }
+        ],
+        viewState: {
+            markers: {
+                markersX: true,
+                markersY: false,
+                markerTraceColumn: 1,
+                x1: 1.5,
+                x2: 3,
+                y1: NaN,
+                y2: NaN
+            }
+        }
+    });
+    const model = new DlogChartModel(dlogBuf, true);
+    const { start, end, ref } = model.getFullTimeWindow();
+    assert.equal(start, -2);
+    assert.ok(Math.abs(end - 3.9) < 1e-5);
+    assert.equal(ref, 0);
+    assert.equal(model.settings.scopeMarkerPositions.x1, -0.5);
+    assert.equal(model.settings.scopeMarkerPositions.x2, 1);
+
+    model.setTraceColor(model.traces[0], "#123456");
+    const reloaded = new DlogChartModel(model.toDlogBuffer(), true);
+    assert.equal(reloaded.getFullTimeWindow().start, -2);
+    assert.equal(reloaded.settings.scopeMarkerPositions.x1, -0.5);
+    assert.equal(reloaded.settings.scopeMarkerPositions.x2, 1);
+});
+
 test("legacy Waveform and Plotter conversion to DLOG v2", () => {
     // 64-bit double waveform with celsius unit
     const rawDoubles = Buffer.alloc(4 * 8);

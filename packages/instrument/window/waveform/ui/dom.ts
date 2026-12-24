@@ -152,6 +152,7 @@ export const ICONS = {
     arrowLeft: "M19 12H5M11 6l-6 6l6 6",
     arrowRight: "M5 12h14M13 6l6 6l-6 6",
     arrowUp: "M12 19V5M6 11l6-6l6 6",
+    bookmark: "M7 4h10v16l-5-4l-5 4z",
     lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
     cut: "M6 4.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M6 14.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M8.2 8.2L20 19M8.2 15.8L20 5",
     paste: "M9 3.5h6v3H9zM9 5H6.5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1H15",

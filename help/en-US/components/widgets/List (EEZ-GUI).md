@@ -38,6 +38,15 @@ The size of the list elements along the List:
 -   _All items_: all the list elements fill the List: each element is made bigger or smaller along the List so that all of them fit in it, and the List doesn't scroll. If the size of the List isn't divisible, the elements differ in size by at most one pixel. The page editor shows as many elements as fit in the List with the size of the Child widget.
 -   _Single item_: each element is as big as the area inside the border and the padding of the List, the List scrolls by one element. The Child widget then has the size of that area.
 
+## Fit to content
+
+For a List that is a Child widget of a row or column (not with _Single item_): its size is set by its elements, so the List shows all of them and doesn't scroll. For example a List with _Height_ in a column that scrolls: what is below the List moves when the number of the elements changes. The page editor shows as many elements as fit in the `Width` and `Height` of the List.
+
+-   _None_: the size is set by the `Width` and `Height` properties.
+-   _Width_: the width is set by the elements.
+-   _Height_: the height is set by the elements.
+-   _Both_: the width and the height are set by the elements.
+
 # INPUTS [EMPTY]
 
 # OUTPUTS [EMPTY]

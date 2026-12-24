@@ -26,6 +26,10 @@ import {
     quoteParameter,
     ArbitraryBlockReader
 } from "instrument/bb3plus/files-model";
+import {
+    formatHistoryTime,
+    parseScpiValues
+} from "instrument/bb3plus/history-data";
 
 // the bytes of a MMEMory:DOWNload:DATA block: the SCPI input buffer of BB3+
 // has 5000 bytes for the whole command line
@@ -41,6 +45,15 @@ const DONE_JOB_KEEP_TIME = 8000;
 // this time (ms): the drop has copied or moved the files
 const DRAG_FOLDER_KEEP_TIME = 10 * 60 * 1000;
 
+// The export of the field history: the folder of its temporary file, how
+// often its progress is asked for (ms), and the largest file: with the
+// shortest period of the samples larger, it has longer rows.
+const EXPORT_FOLDER = "/Recordings";
+const EXPORT_POLL_INTERVAL = 200;
+const MAX_EXPORT_SIZE = 256 * 1024 * 1024;
+// the shortest rows (SENSe:HISTory:EXPort)
+const MIN_EXPORT_PERIOD = 1e-6;
+
 // the SCPI errors of the MMEMory commands as the user reads them
 const ERROR_TEXTS: { [code: number]: string } = {
     [-1]: "BB3+ is not connected",
@@ -50,6 +63,36 @@ const ERROR_TEXTS: { [code: number]: string } = {
     [-258]: "The storage is locked",
     [-259]: "The transfer was aborted on BB3+"
 };
+
+// the same of SENSe:HISTory:EXPort
+const EXPORT_ERROR_TEXTS: { [code: number]: string } = {
+    [-113]: "this firmware of BB3+ can't do it",
+    [-200]: "BB3+ exports another time range now",
+    [-223]: "too many channels (a file has at most 32, each input of a bit field is one)",
+    [-224]: "a field is not in the history",
+    [-250]: "mass storage error",
+    [-254]: "the storage is full"
+};
+
+// the values of the fields in the time range (UTC, seconds)
+export interface HistoryExportRequest {
+    from: number;
+    to: number;
+    fields: { source: string; name: string }[];
+    // bytes of a row of the file
+    rowSize: number;
+    // all of this recording, instead of the time and the fields (they are the
+    // ones of the recording)
+    recordingId?: number;
+}
+
+export interface HistoryExportResult {
+    // a DLOG file, its seconds per row
+    data: Buffer;
+    period: number;
+    // longer than the ones of the samples, the file would be too large
+    isReduced: boolean;
+}
 
 export class FileOperationError extends Error {
     constructor(
@@ -986,6 +1029,58 @@ export class BB3PlusFiles {
         }
     }
 
+    // The DLOG file at the path; undefined if it was cancelled.
+    readDlogFile(
+        filePath: string,
+        title: string,
+        onProgress: (stage: "read", progress: number) => void
+    ) {
+        let result: Buffer | undefined;
+        const job = this.addJob("read", title, [], async job => {
+            const entry = (await this.catalog(getParentPath(filePath))).find(
+                entry => entry.name == getBaseName(filePath)
+            );
+            if (entry && entry.size > MAX_EXPORT_SIZE) {
+                throw new FileOperationError(
+                    `${filePath} is too large for a DLOG chart`
+                );
+            }
+            job.totalItems = 1;
+            job.totalBytes = entry?.size ?? 0;
+            result = await this.readWithProgress(job, filePath, onProgress);
+            job.doneItems = 1;
+        });
+        return this.waitJob(job, () => result);
+    }
+
+    private async readWithProgress(
+        job: FileJob,
+        filePath: string,
+        onProgress: (stage: "read", progress: number) => void
+    ) {
+        this.setDetail(job, filePath);
+        const buffers: Buffer[] = [];
+        await this.readFile(job, filePath, data => {
+            buffers.push(Buffer.from(data));
+            if (job.totalBytes > 0) {
+                onProgress("read", job.doneBytes / job.totalBytes);
+            }
+        });
+        return Buffer.concat(buffers);
+    }
+
+    // the result of the job, undefined if it was cancelled
+    private waitJob<T>(job: FileJob, getResult: () => T | undefined) {
+        const wait = async () => {
+            await job.finishedPromise;
+            if (job.state == "failed") {
+                throw new FileOperationError(job.error ?? "Failed");
+            }
+            return job.state == "done" ? getResult() : undefined;
+        };
+        return { result: wait(), cancel: () => this.cancelJob(job) };
+    }
+
     // The contents of a file, for the preview and the history: undefined
     // if the job was cancelled.
     async readContents(item: FileItem, title: string) {
@@ -1006,6 +1101,163 @@ export class BB3PlusFiles {
             throw new FileOperationError(job.error ?? "Failed");
         }
         return job.state == "done" ? result : undefined;
+    }
+
+    // The field history, or a recording, as a DLOG file: BB3+ writes it into a
+    // temporary file (SENSe:HISTory:EXPort), then it is read. The result is
+    // undefined if the job was cancelled.
+    exportHistory(
+        request: HistoryExportRequest,
+        // 0 - 1 of BB3+, then of the reading
+        onProgress: (stage: "export" | "read", progress: number) => void
+    ) {
+        let result: HistoryExportResult | undefined;
+        const job = this.addJob(
+            "read",
+            request.recordingId
+                ? "Exporting a recording"
+                : "Exporting the field history",
+            [EXPORT_FOLDER],
+            async job => {
+                const now = new Date();
+                const filePath = joinPath(
+                    EXPORT_FOLDER,
+                    `History-${now.toISOString().replace(/[^0-9]/g, "")}.dlog`
+                );
+                this.setDetail(job, "BB3+ writes the file");
+                const minPeriod =
+                    ((request.to - request.from) * request.rowSize) /
+                    MAX_EXPORT_SIZE;
+                let period: number | undefined;
+                try {
+                    period = await this.startHistoryExport(
+                        request,
+                        filePath,
+                        0
+                    );
+                } catch (err) {
+                    // larger than a file or the free space can be (or too
+                    // many channels: again the same error)
+                    if (
+                        !(err instanceof FileOperationError) ||
+                        (err.code != -223 && err.code != -254)
+                    ) {
+                        throw err;
+                    }
+                }
+                const isReduced = period == undefined || period < minPeriod;
+                if (period == undefined || isReduced) {
+                    if (period != undefined) {
+                        await this.command(
+                            "SENSe:HISTory:EXPort:ABORt",
+                            "Exporting"
+                        );
+                    }
+                    period = await this.startHistoryExport(
+                        request,
+                        filePath,
+                        getLongerPeriod(
+                            Math.max(minPeriod, MIN_EXPORT_PERIOD)
+                        )
+                    );
+                }
+
+                await this.waitHistoryExport(job, progress =>
+                    onProgress("export", progress)
+                );
+                try {
+                    job.checkCancelled();
+                    const entry = (await this.catalog(EXPORT_FOLDER)).find(
+                        entry => entry.name == getBaseName(filePath)
+                    );
+                    job.totalItems = 1;
+                    job.totalBytes = entry?.size ?? 0;
+                    result = {
+                        data: await this.readWithProgress(
+                            job,
+                            filePath,
+                            onProgress
+                        ),
+                        period,
+                        isReduced
+                    };
+                    job.doneItems = 1;
+                } finally {
+                    if (this.connected) {
+                        await this.deleteFile(filePath);
+                    }
+                }
+            }
+        );
+        return this.waitJob(job, () => result);
+    }
+
+    // period: 0 = of the samples; returns the period of the rows
+    private async startHistoryExport(
+        { from, to, fields, recordingId }: HistoryExportRequest,
+        filePath: string,
+        period: number
+    ) {
+        const { errors } = await this.bb3PlusInstrument.sendCommand(
+            recordingId
+                ? `SENSe:HISTory:RECording:EXPort ${recordingId},${quoteParameter(filePath)},${period}`
+                : `SENSe:HISTory:EXPort ${[
+                      formatHistoryTime(from),
+                      formatHistoryTime(to),
+                      quoteParameter(filePath),
+                      period,
+                      ...fields.flatMap(({ source, name }) => [
+                          quoteParameter(source),
+                          quoteParameter(name)
+                      ])
+                  ].join(",")}`
+        );
+        if (errors.length > 0) {
+            const text = EXPORT_ERROR_TEXTS[errors[0]];
+            throw text
+                ? new FileOperationError(`Exporting: ${text}`, errors[0])
+                : scpiError(errors, "Exporting");
+        }
+        return (await this.getHistoryExportStatus()).period;
+    }
+
+    private async getHistoryExportStatus() {
+        const [state, progress, period] = parseScpiValues(
+            await this.command("SENSe:HISTory:EXPort?", "Exporting")
+        );
+        return {
+            state,
+            progress: parseFloat(progress),
+            period: parseFloat(period)
+        };
+    }
+
+    // until BB3+ has written the file
+    private async waitHistoryExport(
+        job: FileJob,
+        onProgress: (progress: number) => void
+    ) {
+        while (true) {
+            const { state, progress } = await this.getHistoryExportStatus();
+            if (state == "DONE") {
+                return;
+            }
+            if (state != "RUNNING") {
+                throw new FileOperationError(
+                    state == "ABORTED"
+                        ? "Exporting: it was aborted on BB3+"
+                        : "Exporting: BB3+ couldn't write the file"
+                );
+            }
+            if (job.cancelRequested) {
+                await this.command("SENSe:HISTory:EXPort:ABORt", "Exporting");
+                job.checkCancelled();
+            }
+            onProgress(progress);
+            await new Promise(resolve =>
+                setTimeout(resolve, EXPORT_POLL_INTERVAL)
+            );
+        }
     }
 
     ////////////////////////////////////////////////////////////////////////////
@@ -1131,6 +1383,14 @@ export class BB3PlusFiles {
             } catch (err) {}
         }
     }
+}
+
+// at least the period: 1, 2 or 5 times a power of 10
+function getLongerPeriod(period: number) {
+    const unit = Math.pow(10, Math.floor(Math.log10(period)));
+    const factor = [1, 2, 5, 10].find(n => n * unit >= period) ?? 10;
+    // (a power below 1 is not exact)
+    return +(factor * unit).toPrecision(3);
 }
 
 // "a.txt", "3 items"

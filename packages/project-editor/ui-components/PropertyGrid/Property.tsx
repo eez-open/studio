@@ -33,6 +33,8 @@ import {
     EXPR_MARK_END,
     EXPR_MARK_START
 } from "project-editor/flow/expression/ExpressionBuilder";
+import { attachExpressionCompletion } from "project-editor/flow/expression/ExpressionCompletion";
+import { getExpressionScope } from "project-editor/flow/expression/completion";
 
 import {
     getEnumItems,
@@ -94,6 +96,12 @@ export const Property = observer(
         changeDocumentDisposer: any;
 
         disposeEventHandlers: (() => void) | undefined;
+
+        expressionCompletionElement:
+            | HTMLInputElement
+            | HTMLTextAreaElement
+            | undefined;
+        disposeExpressionCompletion: (() => void) | undefined;
 
         constructor(props: PropertyProps) {
             super(props);
@@ -220,10 +228,35 @@ export const Property = observer(
             }
         }
 
+        updateExpressionCompletion() {
+            const element = this.props.propertyInfo.flowProperty
+                ? this.input || this.textarea || undefined
+                : undefined;
+
+            if (element == this.expressionCompletionElement) {
+                return;
+            }
+
+            this.disposeExpressionCompletion?.();
+
+            this.expressionCompletionElement = element;
+            this.disposeExpressionCompletion =
+                element &&
+                attachExpressionCompletion(element, () =>
+                    getExpressionScope(
+                        this.context.project,
+                        this.props.objects[0],
+                        this.props.propertyInfo
+                    )
+                );
+        }
+
         componentDidMount() {
             this.updateChangeDocumentObserver();
 
             this.addEventHandlers();
+
+            this.updateExpressionCompletion();
 
             this.updateTextArea();
         }
@@ -238,11 +271,15 @@ export const Property = observer(
 
             this.addEventHandlers();
 
+            this.updateExpressionCompletion();
+
             this.updateTextArea();
         }
 
         componentWillUnmount() {
             this.changeDocumentDisposer();
+
+            this.disposeExpressionCompletion?.();
 
             if (this.disposeEventHandlers) {
                 this.disposeEventHandlers();

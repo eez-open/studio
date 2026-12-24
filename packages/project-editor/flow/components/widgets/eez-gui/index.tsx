@@ -86,7 +86,6 @@ import {
     WIDGET_TYPE_MULTILINE_TEXT,
     WIDGET_TYPE_TOGGLE_BUTTON,
     WIDGET_TYPE_BAR_GRAPH,
-    WIDGET_TYPE_YT_GRAPH,
     WIDGET_TYPE_UP_DOWN,
     WIDGET_TYPE_LIST_GRAPH,
     WIDGET_TYPE_APP_VIEW,
@@ -100,7 +99,7 @@ import {
     WIDGET_TYPE_LINE_CHART,
     WIDGET_TYPE_BUTTON_GROUP,
     WIDGET_TYPE_QR_CODE,
-    WIDGET_TYPE_YT_CHART,
+    WIDGET_TYPE_CHART,
     WIDGET_TYPE_CHECKBOX,
     WIDGET_TYPE_RADIO,
     WIDGET_TYPE_DROP_DOWN_LIST,
@@ -109,7 +108,6 @@ import {
     WIDGET_TYPE_TEXT,
     WIDGET_TYPE_RECTANGLE,
     WIDGET_TYPE_SPACER,
-    WIDGET_TYPE_SCOPE_CHART,
     WIDGET_TYPE_BITMAP
 } from "project-editor/flow/components/component-types";
 import {
@@ -150,6 +148,7 @@ const BAR_GRAPH_DO_NOT_DISPLAY_VALUE = 1 << 4;
 import { isArray } from "eez-studio-shared/util";
 import type { IMenuItem } from "project-editor/core/menu";
 import {
+    isBB3ModuleFieldProduct,
     isBB3ModuleFieldSampled,
     isBB3ModuleFieldTrace
 } from "project-editor/features/variable/bb3-module-field-unit";
@@ -2235,57 +2234,7 @@ registerClass("BarGraphWidget", BarGraphWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export class YTGraphWidget extends Widget {
-    static classInfo = makeDerivedClassInfo(Widget.classInfo, {
-        enabledInComponentPalette: (projectType: ProjectType) =>
-            projectType !== ProjectType.LVGL &&
-            projectType !== ProjectType.DASHBOARD &&
-            projectType !== ProjectType.EEZ_GUI_LITE,
-
-        componentPaletteGroupName: "!1Visualiser",
-
-        flowComponentId: WIDGET_TYPE_YT_GRAPH,
-
-        properties: [],
-
-        defaultValue: {
-            left: 0,
-            top: 0,
-            width: 64,
-            height: 32
-        },
-
-        icon: (
-            <svg
-                viewBox="0 0 24 24"
-                strokeWidth="2"
-                stroke="currentColor"
-                fill="none"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-            >
-                <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-                <line x1="4" y1="19" x2="20" y2="19"></line>
-                <polyline points="4 15 8 9 12 11 16 6 20 10"></polyline>
-            </svg>
-        ),
-
-        check: (object: YTGraphWidget, messages: IMessage[]) => {
-            if (!object.data) {
-                messages.push(propertyNotSetMessage(object, "data"));
-            }
-        }
-    });
-
-
-    buildFlowWidgetSpecific(assets: Assets, dataBuffer: DataBuffer) {}
-}
-
-registerClass("YTGraphWidget", YTGraphWidget);
-
-////////////////////////////////////////////////////////////////////////////////
-
-// sampled BB3 module fields of the module project (the fields with a YT history)
+// sampled BB3 module fields of the module project (the fields with a stream)
 function getSampledBB3ModuleFields(object: IEezObject) {
     const bb3ModuleMetadata = ProjectEditor.getProject(object).bb3ModuleMetadata;
     if (!bb3ModuleMetadata) {
@@ -2298,409 +2247,36 @@ function getSampledBB3ModuleFields(object: IEezObject) {
     );
 }
 
-// bit of a bit field (integer module field) drawn as a digital trace, its YT
-// history value is the AND of the samples in bits 0..7 and the OR in bits
-// 8..15, so only bits 0..7
-const YT_CHART_MAX_BIT = 7;
-
-// YTChartTrace.type, the values are the YT_CHART_TRACE_TYPE_... of the
-// framework (yt_chart_widget.h)
-const YT_CHART_TRACE_TYPES = [
-    // the YT history of the field
-    { id: "field", label: "Sampled field", value: 0 },
-    // the product of the YT histories of field and field2 (e.g. P = U * I)
-    { id: "product", label: "Product of two sampled fields", value: 1 }
-];
-
-function isProductTrace(trace: YTChartTrace) {
-    return trace.type == "product";
-}
-
-function isBitTrace(trace: YTChartTrace) {
-    return !isProductTrace(trace) && trace.bit != undefined;
-}
-
-class YTChartTrace extends EezObject {
-    type: string;
-    field: string;
-    field2: string;
-    bit: number | undefined;
-    // empty: the color of the field (BB3 module field Color), a product trace
-    // has its own
-    color: string | undefined;
-    min: string;
-    max: string;
-    visible: string;
-
-    static classInfo: ClassInfo = {
-        beforeLoadHook: (trace: YTChartTrace, jsObject: any) => {
-            // the traces from before the trace types
-            if (jsObject.type == undefined) {
-                jsObject.type = "field";
-            }
-        },
-        listLabel: (trace: YTChartTrace) =>
-            isProductTrace(trace)
-                ? `${trace.field || ""} \u00d7 ${trace.field2 || ""}`
-                : (trace.field || "") +
-                  (isBitTrace(trace) ? ` bit ${trace.bit}` : ""),
-        properties: [
-            {
-                name: "type",
-                type: PropertyType.Enum,
-                enumItems: YT_CHART_TRACE_TYPES.map(type => ({
-                    id: type.id,
-                    label: type.label
-                }))
-            },
-            {
-                name: "field",
-                displayName: "BB3+ module field",
-                type: PropertyType.Enum,
-                enumItems: (trace: YTChartTrace) =>
-                    getSampledBB3ModuleFields(trace).map(variable => ({
-                        id: variable.name
-                    }))
-            },
-            {
-                name: "field2",
-                displayName: "Second BB3 module field",
-                type: PropertyType.Enum,
-                enumItems: (trace: YTChartTrace) =>
-                    getSampledBB3ModuleFields(trace).map(variable => ({
-                        id: variable.name
-                    })),
-                disabled: (trace: YTChartTrace) => !isProductTrace(trace)
-            },
-            {
-                name: "bit",
-                displayName: `Bit (0 - ${YT_CHART_MAX_BIT}, a digital trace in its own lane)`,
-                type: PropertyType.Number,
-                isOptional: true,
-                disabled: isProductTrace
-            },
-            {
-                name: "color",
-                displayName: (trace: YTChartTrace) =>
-                    isProductTrace(trace)
-                        ? "Color"
-                        : "Color (empty: the color of the field)",
-                type: PropertyType.ThemedColor,
-                propertyGridGroup: specificGroup
-            },
-            makeExpressionProperty(
-                {
-                    name: "min",
-                    type: PropertyType.MultilineText,
-                    disabled: isBitTrace
-                },
-                "float"
-            ),
-            makeExpressionProperty(
-                {
-                    name: "max",
-                    type: PropertyType.MultilineText,
-                    disabled: isBitTrace
-                },
-                "float"
-            ),
-            makeExpressionProperty(
-                {
-                    name: "visible",
-                    type: PropertyType.MultilineText
-                },
-                "boolean"
-            )
-        ],
-        check: (trace: YTChartTrace, messages: IMessage[]) => {
-            if (
-                !YT_CHART_TRACE_TYPES.find(type => type.id == trace.type)
-            ) {
-                messages.push(
-                    new Message(
-                        MessageType.ERROR,
-                        `Unknown trace type "${trace.type}"`,
-                        getChildOfObject(trace, "type")
-                    )
-                );
-            }
-
-            for (const propertyName of isProductTrace(trace)
-                ? ["field", "field2"]
-                : ["field"]) {
-                const field = (trace as any)[propertyName] as string;
-                if (!field) {
-                    messages.push(propertyNotSetMessage(trace, propertyName));
-                } else if (
-                    !getSampledBB3ModuleFields(trace).find(
-                        variable => variable.name == field
-                    )
-                ) {
-                    messages.push(
-                        new Message(
-                            MessageType.ERROR,
-                            `"${field}" is not a sampled BB3 module field (turn on "Sampled" and set "Max sample rate" in the BB3 Module Field section of the variable)`,
-                            getChildOfObject(trace, propertyName)
-                        )
-                    );
-                }
-            }
-
-            if (isBitTrace(trace)) {
-                const variable = getSampledBB3ModuleFields(trace).find(
-                    variable => variable.name == trace.field
-                );
-                if (
-                    !Number.isInteger(trace.bit) ||
-                    trace.bit! < 0 ||
-                    trace.bit! > YT_CHART_MAX_BIT
-                ) {
-                    messages.push(
-                        new Message(
-                            MessageType.ERROR,
-                            `Bit must be 0 - ${YT_CHART_MAX_BIT}`,
-                            getChildOfObject(trace, "bit")
-                        )
-                    );
-                } else if (variable && variable.type != "integer") {
-                    messages.push(
-                        new Message(
-                            MessageType.ERROR,
-                            `A bit trace needs an integer BB3 module field (a bit field)`,
-                            getChildOfObject(trace, "bit")
-                        )
-                    );
-                }
-            }
-
-            if (isProductTrace(trace) && !trace.color) {
-                messages.push(propertyNotSetMessage(trace, "color"));
-            }
-            checkModuleColorProperty(trace, "color", messages);
-
-            const widget = getParent(getParent(trace)!)! as YTChartWidget;
-            for (const propertyName of isBitTrace(trace)
-                ? ["visible"]
-                : ["min", "max", "visible"]) {
-                try {
-                    checkExpression(widget, (trace as any)[propertyName]);
-                } catch (err) {
-                    messages.push(
-                        new Message(
-                            MessageType.ERROR,
-                            `Invalid expression: ${err}`,
-                            getChildOfObject(trace, propertyName)
-                        )
-                    );
-                }
-            }
-        },
-        defaultValue: {
-            type: "field",
-            min: "0",
-            max: "1",
-            visible: "true"
-        }
-    };
-
-    override makeEditable() {
-        super.makeEditable();
-
-        makeObservable(this, {
-            type: observable,
-            field: observable,
-            field2: observable,
-            bit: observable,
-            color: observable,
-            min: observable,
-            max: observable,
-            visible: observable
-        });
+// The fields a trace of the Chart widget can show: with the time axis the ones
+// with a YT history (the sampled fields and the products of two of them), with
+// the divisions the trace fields.
+function getChartFields(trace: ChartTrace) {
+    if (getChartWidget(trace).horizontalAxis != "divisions") {
+        const products =
+            ProjectEditor.getProject(trace).bb3ModuleMetadata?.bb3ModuleFields.filter(
+                variable => isBB3ModuleFieldProduct(variable)
+            ) ?? [];
+        return [...getSampledBB3ModuleFields(trace), ...products];
     }
-}
-
-// YT graph of any number of sampled BB3 module fields of the module, one value of
-// the field YT history (recorded by BB3+ at the slot YT rate) per pixel
-// column, in the scroll or the scan mode.
-export class YTChartWidget extends Widget {
-    traces: YTChartTrace[];
-    mode: string;
-
-    static classInfo = makeDerivedClassInfo(Widget.classInfo, {
-        enabledInComponentPalette: (
-            projectType: ProjectType,
-            projectStore?: ProjectStore
-        ) =>
-            projectType !== ProjectType.LVGL &&
-            projectType !== ProjectType.DASHBOARD &&
-            projectType !== ProjectType.EEZ_GUI_LITE &&
-            !!projectStore?.project.bb3ModuleMetadata,
-
-        componentPaletteGroupName: "!1Visualiser",
-
-        flowComponentId: WIDGET_TYPE_YT_CHART,
-
-        properties: [
-            Object.assign(makeDataPropertyInfo("data"), {
-                hideInPropertyGrid: true
-            }),
-            {
-                name: "traces",
-                type: PropertyType.Array,
-                typeClass: YTChartTrace,
-                propertyGridGroup: specificGroup,
-                partOfNavigation: false,
-                enumerable: false,
-                defaultValue: []
-            },
-            makeDataPropertyInfo(
-                "mode",
-                { displayName: "Mode (0 - scroll, 1 - scan)" },
-                "integer"
-            )
-        ],
-
-        defaultValue: {
-            left: 0,
-            top: 0,
-            width: 320,
-            height: 160,
-            traces: [],
-            mode: "0"
-        },
-
-        icon: (
-            <svg
-                viewBox="0 0 24 24"
-                strokeWidth="2"
-                stroke="currentColor"
-                fill="none"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-            >
-                <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-                <line x1="4" y1="19" x2="20" y2="19"></line>
-                <polyline points="4 15 8 9 12 11 16 6 20 10"></polyline>
-                <polyline points="4 12 8 14 12 9 16 13 20 12"></polyline>
-            </svg>
-        ),
-
-        check: (object: YTChartWidget, messages: IMessage[]) => {
-            if (!getProject(object).bb3ModuleMetadata) {
-                messages.push(
-                    new Message(
-                        MessageType.ERROR,
-                        "YTChart widget is supported only in the module projects",
-                        object
-                    )
-                );
-            }
-        }
-    });
-
-    override makeEditable() {
-        super.makeEditable();
-
-        makeObservable(this, {
-            traces: observable,
-            mode: observable
-        });
-    }
-
-
-    buildFlowWidgetSpecific(assets: Assets, dataBuffer: DataBuffer) {
-        // mode
-        dataBuffer.writeInt16(assets.getWidgetDataItemIndex(this, "mode"));
-
-        // component index
-        dataBuffer.writeUint16(assets.getComponentIndex(this));
-    }
-
-    buildFlowComponentSpecific(assets: Assets, dataBuffer: DataBuffer) {
-        const bb3ModuleMetadata = assets.projectStore.project.bb3ModuleMetadata;
-
-        const getFieldIndex = (field: string) => {
-            const fieldIndex = bb3ModuleMetadata
-                ? bb3ModuleMetadata.getBB3ModuleFieldIndex(field)
-                : -1;
-            return fieldIndex != -1 ? fieldIndex : 0;
-        };
-
-        // traces
-        dataBuffer.writeArray(this.traces, trace => {
-            // fieldIndex
-            dataBuffer.writeUint16(getFieldIndex(trace.field));
-
-            // color: its own, else the color of the field
-            const colorValue =
-                trace.color ||
-                (!isProductTrace(trace)
-                    ? bb3ModuleMetadata?.bb3ModuleFields.find(
-                          variable => variable.name == trace.field
-                      )?.bb3ModuleFieldColor
-                    : undefined);
-            let color = colorValue
-                ? assets.getColorIndexFromColorValue(colorValue)
-                : NaN;
-            if (isNaN(color)) {
-                color = 0;
-            }
-            dataBuffer.writeUint16(color);
-
-            // bit, -1 for a value trace
-            dataBuffer.writeInt8(isBitTrace(trace) ? trace.bit! : -1);
-
-            // type
-            const type = YT_CHART_TRACE_TYPES.find(
-                type => type.id == (trace.type ?? "field")
-            );
-            dataBuffer.writeUint8(type ? type.value : 0);
-
-            // field2Index
-            dataBuffer.writeUint16(
-                isProductTrace(trace) ? getFieldIndex(trace.field2) : 0
-            );
-
-            // min
-            dataBuffer.writeObjectOffset(() =>
-                buildExpression(assets, dataBuffer, this, trace.min)
-            );
-
-            // max
-            dataBuffer.writeObjectOffset(() =>
-                buildExpression(assets, dataBuffer, this, trace.max)
-            );
-
-            // visible
-            dataBuffer.writeObjectOffset(() =>
-                buildExpression(assets, dataBuffer, this, trace.visible)
-            );
-        });
-    }
-}
-
-registerClass("YTChartWidget", YTChartWidget);
-
-////////////////////////////////////////////////////////////////////////////////
-
-// trace fields of the module project (BB3 module fields with Trace on)
-function getTraceBB3ModuleFields(object: IEezObject) {
-    const bb3ModuleMetadata = ProjectEditor.getProject(object).bb3ModuleMetadata;
-    if (!bb3ModuleMetadata) {
-        return [];
-    }
-    return bb3ModuleMetadata.bb3ModuleFields.filter(variable =>
-        isBB3ModuleFieldTrace(variable)
+    return (
+        ProjectEditor.getProject(trace).bb3ModuleMetadata?.bb3ModuleFields.filter(
+            variable => isBB3ModuleFieldTrace(variable)
+        ) ?? []
     );
 }
 
-// the expressions of a trace or a marker of the ScopeChart widget
-function checkScopeChartExpressions(
+// the widget of a trace or a marker
+function getChartWidget(object: IEezObject) {
+    return getParent(getParent(object)!)! as ChartWidget;
+}
+
+// the expressions of a trace or a marker
+function checkChartExpressions(
     object: IEezObject,
     propertyNames: string[],
     messages: IMessage[]
 ) {
-    const widget = getParent(getParent(object)!)! as ScopeChartWidget;
+    const widget = getChartWidget(object);
     for (const propertyName of propertyNames) {
         try {
             checkExpression(widget, (object as any)[propertyName]);
@@ -2716,23 +2292,67 @@ function checkScopeChartExpressions(
     }
 }
 
-class ScopeChartTrace extends EezObject {
+// ChartWidget.horizontalAxis, the values are the CHART_AXIS_... of the framework
+// (gui/widgets/chart.h)
+const CHART_AXES = [
+    { id: "time", label: "Time", value: 0 },
+    { id: "divisions", label: "Divisions (an oscilloscope)", value: 1 },
+    { id: "source", label: "Given by the native data item", value: 2 }
+];
+
+// what the chart shows comes from the application, not from the module fields
+function isSourceChart(widget: ChartWidget) {
+    return widget.horizontalAxis == "source";
+}
+
+// CHART_TRACE_TYPE_... of the framework (flow/components/chart_widget.h)
+const CHART_TRACE_TYPE_FIELD = 0;
+const CHART_TRACE_TYPE_TRACE = 1;
+
+// bit of a bit field (integer module field) drawn as a digital trace, its stream
+// has 8 bits
+const CHART_MAX_BIT = 7;
+
+// the most divisions across or down the widget
+const CHART_MAX_DIVISIONS = 50;
+
+function isDivisionsTrace(trace: ChartTrace) {
+    return getChartWidget(trace).horizontalAxis == "divisions";
+}
+
+function isBitTrace(trace: ChartTrace) {
+    return !isDivisionsTrace(trace) && trace.bit != undefined;
+}
+
+class ChartTrace extends EezObject {
     field: string;
+    bit: number | undefined;
     // empty: the color of the field (BB3 module field Color)
     color: string | undefined;
+    min: string;
+    max: string;
     visible: string;
 
     static classInfo: ClassInfo = {
-        listLabel: (trace: ScopeChartTrace) => trace.field || "",
+        listLabel: (trace: ChartTrace) =>
+            (trace.field || "") +
+            (isBitTrace(trace) ? ` bit ${trace.bit}` : ""),
         properties: [
             {
                 name: "field",
-                displayName: "Trace field",
+                displayName: "BB3+ module field",
                 type: PropertyType.Enum,
-                enumItems: (trace: ScopeChartTrace) =>
-                    getTraceBB3ModuleFields(trace).map(variable => ({
+                enumItems: (trace: ChartTrace) =>
+                    getChartFields(trace).map(variable => ({
                         id: variable.name
                     }))
+            },
+            {
+                name: "bit",
+                displayName: `Bit (0 - ${CHART_MAX_BIT}, a digital trace in its own lane)`,
+                type: PropertyType.Number,
+                isOptional: true,
+                disabled: isDivisionsTrace
             },
             {
                 name: "color",
@@ -2742,34 +2362,85 @@ class ScopeChartTrace extends EezObject {
             },
             makeExpressionProperty(
                 {
+                    name: "min",
+                    type: PropertyType.MultilineText,
+                    disabled: (trace: ChartTrace) =>
+                        isDivisionsTrace(trace) || isBitTrace(trace)
+                },
+                "float"
+            ),
+            makeExpressionProperty(
+                {
+                    name: "max",
+                    type: PropertyType.MultilineText,
+                    disabled: (trace: ChartTrace) =>
+                        isDivisionsTrace(trace) || isBitTrace(trace)
+                },
+                "float"
+            ),
+            makeExpressionProperty(
+                {
                     name: "visible",
                     type: PropertyType.MultilineText
                 },
                 "boolean"
             )
         ],
-        check: (trace: ScopeChartTrace, messages: IMessage[]) => {
+        check: (trace: ChartTrace, messages: IMessage[]) => {
+            const field = getChartFields(trace).find(
+                variable => variable.name == trace.field
+            );
             if (!trace.field) {
                 messages.push(propertyNotSetMessage(trace, "field"));
-            } else if (
-                !getTraceBB3ModuleFields(trace).find(
-                    variable => variable.name == trace.field
-                )
-            ) {
+            } else if (!field) {
                 messages.push(
                     new Message(
                         MessageType.ERROR,
-                        `"${trace.field}" is not a trace field (an uint32 output BB3 module field with "Trace" turned on)`,
+                        isDivisionsTrace(trace)
+                            ? `"${trace.field}" is not a trace field (an uint32 BB3 module field with "Trace" turned on)`
+                            : `"${trace.field}" is not a sampled BB3 module field (turn on "Sampled" and set "Max sample rate" in the BB3 Module Field section of the variable) or a product of two of them`,
                         getChildOfObject(trace, "field")
                     )
                 );
             }
 
+            if (isBitTrace(trace)) {
+                if (
+                    !Number.isInteger(trace.bit) ||
+                    trace.bit! < 0 ||
+                    trace.bit! > CHART_MAX_BIT
+                ) {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            `Bit must be 0 - ${CHART_MAX_BIT}`,
+                            getChildOfObject(trace, "bit")
+                        )
+                    );
+                } else if (field && field.type != "integer") {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            `A bit trace needs an integer BB3 module field (a bit field)`,
+                            getChildOfObject(trace, "bit")
+                        )
+                    );
+                }
+            }
+
             checkModuleColorProperty(trace, "color", messages);
 
-            checkScopeChartExpressions(trace, ["visible"], messages);
+            checkChartExpressions(
+                trace,
+                isDivisionsTrace(trace) || isBitTrace(trace)
+                    ? ["visible"]
+                    : ["min", "max", "visible"],
+                messages
+            );
         },
         defaultValue: {
+            min: "0",
+            max: "1",
             visible: "true"
         }
     };
@@ -2779,25 +2450,28 @@ class ScopeChartTrace extends EezObject {
 
         makeObservable(this, {
             field: observable,
+            bit: observable,
             color: observable,
+            min: observable,
+            max: observable,
             visible: observable
         });
     }
 }
 
-// ScopeChartMarker.side, the values are the SCOPE_CHART_MARKER_SIDE_... of
-// the framework (scope_chart_widget.h)
-const SCOPE_CHART_MARKER_SIDES = [
+// ChartMarker.side, the values are the CHART_MARKER_SIDE_... of the framework
+// (flow/components/chart_widget.h)
+const CHART_MARKER_SIDES = [
     { id: "left", label: "Left (position up from the middle)", value: 0 },
     { id: "right", label: "Right (position up from the middle)", value: 1 },
     { id: "top", label: "Top (position right from the middle)", value: 2 },
     { id: "bottom", label: "Bottom (position right from the middle)", value: 3 }
 ];
 
-// SCOPE_CHART_MARKER_FLAG_LINE
-const SCOPE_CHART_MARKER_FLAG_LINE = 1;
+// CHART_MARKER_FLAG_LINE
+const CHART_MARKER_FLAG_LINE = 1;
 
-class ScopeChartMarker extends EezObject {
+class ChartMarker extends EezObject {
     side: string;
     position: string;
     color: string;
@@ -2806,13 +2480,13 @@ class ScopeChartMarker extends EezObject {
     visible: string;
 
     static classInfo: ClassInfo = {
-        listLabel: (marker: ScopeChartMarker) =>
+        listLabel: (marker: ChartMarker) =>
             `${marker.label || ""} (${marker.side || ""})`,
         properties: [
             {
                 name: "side",
                 type: PropertyType.Enum,
-                enumItems: SCOPE_CHART_MARKER_SIDES.map(side => ({
+                enumItems: CHART_MARKER_SIDES.map(side => ({
                     id: side.id,
                     label: side.label
                 }))
@@ -2848,8 +2522,8 @@ class ScopeChartMarker extends EezObject {
                 "boolean"
             )
         ],
-        check: (marker: ScopeChartMarker, messages: IMessage[]) => {
-            if (!SCOPE_CHART_MARKER_SIDES.find(side => side.id == marker.side)) {
+        check: (marker: ChartMarker, messages: IMessage[]) => {
+            if (!CHART_MARKER_SIDES.find(side => side.id == marker.side)) {
                 messages.push(propertyNotSetMessage(marker, "side"));
             }
 
@@ -2858,11 +2532,7 @@ class ScopeChartMarker extends EezObject {
             }
             checkModuleColorProperty(marker, "color", messages);
 
-            checkScopeChartExpressions(
-                marker,
-                ["position", "visible"],
-                messages
-            );
+            checkChartExpressions(marker, ["position", "visible"], messages);
         },
         defaultValue: {
             side: "left",
@@ -2887,17 +2557,18 @@ class ScopeChartMarker extends EezObject {
     }
 }
 
-// The most divisions across or down the ScopeChart widget.
-const SCOPE_CHART_MAX_DIVISIONS = 50;
-
-// The screen of an oscilloscope: a graticule of divisions, the traces of the
-// trace fields of the module (the shown capture, sent by the module) and the
-// markers at the edges.
-export class ScopeChartWidget extends Widget {
+// A chart of the fields of the module. With the time axis it shows the values of
+// the sampled and the product fields, for each pixel column the min, the max and
+// the average, in the scroll or the scan mode. With the divisions it is the
+// screen of an oscilloscope: the traces of the trace fields (the shown capture,
+// sent by the module). The grid and the markers at the edges are optional.
+export class ChartWidget extends Widget {
+    horizontalAxis: string;
+    mode: string;
     horizontalDivisions: number;
     verticalDivisions: number;
-    traces: ScopeChartTrace[];
-    markers: ScopeChartMarker[];
+    traces: ChartTrace[];
+    markers: ChartMarker[];
 
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette: (
@@ -2906,54 +2577,80 @@ export class ScopeChartWidget extends Widget {
         ) =>
             projectType !== ProjectType.LVGL &&
             projectType !== ProjectType.DASHBOARD &&
-            projectType !== ProjectType.EEZ_GUI_LITE &&
-            !!projectStore?.project.bb3ModuleMetadata,
+            projectType !== ProjectType.EEZ_GUI_LITE,
 
         componentPaletteGroupName: "!1Visualiser",
 
-        flowComponentId: WIDGET_TYPE_SCOPE_CHART,
+        flowComponentId: WIDGET_TYPE_CHART,
 
         properties: [
             Object.assign(makeDataPropertyInfo("data"), {
-                hideInPropertyGrid: true
+                disabled: (widget: ChartWidget) => !isSourceChart(widget)
             }),
             {
-                name: "horizontalDivisions",
-                type: PropertyType.Number,
+                name: "horizontalAxis",
+                type: PropertyType.Enum,
+                enumItems: CHART_AXES.map(axis => ({
+                    id: axis.id,
+                    label: axis.label
+                })),
+                enumDisallowUndefined: true,
                 propertyGridGroup: specificGroup
+            },
+            makeDataPropertyInfo(
+                "mode",
+                {
+                    displayName: "Mode (0 - scroll, 1 - scan)",
+                    disabled: (widget: ChartWidget) =>
+                        widget.horizontalAxis != "time"
+                },
+                "integer"
+            ),
+            {
+                name: "horizontalDivisions",
+                displayName: "Horizontal divisions (0: no grid)",
+                type: PropertyType.Number,
+                propertyGridGroup: specificGroup,
+                disabled: isSourceChart
             },
             {
                 name: "verticalDivisions",
+                displayName: "Vertical divisions (0: no grid)",
                 type: PropertyType.Number,
-                propertyGridGroup: specificGroup
+                propertyGridGroup: specificGroup,
+                disabled: isSourceChart
             },
             {
                 name: "traces",
                 type: PropertyType.Array,
-                typeClass: ScopeChartTrace,
+                typeClass: ChartTrace,
                 propertyGridGroup: specificGroup,
                 partOfNavigation: false,
                 enumerable: false,
-                defaultValue: []
+                defaultValue: [],
+                disabled: isSourceChart
             },
             {
                 name: "markers",
                 type: PropertyType.Array,
-                typeClass: ScopeChartMarker,
+                typeClass: ChartMarker,
                 propertyGridGroup: specificGroup,
                 partOfNavigation: false,
                 enumerable: false,
-                defaultValue: []
+                defaultValue: [],
+                disabled: isSourceChart
             }
         ],
 
         defaultValue: {
             left: 0,
             top: 0,
-            width: 500,
-            height: 400,
-            horizontalDivisions: 10,
-            verticalDivisions: 8,
+            width: 320,
+            height: 160,
+            horizontalAxis: "time",
+            mode: "0",
+            horizontalDivisions: 0,
+            verticalDivisions: 0,
             traces: [],
             markers: []
         },
@@ -2968,24 +2665,51 @@ export class ScopeChartWidget extends Widget {
                 strokeLinejoin="round"
             >
                 <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-                <rect x="3" y="4" width="18" height="16" rx="1"></rect>
-                <line x1="12" y1="4" x2="12" y2="20" strokeWidth="0.75"></line>
-                <line x1="3" y1="12" x2="21" y2="12" strokeWidth="0.75"></line>
-                <polyline points="5 15 8 15 8 8 12 8 12 15 16 15 16 8 19 8"></polyline>
+                <line x1="4" y1="19" x2="20" y2="19"></line>
+                <polyline points="4 15 8 9 12 11 16 6 20 10"></polyline>
+                <polyline points="4 12 8 14 12 9 16 13 20 12"></polyline>
             </svg>
         ),
 
-        check: (object: ScopeChartWidget, messages: IMessage[]) => {
+        check: (object: ChartWidget, messages: IMessage[]) => {
+            if (isSourceChart(object)) {
+                if (!object.data) {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            "Data must be set: the native data item that gives the chart",
+                            getChildOfObject(object, "data")
+                        )
+                    );
+                }
+                return;
+            }
+
             if (!getProject(object).bb3ModuleMetadata) {
                 messages.push(
                     new Message(
                         MessageType.ERROR,
-                        "ScopeChart widget is supported only in the module projects",
-                        object
+                        `Only a module project has the fields for this chart, set Horizontal axis to "Given by the native data item"`,
+                        getChildOfObject(object, "horizontalAxis")
                     )
                 );
             }
 
+            const isDivisions = object.horizontalAxis == "divisions";
+            if (
+                !isDivisions &&
+                (object.horizontalDivisions == 0) !=
+                    (object.verticalDivisions == 0)
+            ) {
+                messages.push(
+                    new Message(
+                        MessageType.ERROR,
+                        "Horizontal and vertical divisions must be both 0 (no grid) or both set",
+                        getChildOfObject(object, "horizontalDivisions")
+                    )
+                );
+            }
+            const min = isDivisions ? 1 : 0;
             for (const propertyName of [
                 "horizontalDivisions",
                 "verticalDivisions"
@@ -2993,17 +2717,30 @@ export class ScopeChartWidget extends Widget {
                 const value = (object as any)[propertyName];
                 if (
                     !Number.isInteger(value) ||
-                    value < 1 ||
-                    value > SCOPE_CHART_MAX_DIVISIONS
+                    value < min ||
+                    value > CHART_MAX_DIVISIONS
                 ) {
                     messages.push(
                         new Message(
                             MessageType.ERROR,
-                            `Must be an integer from 1 to ${SCOPE_CHART_MAX_DIVISIONS}`,
+                            `Must be an integer from ${min} to ${CHART_MAX_DIVISIONS}`,
                             getChildOfObject(object, propertyName)
                         )
                     );
                 }
+            }
+
+            if (
+                object.markers.length > 0 &&
+                !(object.horizontalDivisions && object.verticalDivisions)
+            ) {
+                messages.push(
+                    new Message(
+                        MessageType.ERROR,
+                        "The positions of the markers are in divisions, set the horizontal and vertical divisions",
+                        getChildOfObject(object, "markers")
+                    )
+                );
             }
         }
     });
@@ -3012,6 +2749,8 @@ export class ScopeChartWidget extends Widget {
         super.makeEditable();
 
         makeObservable(this, {
+            horizontalAxis: observable,
+            mode: observable,
             horizontalDivisions: observable,
             verticalDivisions: observable,
             traces: observable,
@@ -3021,15 +2760,32 @@ export class ScopeChartWidget extends Widget {
 
     buildFlowWidgetSpecific(assets: Assets, dataBuffer: DataBuffer) {
         const getDivisions = (value: number) =>
-            Number.isInteger(value) &&
-            value >= 1 &&
-            value <= SCOPE_CHART_MAX_DIVISIONS
+            Number.isInteger(value) && value >= 1 && value <= CHART_MAX_DIVISIONS
                 ? value
                 : 0;
 
-        // horizontalDivisions, verticalDivisions (0: the default)
-        dataBuffer.writeUint8(getDivisions(this.horizontalDivisions));
-        dataBuffer.writeUint8(getDivisions(this.verticalDivisions));
+        // mode
+        dataBuffer.writeInt16(
+            this.horizontalAxis == "time"
+                ? assets.getWidgetDataItemIndex(this, "mode")
+                : 0
+        );
+
+        // axis
+        const axis = CHART_AXES.find(axis => axis.id == this.horizontalAxis);
+        dataBuffer.writeUint8(axis ? axis.value : 0);
+
+        // horizontalDivisions, verticalDivisions
+        const isSource = isSourceChart(this);
+        dataBuffer.writeUint8(
+            isSource ? 0 : getDivisions(this.horizontalDivisions)
+        );
+        dataBuffer.writeUint8(
+            isSource ? 0 : getDivisions(this.verticalDivisions)
+        );
+
+        // reserved
+        dataBuffer.writeUint8(0);
 
         // component index
         dataBuffer.writeUint16(assets.getComponentIndex(this));
@@ -3046,7 +2802,8 @@ export class ScopeChartWidget extends Widget {
         };
 
         // traces
-        dataBuffer.writeArray(this.traces, trace => {
+        const isSource = isSourceChart(this);
+        dataBuffer.writeArray(isSource ? [] : this.traces, trace => {
             // fieldIndex
             const fieldIndex = bb3ModuleMetadata
                 ? bb3ModuleMetadata.getBB3ModuleFieldIndex(trace.field)
@@ -3063,6 +2820,29 @@ export class ScopeChartWidget extends Widget {
                 )
             );
 
+            // type
+            dataBuffer.writeUint8(
+                isDivisionsTrace(trace)
+                    ? CHART_TRACE_TYPE_TRACE
+                    : CHART_TRACE_TYPE_FIELD
+            );
+
+            // bit, -1 for a value trace
+            dataBuffer.writeInt8(isBitTrace(trace) ? trace.bit! : -1);
+
+            // reserved
+            dataBuffer.writeUint16(0);
+
+            // min
+            dataBuffer.writeObjectOffset(() =>
+                buildExpression(assets, dataBuffer, this, trace.min)
+            );
+
+            // max
+            dataBuffer.writeObjectOffset(() =>
+                buildExpression(assets, dataBuffer, this, trace.max)
+            );
+
             // visible
             dataBuffer.writeObjectOffset(() =>
                 buildExpression(assets, dataBuffer, this, trace.visible)
@@ -3070,17 +2850,15 @@ export class ScopeChartWidget extends Widget {
         });
 
         // markers
-        dataBuffer.writeArray(this.markers, marker => {
+        dataBuffer.writeArray(isSource ? [] : this.markers, marker => {
             // side
-            const side = SCOPE_CHART_MARKER_SIDES.find(
+            const side = CHART_MARKER_SIDES.find(
                 side => side.id == marker.side
             );
             dataBuffer.writeUint8(side ? side.value : 0);
 
             // flags
-            dataBuffer.writeUint8(
-                marker.line ? SCOPE_CHART_MARKER_FLAG_LINE : 0
-            );
+            dataBuffer.writeUint8(marker.line ? CHART_MARKER_FLAG_LINE : 0);
 
             // color
             dataBuffer.writeUint16(getColor(marker.color));
@@ -3101,7 +2879,7 @@ export class ScopeChartWidget extends Widget {
     }
 }
 
-registerClass("ScopeChartWidget", ScopeChartWidget);
+registerClass("ChartWidget", ChartWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 

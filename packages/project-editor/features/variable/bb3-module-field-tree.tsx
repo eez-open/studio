@@ -442,7 +442,9 @@ export class BB3ModuleFieldGroupField extends BB3ModuleFieldGroupNode {
             bb3ModuleFieldTrackingRole: computed,
             bb3ModuleFieldCoupling: computed,
             bb3ModuleFieldTrace: computed,
-            bb3ModuleFieldTracePoints: computed
+            bb3ModuleFieldTracePoints: computed,
+            bb3ModuleFieldProduct: computed,
+            bb3ModuleFieldSetValue: computed
         });
     }
 
@@ -496,7 +498,8 @@ export class BB3ModuleFieldGroupField extends BB3ModuleFieldGroupNode {
             bb3ModuleFieldSampled: get("bb3ModuleFieldSampled"),
             bb3ModuleFieldMaxSampleRate: get("bb3ModuleFieldMaxSampleRate"),
             bb3ModuleFieldTrackingRole: get("bb3ModuleFieldTrackingRole"),
-            bb3ModuleFieldTrace: get("bb3ModuleFieldTrace")
+            bb3ModuleFieldTrace: get("bb3ModuleFieldTrace"),
+            bb3ModuleFieldProduct: get("bb3ModuleFieldProduct")
         };
     }
 
@@ -558,6 +561,12 @@ export class BB3ModuleFieldGroupField extends BB3ModuleFieldGroupNode {
     }
     get bb3ModuleFieldTracePoints() {
         return this.fieldValue?.bb3ModuleFieldTracePoints;
+    }
+    get bb3ModuleFieldProduct() {
+        return this.fieldValue?.bb3ModuleFieldProduct;
+    }
+    get bb3ModuleFieldSetValue() {
+        return this.fieldValue?.bb3ModuleFieldSetValue;
     }
 
     static classInfo: ClassInfo = {

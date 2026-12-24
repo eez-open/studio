@@ -72,10 +72,12 @@ import {
 import { PopupMenu, MenuItem } from "instrument/window/waveform/ui/popup-menu";
 import { FolderTree } from "instrument/bb3plus/components/files-tree";
 import {
-    confirmDialog,
     conflictDialog,
-    dialogButton
 } from "instrument/bb3plus/components/files-dialogs";
+import {
+    confirmDialog,
+    dialogButton
+} from "instrument/window/waveform/ui/dialogs";
 
 // a press moves this far (px) before it is a drag
 const DRAG_THRESHOLD = 5;

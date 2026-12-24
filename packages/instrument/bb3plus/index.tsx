@@ -23,7 +23,7 @@ import {
     ICONS,
     type BB3PlusViewHost
 } from "instrument/bb3plus/components/dom";
-import { ScopeView } from "instrument/window/waveform/ui/ScopeView";
+import { ScopePage } from "instrument/bb3plus/components/ScopePage";
 import { FieldsView } from "instrument/bb3plus/components/FieldsView";
 import { DebugLogView } from "instrument/bb3plus/components/DebugLogView";
 import { DisplayView } from "instrument/bb3plus/components/DisplayView";
@@ -234,7 +234,7 @@ export function createNavigationItems(appStore: InstrumentAppStore): {
             "bb3plus-scope",
             ICONS.scope,
             "Scope",
-            ScopeView
+            ScopePage
         ),
         createNavigationItem(
             appStore,

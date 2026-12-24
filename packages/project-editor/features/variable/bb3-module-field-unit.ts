@@ -8,6 +8,7 @@ interface BB3ModuleFieldProperties {
     bb3ModuleFieldMaxSampleRate: number | undefined;
     bb3ModuleFieldTrackingRole: string | undefined;
     bb3ModuleFieldTrace: boolean | undefined;
+    bb3ModuleFieldProduct: string | undefined;
 }
 
 // The "Module field" switch is on.
@@ -26,7 +27,7 @@ export function isBB3ModuleFieldTraceAllowed(field: { type: string }) {
 
 // A trace field (BB3_FIELD_FLAG_TRACE): the Trace switch is on in a field that
 // can be a trace. The module sends a trace of it with each capture, not its
-// value, and the ScopeChart widget draws it.
+// value, and the Chart widget draws it.
 export function isBB3ModuleFieldTrace(field: {
     type: string;
     bb3ModuleFieldTrace: boolean | undefined;
@@ -80,6 +81,31 @@ export function isBB3ModuleFieldSampled(variable: BB3ModuleFieldProperties) {
         variable.bb3ModuleFieldMaxSampleRate != undefined &&
         variable.bb3ModuleFieldMaxSampleRate > 0
     );
+}
+
+// A field that can be a product: a float field that is not sampled.
+export function isBB3ModuleFieldProductAllowed(field: {
+    type: string;
+    bb3ModuleFieldSampled: boolean | undefined;
+}) {
+    return field.type == "float" && !field.bb3ModuleFieldSampled;
+}
+
+// A product field: the product of two sampled fields of the module, e.g. the
+// power. The module sends its value as of any other field, and BB3+ computes it
+// from every reading of the two fields for the history.
+export function isBB3ModuleFieldProduct(field: {
+    type: string;
+    bb3ModuleFieldSampled: boolean | undefined;
+    bb3ModuleFieldProduct: string | undefined;
+}) {
+    return !!field.bb3ModuleFieldProduct && isBB3ModuleFieldProductAllowed(field);
+}
+
+// the names of the two fields ("u.mon, i.mon"), undefined if there are not two
+export function getBB3ModuleFieldProductFields(product: string | undefined) {
+    const names = (product ?? "").split(",").map(name => name.trim());
+    return names.length == 2 && names[0] && names[1] ? names : undefined;
 }
 
 // Unit of a float BB3 module field: BB3+ gives the value with this unit to the flows
@@ -160,11 +186,16 @@ export function getBB3ModuleFieldTrackingRoleValue(role: string | undefined) {
     return item ? item.value : 0;
 }
 
-// a sampled field or a field with a tracking role belongs to a module channel
+// a sampled field, a product field or a field with a tracking role belongs to a
+// module channel
 export function hasBB3ModuleFieldChannel(variable: BB3ModuleFieldProperties) {
     const hasTrackingRole =
         isBB3ModuleField(variable) &&
         !!variable.bb3ModuleFieldTrackingRole &&
         variable.bb3ModuleFieldTrackingRole != "none";
-    return isBB3ModuleFieldSampled(variable) || hasTrackingRole;
+    return (
+        isBB3ModuleFieldSampled(variable) ||
+        (isBB3ModuleField(variable) && isBB3ModuleFieldProduct(variable)) ||
+        hasTrackingRole
+    );
 }
