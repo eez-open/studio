@@ -23,7 +23,9 @@ import type {
 // Slot index for instrument-level (host) channels vs module slots 1..N
 export const HOST_SLOT = 0;
 
-export const SCOPE_RATES = [100, 1000, 10000, 16000, 32000, 64000, 128000];
+export const SCOPE_RATES = [
+    100, 1000, 10000, 16000, 32000, 64000, 128000, 250000, 500000
+];
 export const SCOPE_SPANS = [0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10, 30, 60];
 
 export const TRACE_CUSTOM_COLORS = [
