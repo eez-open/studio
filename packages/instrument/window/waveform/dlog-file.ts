@@ -5,6 +5,13 @@ import {
     DARK_THEME,
     LIGHT_THEME
 } from "instrument/window/waveform/ui/labels";
+import {
+    type DlogMeasurementKind,
+    type IDlogEdits,
+    type IDlogViewState,
+    decodeEditFields,
+    readEditFields
+} from "instrument/window/waveform/dlog-edits";
 
 export enum DataType {
     DATA_TYPE_BIT, // supported
@@ -77,9 +84,6 @@ export enum Unit {
     UNIT_MILLI_WATT_HOUR
 }
 
-// Special axis unit code in FIELD_ID_VIEW_Y_AXIS for the digital bits plot
-export const DLOG_AXIS_UNIT_BITS = 254;
-
 export enum Fields {
     FIELD_ID_COMMENT = 1,
 
@@ -119,161 +123,10 @@ export enum Fields {
     FIELD_ID_Y_PIN_LABEL = 44, // string, the user's pin label of a bit column
     FIELD_ID_Y_COLOR = 45, // string, the color of the field per theme
     FIELD_ID_Y_CHANNEL_COLOR = 46, // string, the color of the channel per theme
-    FIELD_ID_Y_HIDDEN = 47, // U8: 0 - visible, 1 - hidden
-    FIELD_ID_Y_CUSTOM_COLOR = 48, // string: user-chosen color override ("#RRGGBB")
-    FIELD_ID_Y_MEASUREMENTS = 49, // U32 bitmask of enabled measurements (see DLOG_MEASUREMENT_KINDS)
     FIELD_ID_Y_LAST_FIELD,
 
     FIELD_ID_CHANNEL_MODULE_TYPE = 50,
-    FIELD_ID_CHANNEL_MODULE_REVISION = 51,
-
-    // Scope view / analysis state (no Y axis index; unknown readers skip them)
-    FIELD_ID_VIEW_X_SPAN = 60, // double: visible zoomed time span (s); <= 0 means full span
-    FIELD_ID_VIEW_X_END = 61, // double: visible zoomed time window end (s)
-    FIELD_ID_VIEW_OPTIONS = 62, // U8 flags (bit0=alignAxes, bit1=showOptions, bit2=channelColors), U8 readoutSize
-    FIELD_ID_VIEW_Y_AXIS = 63, // repeatable per axis: U8 unit (or 254=bits), U8 flags, f64 min, f64 max [, f64 enteredMin, f64 enteredMax]
-    FIELD_ID_MARKERS = 64, // U8 flags, U16 markerTraceColumn (1-based, 0=default), f64 x1, f64 x2, f64 y1, f64 y2
-    FIELD_ID_SPECTRUM = 65 // spectrum / harmonics analysis configuration
-}
-
-// Canonical bit positions for FIELD_ID_Y_MEASUREMENTS (U32 bitmask)
-export const DLOG_MEASUREMENT_KINDS = [
-    "mean",
-    "rms",
-    "acrms",
-    "max",
-    "min",
-    "pkpk",
-    "top",
-    "base",
-    "amplitude",
-    "overshoot",
-    "undershoot",
-    "freq",
-    "period",
-    "rise",
-    "fall",
-    "pwidth",
-    "nwidth",
-    "pduty",
-    "nduty"
-] as const;
-
-export type DlogMeasurementKind = (typeof DLOG_MEASUREMENT_KINDS)[number];
-
-export function measurementsToMask(
-    measurements: readonly string[] | undefined
-): number {
-    if (!measurements || measurements.length === 0) {
-        return 0;
-    }
-    let mask = 0;
-    for (const m of measurements) {
-        const bit = DLOG_MEASUREMENT_KINDS.indexOf(m as DlogMeasurementKind);
-        if (bit >= 0) {
-            mask |= 1 << bit;
-        }
-    }
-    return mask >>> 0;
-}
-
-export function maskToMeasurements(mask: number): DlogMeasurementKind[] {
-    const result: DlogMeasurementKind[] = [];
-    for (let i = 0; i < DLOG_MEASUREMENT_KINDS.length; i++) {
-        if ((mask & (1 << i)) !== 0) {
-            result.push(DLOG_MEASUREMENT_KINDS[i]);
-        }
-    }
-    return result;
-}
-
-export const DLOG_AXIS_MODES = ["full", "auto", "grow", "fixed"] as const;
-export type DlogAxisMode = (typeof DLOG_AXIS_MODES)[number];
-
-export const DLOG_SPECTRUM_WINDOWS = [
-    "hann",
-    "flat-top",
-    "blackman-harris",
-    "rectangular"
-] as const;
-
-export const DLOG_SPECTRUM_METHODS = ["fft", "sync", "iec"] as const;
-
-export const DLOG_SPECTRUM_IEC_VALUES = [
-    "subgroup",
-    "group",
-    "harmonic"
-] as const;
-
-export const DLOG_SPECTRUM_AVERAGES = [
-    "off",
-    "exp4",
-    "exp16",
-    "exp64",
-    "linear4",
-    "linear16",
-    "linear64",
-    "peak"
-] as const;
-
-export const DLOG_SPECTRUM_LIMIT_CLASSES = ["off", "A", "B", "C", "D"] as const;
-
-export interface IDlogViewAxisState {
-    // DLOG Unit enum value, or DLOG_AXIS_UNIT_BITS (254) for digital bits
-    unit: number;
-    mode: DlogAxisMode;
-    includeZero: boolean;
-    side: "left" | "right";
-    min: number;
-    max: number;
-    enteredMin?: number;
-    enteredMax?: number;
-}
-
-export interface IDlogMarkersState {
-    markersX: boolean;
-    markersY: boolean;
-    // 1-based column index, 0 = default/unset
-    markerTraceColumn: number;
-    x1: number;
-    x2: number;
-    y1: number;
-    y2: number;
-}
-
-export interface IDlogSpectrumState {
-    shown: boolean;
-    view: "spectrum" | "harmonics";
-    scale: "db" | "linear";
-    axis: "log" | "linear";
-    range: "all" | "harmonics";
-    iecSmoothing: boolean;
-    thdOf: "fundamental" | "total";
-    window: (typeof DLOG_SPECTRUM_WINDOWS)[number];
-    method: (typeof DLOG_SPECTRUM_METHODS)[number];
-    iecValue: (typeof DLOG_SPECTRUM_IEC_VALUES)[number];
-    average: (typeof DLOG_SPECTRUM_AVERAGES)[number];
-    limitClass: (typeof DLOG_SPECTRUM_LIMIT_CLASSES)[number];
-    // 1-based column index, 0 = default/unset
-    sourceColumn: number;
-    limitVoltageColumn: number;
-    harmonics: number;
-    height: number;
-    fundamental: number;
-    limitPower: number;
-    limitPowerFactor: number;
-}
-
-export interface IDlogViewState {
-    xSpan?: number;
-    xEnd?: number;
-    alignAxes?: boolean;
-    showOptions?: boolean;
-    channelColors?: boolean;
-    readoutSize?: number;
-    yAxes?: IDlogViewAxisState[];
-    markers?: IDlogMarkersState;
-    spectrum?: IDlogSpectrumState;
+    FIELD_ID_CHANNEL_MODULE_REVISION = 51
 }
 
 export enum ScaleType {
@@ -317,10 +170,10 @@ export interface IDlogYAxis<UnitType> {
     pinLabel?: string;
     fieldColor?: string;
     channelColor?: string;
-    // Studio / BB3+ view metadata per column (FIELD_ID_Y_HIDDEN .. FIELD_ID_Y_MEASUREMENTS)
+    // of the edits (dlog-edits.ts)
     hidden?: boolean;
     customColor?: string;
-    measurements?: DlogMeasurementKind[];
+    measurements?: readonly DlogMeasurementKind[];
     // the name shown, as the BB3+ dlog view names its columns ("U", "Ch1 U",
     // "DCP405+ #2 U"); "Y<column number>" for a column without a label and
     // a channel; undefined for a column of the old BB3 firmware without a
@@ -333,7 +186,9 @@ export interface IDlogYAxis<UnitType> {
 }
 
 export interface DlogBookmark {
+    // the row
     sampleIndex?: number;
+    // from the first row on the horizontal axis
     value: number;
     text: string;
 }
@@ -361,7 +216,9 @@ export interface IDlog<UnitType> {
     duration: number;
     hasJitterColumn: boolean;
 
-    // Extended Scope View / analysis state (fields 60..65)
+    // undefined: the file has none
+    edits?: IDlogEdits;
+    // of the edits
     viewState?: IDlogViewState;
 
     getValue(rowIndex: number, columnIndex: number): number;
@@ -479,13 +336,6 @@ export function decodeDlog<UnitType>(
     }
 
     let hasValidityBitField = false;
-    let viewState: IDlogViewState | undefined = undefined;
-    function ensureViewState() {
-        if (!viewState) {
-            viewState = {};
-        }
-        return viewState;
-    }
 
     function readFields() {
         let offset = 16;
@@ -634,135 +484,6 @@ export function decodeDlog<UnitType>(
                         offset,
                         offset + fieldDataLength
                     );
-                } else if (fieldId === Fields.FIELD_ID_Y_HIDDEN) {
-                    destYAxis.hidden = !!readUInt8(offset);
-                } else if (fieldId === Fields.FIELD_ID_Y_CUSTOM_COLOR) {
-                    destYAxis.customColor =
-                        readString(offset, offset + fieldDataLength) ||
-                        undefined;
-                } else if (fieldId === Fields.FIELD_ID_Y_MEASUREMENTS) {
-                    if (fieldDataLength >= 4) {
-                        destYAxis.measurements = maskToMeasurements(
-                            readUInt32(offset)
-                        );
-                    }
-                }
-            } else if (fieldId === Fields.FIELD_ID_VIEW_X_SPAN) {
-                if (fieldDataLength >= 8) {
-                    const span = readDouble(offset);
-                    if (span > 0 && isFinite(span)) {
-                        ensureViewState().xSpan = span;
-                    }
-                }
-            } else if (fieldId === Fields.FIELD_ID_VIEW_X_END) {
-                if (fieldDataLength >= 8) {
-                    const end = readDouble(offset);
-                    if (isFinite(end)) {
-                        ensureViewState().xEnd = end;
-                    }
-                }
-            } else if (fieldId === Fields.FIELD_ID_VIEW_OPTIONS) {
-                if (fieldDataLength >= 2) {
-                    const flags = readUInt8(offset);
-                    const readoutSize = readUInt8(offset + 1);
-                    const vs = ensureViewState();
-                    vs.alignAxes = (flags & 1) !== 0;
-                    vs.showOptions = (flags & 2) !== 0;
-                    vs.channelColors = (flags & 4) !== 0;
-                    if (readoutSize > 0) {
-                        vs.readoutSize = readoutSize;
-                    }
-                }
-            } else if (fieldId === Fields.FIELD_ID_VIEW_Y_AXIS) {
-                if (fieldDataLength >= 18) {
-                    const unit = readUInt8(offset);
-                    const flags = readUInt8(offset + 1);
-                    const mode =
-                        DLOG_AXIS_MODES[flags & 3] ?? DLOG_AXIS_MODES[0];
-                    const includeZero = (flags & 4) !== 0;
-                    const side = (flags & 8) !== 0 ? "right" : "left";
-                    const hasEntered = (flags & 16) !== 0;
-                    const min = readDouble(offset + 2);
-                    const max = readDouble(offset + 10);
-                    const axisState: IDlogViewAxisState = {
-                        unit,
-                        mode,
-                        includeZero,
-                        side,
-                        min,
-                        max
-                    };
-                    if (hasEntered && fieldDataLength >= 34) {
-                        axisState.enteredMin = readDouble(offset + 18);
-                        axisState.enteredMax = readDouble(offset + 26);
-                    }
-                    const vs = ensureViewState();
-                    if (!vs.yAxes) {
-                        vs.yAxes = [];
-                    }
-                    vs.yAxes.push(axisState);
-                }
-            } else if (fieldId === Fields.FIELD_ID_MARKERS) {
-                if (fieldDataLength >= 35) {
-                    const flags = readUInt8(offset);
-                    const markerTraceColumn = readUInt16(offset + 1);
-                    const x1 = readDouble(offset + 3);
-                    const x2 = readDouble(offset + 11);
-                    const y1 = readDouble(offset + 19);
-                    const y2 = readDouble(offset + 27);
-                    ensureViewState().markers = {
-                        markersX: (flags & 1) !== 0,
-                        markersY: (flags & 2) !== 0,
-                        markerTraceColumn,
-                        x1: (flags & 4) !== 0 ? x1 : NaN,
-                        x2: (flags & 8) !== 0 ? x2 : NaN,
-                        y1: (flags & 16) !== 0 ? y1 : NaN,
-                        y2: (flags & 32) !== 0 ? y2 : NaN
-                    };
-                }
-            } else if (fieldId === Fields.FIELD_ID_SPECTRUM) {
-                if (fieldDataLength >= 40) {
-                    const flags = readUInt8(offset);
-                    const windowIdx = readUInt8(offset + 1);
-                    const methodIdx = readUInt8(offset + 2);
-                    const iecValueIdx = readUInt8(offset + 3);
-                    const averageIdx = readUInt8(offset + 4);
-                    const limitClassIdx = readUInt8(offset + 5);
-                    const sourceColumn = readUInt16(offset + 6);
-                    const limitVoltageColumn = readUInt16(offset + 8);
-                    const harmonics = readUInt16(offset + 10);
-                    const height = readFloat(offset + 12);
-                    const fundamental = readDouble(offset + 16);
-                    const limitPower = readDouble(offset + 24);
-                    const limitPowerFactor = readDouble(offset + 32);
-                    ensureViewState().spectrum = {
-                        shown: (flags & 1) !== 0,
-                        view: (flags & 2) !== 0 ? "harmonics" : "spectrum",
-                        scale: (flags & 4) !== 0 ? "linear" : "db",
-                        axis: (flags & 8) !== 0 ? "linear" : "log",
-                        range: (flags & 16) !== 0 ? "harmonics" : "all",
-                        iecSmoothing: (flags & 32) !== 0,
-                        thdOf: (flags & 64) !== 0 ? "total" : "fundamental",
-                        window:
-                            DLOG_SPECTRUM_WINDOWS[windowIdx] ??
-                            "blackman-harris",
-                        method: DLOG_SPECTRUM_METHODS[methodIdx] ?? "sync",
-                        iecValue:
-                            DLOG_SPECTRUM_IEC_VALUES[iecValueIdx] ?? "group",
-                        average: DLOG_SPECTRUM_AVERAGES[averageIdx] ?? "off",
-                        limitClass:
-                            DLOG_SPECTRUM_LIMIT_CLASSES[limitClassIdx] ?? "off",
-                        sourceColumn,
-                        limitVoltageColumn,
-                        harmonics: harmonics > 0 ? harmonics : 40,
-                        height:
-                            isFinite(height) && height > 0 ? height : 0.45,
-                        fundamental: isFinite(fundamental) ? fundamental : 0,
-                        limitPower: isFinite(limitPower) ? limitPower : 0,
-                        limitPowerFactor: isFinite(limitPowerFactor)
-                            ? limitPowerFactor
-                            : 0
-                    };
                 }
             }
 
@@ -844,6 +565,14 @@ export function decodeDlog<UnitType>(
 
     setNamesAndColors(yAxes);
 
+    // (the number of the rows is needed to know what the rows are)
+    const editFields = dataSize != 0 ? readEditFields(data) : undefined;
+    const edits = editFields && decodeEditFields(editFields);
+    if (edits) {
+        comment = edits.comment ?? comment;
+        yAxes.forEach((yAxis, i) => Object.assign(yAxis, edits.columns[i]));
+    }
+
     // Determine if rows start with a sample validity bit.
     // If FIELD_ID_DATA_CONTAINS_SAMPLE_VALIDITY_BIT was explicitly present, respect it;
     // otherwise keep legacy heuristic for older BB3 firmware files.
@@ -919,8 +648,14 @@ export function decodeDlog<UnitType>(
 
     numBytesPerRow = columnDataIndex;
 
-    const bookmarks: DlogBookmark[] = [];
-    if (dataSize != 0 && bookmarksSize != 0) {
+    const bookmarks: DlogBookmark[] = (edits?.bookmarks ?? []).map(
+        ({ sampleIndex, text }) => ({
+            sampleIndex,
+            value: sampleIndex * xAxis.step,
+            text
+        })
+    );
+    if (!edits?.bookmarks && dataSize != 0 && bookmarksSize != 0) {
         let offset = dataOffset + dataSize * numBytesPerRow;
         let textOffset =
             offset + (bookmarksSize + 1) * NUM_BYTES_PER_BOOKMARK_IN_INDEX;
@@ -1019,7 +754,8 @@ export function decodeDlog<UnitType>(
         duration,
         dataContainsSampleValidityBit: hasIsValidBit,
         hasJitterColumn,
-        viewState,
+        edits,
+        viewState: edits?.viewState,
         getValue
     };
 }

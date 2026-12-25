@@ -2,8 +2,22 @@
 // (DlogChartModel, HistoryModel): the traces shown, the scales, the markers
 // and the spectrum, changed by the user.
 
+import type {
+    IDlogAnalysisState,
+    IDlogEdits,
+    IDlogMarkersState
+} from "instrument/window/waveform/dlog-edits";
+import {
+    getAxisKeyOfUnit,
+    getDlogView,
+    getSpectrumView,
+    isSameRange,
+    type DlogView,
+    type DlogViewColumn
+} from "instrument/window/waveform/ui/dlog-view";
 import type { MeasurementKind } from "instrument/window/waveform/ui/scope-measurements";
 import {
+    type ScopeFullTimeWindow,
     type ScopeModel,
     type ScopeTraceModel,
     type ScopeAxisSide,
@@ -11,12 +25,15 @@ import {
     type ScopeMarkerKind,
     type ScopeMarkerPositions,
     type ScopeSpectrumSettings,
+    type ScopeSpectrumView,
     type ScopeSettingsModel,
     DEFAULT_READOUT_SIZE,
     DEFAULT_MARKER_POSITIONS,
     DEFAULT_SPECTRUM_SETTINGS,
+    DEFAULT_SPECTRUM_VIEW,
     SPECTRUM_MIN_HEIGHT,
-    SPECTRUM_MAX_HEIGHT
+    SPECTRUM_MAX_HEIGHT,
+    getMeasuredWindow
 } from "instrument/window/waveform/ui/scope-model";
 
 const PALETTE_DARK = [
@@ -57,7 +74,19 @@ const DEFAULT_STORED_AXIS_SETTINGS: ScopeAxisSettings = {
 export interface StoredTrace extends ScopeTraceModel {
     // the bits of the pins not drawn
     hiddenPins: number;
+    // the color chosen by the user, for all the themes or one for each
+    customColorSpec: string | undefined;
+    hasMeasurements: boolean;
+    // color, fieldColor and customColor of the theme
     updateColors(darkTheme: boolean, channelColors: boolean): void;
+}
+
+// what of a view was read from a file
+interface FileView {
+    markers: IDlogMarkersState | undefined;
+    analysis: IDlogAnalysisState | undefined;
+    // scopeSpectrumView made of it
+    spectrumView: ScopeSpectrumView;
 }
 
 export abstract class StoredScopeModel<T extends StoredTrace>
@@ -68,22 +97,28 @@ export abstract class StoredScopeModel<T extends StoredTrace>
 
     darkTheme: boolean;
     abstract readonly scopeSpan: number;
+    abstract getFullTimeWindow(): ScopeFullTimeWindow;
+    abstract getUtcTime(time: number): number;
     scopeViewSpan: number | undefined;
     scopeViewEnd: number | undefined;
 
     settings: ScopeSettingsModel = {
         scopeAxes: {},
         scopeAlignAxes: false,
+        scopeUnitLanes: false,
         scopeReadoutSize: DEFAULT_READOUT_SIZE,
         scopeShowOptions: false,
         scopeChannelColors: false,
         scopeMarkersX: false,
         scopeMarkersY: false,
         scopeMarkerPositions: { ...DEFAULT_MARKER_POSITIONS },
-        scopeSpectrum: { ...DEFAULT_SPECTRUM_SETTINGS }
+        scopeMeasureMarkers: false,
+        scopeSpectrum: { ...DEFAULT_SPECTRUM_SETTINGS },
+        scopeSpectrumView: DEFAULT_SPECTRUM_VIEW
     };
     protected axisSides: { [key: string]: ScopeAxisSide } = {};
-    protected markerTraceKey = "";
+    scopeMarkerTraceKey = "";
+    private fileView: FileView | undefined;
 
     private listeners = new Set<() => void>();
     private editListeners = new Set<() => void>();
@@ -156,6 +191,11 @@ export abstract class StoredScopeModel<T extends StoredTrace>
         this.emit(true);
     }
 
+    setScopeUnitLanes(unitLanes: boolean) {
+        this.settings.scopeUnitLanes = unitLanes;
+        this.emit(true);
+    }
+
     setScopeReadoutSize(size: number) {
         this.settings.scopeReadoutSize = size;
         this.emit(true);
@@ -174,14 +214,36 @@ export abstract class StoredScopeModel<T extends StoredTrace>
         this.emit(true);
     }
 
+    // (the first one is used where none is chosen, that stays the same)
+    moveTrace(trace: ScopeTraceModel, index: number) {
+        const { traces } = this;
+        const from = traces.indexOf(trace as T);
+        if (from == -1 || index < 0 || index >= traces.length) {
+            return;
+        }
+        const { scopeMarkerTrace, scopeSpectrumSource } = this;
+        traces.splice(index, 0, ...traces.splice(from, 1));
+        if (scopeMarkerTrace != this.scopeMarkerTrace) {
+            this.scopeMarkerTraceKey = scopeMarkerTrace!.key;
+        }
+        if (scopeSpectrumSource != this.scopeSpectrumSource) {
+            this.settings.scopeSpectrum = {
+                ...this.settings.scopeSpectrum,
+                source: scopeSpectrumSource!.key
+            };
+        }
+        this.emit(true);
+    }
+
     setTraceHidden(trace: ScopeTraceModel, hidden: boolean) {
         trace.hidden = hidden;
         this.emit(true);
     }
 
     setTraceColor(trace: ScopeTraceModel, color: string | undefined) {
-        trace.customColor = color;
-        trace.color = color || trace.fieldColor;
+        const stored = trace as T;
+        stored.customColorSpec = color;
+        stored.updateColors(this.darkTheme, this.settings.scopeChannelColors);
         this.emit(true);
     }
 
@@ -189,7 +251,9 @@ export abstract class StoredScopeModel<T extends StoredTrace>
         trace: ScopeTraceModel,
         measurements: MeasurementKind[]
     ) {
-        trace.measurements = [...measurements];
+        const stored = trace as T;
+        stored.measurements = [...measurements];
+        stored.hasMeasurements = true;
         this.emit(true);
     }
 
@@ -215,7 +279,7 @@ export abstract class StoredScopeModel<T extends StoredTrace>
             return this.traces.find(t => !t.bits);
         }
         return (
-            analog.find(t => t.key === this.markerTraceKey) ?? analog[0]
+            analog.find(t => t.key === this.scopeMarkerTraceKey) ?? analog[0]
         );
     }
 
@@ -247,7 +311,12 @@ export abstract class StoredScopeModel<T extends StoredTrace>
     }
 
     setScopeMarkerTrace(key: string) {
-        this.markerTraceKey = key;
+        this.scopeMarkerTraceKey = key;
+        this.emit(true);
+    }
+
+    setScopeMeasureMarkers(measureMarkers: boolean) {
+        this.settings.scopeMeasureMarkers = measureMarkers;
         this.emit(true);
     }
 
@@ -282,6 +351,201 @@ export abstract class StoredScopeModel<T extends StoredTrace>
         for (const l of this.editListeners) {
             l();
         }
+    }
+
+    setScopeSpectrumView(changes: Partial<ScopeSpectrumView>) {
+        this.settings.scopeSpectrumView = {
+            ...this.settings.scopeSpectrumView,
+            ...changes
+        };
+        this.emit(true);
+    }
+
+    ////////////////////////////////////////////////////////////////////////////
+    // the view in a DLOG file, the 0 of its positions is the one of the markers
+
+    // the seconds between two samples
+    protected abstract getStep(): number;
+
+    // the time shown
+    getTimeWindow() {
+        const { start, end } = this.getFullTimeWindow();
+        const span = Math.min(this.scopeViewSpan ?? end - start, end - start);
+        const viewEnd = Math.max(
+            start + span,
+            Math.min(end, this.scopeViewEnd ?? end)
+        );
+        return { start: viewEnd - span, end: viewEnd };
+    }
+
+    private getTimeWindowWithRef() {
+        return { ...this.getTimeWindow(), ref: this.getFullTimeWindow().ref };
+    }
+
+    // The view of the file with the columns. What it doesn't have stays as it
+    // is.
+    protected setDlogView(
+        { columns: columnEdits, viewState = {} }: IDlogEdits,
+        columns: DlogViewColumn[]
+    ) {
+        const getKey = (column: number) => columns[column - 1]?.trace.key ?? "";
+        for (const trace of this.traces) {
+            const own = columns.flatMap((column, i) =>
+                column.trace == trace
+                    ? [{ bit: column.bit, edits: columnEdits[i] ?? {} }]
+                    : []
+            );
+            if (own.length == 0) {
+                continue;
+            }
+            // a bit field without a pin shown is hidden, with all its pins
+            trace.hidden = own.every(({ edits }) => edits.hidden);
+            trace.hiddenPins = own.reduce(
+                (pins, { bit, edits }) =>
+                    bit != undefined && edits.hidden && !trace.hidden
+                        ? pins | (1 << bit)
+                        : pins,
+                0
+            );
+            const { customColor, measurements } = own[0].edits;
+            trace.customColorSpec = customColor;
+            trace.hasMeasurements = measurements != undefined;
+            trace.measurements = [...(measurements ?? [])];
+        }
+
+        const { settings } = this;
+        settings.scopeAlignAxes = viewState.alignAxes ?? settings.scopeAlignAxes;
+        settings.scopeShowOptions =
+            viewState.showOptions ?? settings.scopeShowOptions;
+        settings.scopeChannelColors =
+            viewState.channelColors ?? settings.scopeChannelColors;
+        settings.scopeUnitLanes = viewState.unitLanes ?? settings.scopeUnitLanes;
+        settings.scopeMeasureMarkers =
+            viewState.measureMarkers ?? settings.scopeMeasureMarkers;
+        settings.scopeReadoutSize =
+            viewState.readoutSize ?? settings.scopeReadoutSize;
+        for (const { unit, side, ...axis } of viewState.yAxes ?? []) {
+            const key = getAxisKeyOfUnit(unit);
+            settings.scopeAxes[key] = axis;
+            this.axisSides[key] = side;
+        }
+
+        const { markers, spectrum, analysis, traces, xSpan, xEnd } = viewState;
+        if (markers) {
+            const { x1, x2, y1, y2 } = markers;
+            settings.scopeMarkersX = markers.markersX;
+            settings.scopeMarkersY = markers.markersY;
+            settings.scopeMarkerPositions = { x1, x2, y1, y2 };
+            this.scopeMarkerTraceKey = getKey(markers.markerTraceColumn);
+        }
+        if (traces) {
+            const getPlace = (trace: T) => {
+                const places = columns.flatMap((column, i) => {
+                    const place = traces.indexOf(i + 1);
+                    return column.trace == trace && place != -1 ? [place] : [];
+                });
+                return places.length > 0 ? Math.min(...places) : traces.length;
+            };
+            this.traces.sort((a, b) => getPlace(a) - getPlace(b));
+        }
+
+        const { start, end, ref } = this.getFullTimeWindow();
+        if (xSpan != undefined && xSpan < end - start) {
+            this.scopeViewSpan = xSpan;
+            this.scopeViewEnd = xEnd != undefined ? ref + xEnd : undefined;
+        }
+
+        if (spectrum) {
+            const { sourceColumn, limitVoltageColumn, height, ...others } =
+                spectrum;
+            settings.scopeSpectrum = {
+                ...others,
+                source: getKey(sourceColumn),
+                limitVoltage: getKey(limitVoltageColumn),
+                height: Math.max(
+                    SPECTRUM_MIN_HEIGHT,
+                    Math.min(SPECTRUM_MAX_HEIGHT, height)
+                )
+            };
+        }
+        if (
+            analysis?.analysed &&
+            isSameRange(analysis.analysed, this.getMeasured(), this.getStep())
+        ) {
+            settings.scopeSpectrumView = getSpectrumView(
+                analysis,
+                settings.scopeSpectrum.axis
+            );
+        }
+        this.fileView = {
+            markers,
+            analysis,
+            spectrumView: settings.scopeSpectrumView
+        };
+        for (const trace of this.traces) {
+            trace.updateColors(this.darkTheme, settings.scopeChannelColors);
+        }
+    }
+
+    // the positions that are measured and analysed
+    private getMeasured() {
+        const window = this.getTimeWindowWithRef();
+        const { start, end } = getMeasuredWindow(this, window);
+        return { from: start - window.ref, to: end - window.ref };
+    }
+
+    // the view as it is now for the file with the columns
+    getDlogView(columns: DlogViewColumn[]): DlogView {
+        const window = this.getTimeWindowWithRef();
+        const view = getDlogView(this, columns, {
+            window,
+            toPosition: time => time - window.ref
+        });
+        const { viewState } = view;
+        if (viewState.markers) {
+            viewState.markers.selected = this.fileView?.markers?.selected;
+        }
+        viewState.analysis = this.getAnalysis(viewState.analysis);
+        if (this.scopeViewSpan != undefined) {
+            viewState.xSpan = window.end - window.start;
+            viewState.xEnd = window.end - window.ref;
+        }
+        return view;
+    }
+
+    // with what only BB3+ shows, while it is of the same time
+    private getAnalysis(
+        analysis: IDlogAnalysisState | undefined
+    ): IDlogAnalysisState | undefined {
+        const inFile = this.fileView?.analysis;
+        if (!inFile?.analysed) {
+            return analysis;
+        }
+        const isSame = isSameRange(
+            inFile.analysed,
+            this.getMeasured(),
+            this.getStep()
+        );
+        if (
+            !isSame &&
+            this.fileView!.spectrumView == this.settings.scopeSpectrumView
+        ) {
+            // of another time, nothing of it is shown here
+            return analysis ?? inFile;
+        }
+        const { signalZoom, signalCursor } = inFile;
+        if (
+            !analysis &&
+            !(isSame && (signalZoom || signalCursor != undefined))
+        ) {
+            return undefined;
+        }
+        return {
+            selectedHarmonic: 0,
+            analysed: this.getMeasured(),
+            ...analysis,
+            ...(isSame ? { signalZoom, signalCursor } : {})
+        };
     }
 
     onScopeChange(listener: () => void) {

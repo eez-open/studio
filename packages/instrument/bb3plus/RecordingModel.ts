@@ -2,6 +2,8 @@
 // Scope view: as the history, but only its time and its fields, the times are
 // relative to its trigger.
 
+import type { IDlogEdits } from "instrument/window/waveform/dlog-edits";
+import type { DlogViewColumn } from "instrument/window/waveform/ui/dlog-view";
 import type {
     HistoryDlog,
     ScopeFullTimeWindow,
@@ -54,11 +56,14 @@ export class RecordingModel extends HistoryModel {
         // of the history: how it is shown, not what
         settings: HistorySettings,
         info: HistoryRecording,
-        columns: RecordingColumn[]
+        columns: RecordingColumn[],
+        // as it was shown last on BB3+
+        view?: IDlogEdits
     ) {
         super(host, {
             traces: [],
             alignAxes: settings.alignAxes,
+            unitLanes: settings.unitLanes,
             readoutSize: settings.readoutSize,
             showOptions: settings.showOptions,
             channelColors: settings.channelColors,
@@ -79,6 +84,26 @@ export class RecordingModel extends HistoryModel {
             }
         }
         this.setInfo(info);
+        if (view) {
+            this.setDlogView(view, this.getDlogColumns());
+        }
+    }
+
+    // of its DLOG file
+    private getDlogColumns(): DlogViewColumn[] {
+        return this.columns.flatMap(({ source, name, bit, bits }) => {
+            const key = getFieldKey(source, name);
+            const trace = this.traces.find(trace => trace.key == key)!;
+            return bits == 0
+                ? [{ trace }]
+                : bit != undefined
+                  ? [{ trace, bit }]
+                  : Array.from({ length: bits }, (_, bit) => ({ trace, bit }));
+        });
+    }
+
+    protected getStep() {
+        return this.info.period;
     }
 
     get id() {
@@ -190,18 +215,7 @@ export class RecordingModel extends HistoryModel {
                 recording: this.recording.name,
                 start: from,
                 end: to,
-                columns: this.columns.flatMap(({ source, name, bit, bits }) => {
-                    const key = getFieldKey(source, name);
-                    const trace = this.traces.find(trace => trace.key == key)!;
-                    return bits == 0
-                        ? [{ trace }]
-                        : bit != undefined
-                          ? [{ trace, bit }]
-                          : Array.from({ length: bits }, (_, bit) => ({
-                                trace,
-                                bit
-                            }));
-                })
+                columns: this.getDlogColumns()
             }
         );
     }

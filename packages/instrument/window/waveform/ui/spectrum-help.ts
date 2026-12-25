@@ -219,6 +219,20 @@ export function showSpectrumHelp() {
         p(
             b("Show"),
             ": Harmonics shows the frequencies up to the last harmonic measured, All up to half the sample rate. The mouse shows the value at the strongest frequency near it, or of a harmonic near its ring."
+        ),
+        p(
+            "The ",
+            b("mouse wheel"),
+            " and a ",
+            b("drag"),
+            " of a box zoom the frequencies (or the harmonics), a drag with Shift or with the right button moves them, a double click shows all again. A ",
+            b("click"),
+            " puts the cursor on the frequency or selects the harmonic there (also in the table), another one takes it away."
+        ),
+        p(
+            "With ",
+            b("Between markers"),
+            " in the measure bar the spectrum is only of the samples between the X markers. The samples analysed and the spectrum can be saved as DLOG charts in the history of the instrument (the button next to Copy)."
         )
     );
 

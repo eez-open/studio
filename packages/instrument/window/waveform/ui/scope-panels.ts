@@ -18,6 +18,8 @@ import {
     SCOPE_TRIGGER_MODES,
     TRACE_CUSTOM_COLORS,
     HOST_SLOT,
+    getXAxis,
+    type ScopeXAxis,
     isLiveScopeModel,
     isHistoryScopeModel
 } from "instrument/window/waveform/ui/scope-model";
@@ -34,9 +36,15 @@ import {
     MEASUREMENT_GROUPS,
     getMeasurement,
     formatMeasurement,
-    formatFrequency
+    formatFrequency,
+    isMeasurable
 } from "instrument/window/waveform/ui/scope-measurements";
 import type { ScopeCanvas } from "instrument/window/waveform/ui/ScopeView";
+import {
+    editComment,
+    isEditableScopeModel,
+    showBookmarksMenu
+} from "instrument/window/waveform/ui/dlog-actions";
 import { showTriggerHelp } from "instrument/window/waveform/ui/trigger-help";
 import { showMeasureHelp } from "instrument/window/waveform/ui/measure-help";
 import { showMarkerHelp } from "instrument/window/waveform/ui/marker-help";
@@ -75,7 +83,8 @@ import {
     getAxisKey,
     getAxisName,
     getFullRange,
-    formatMarkerTime,
+    getAxisSide,
+    getXValue,
     formatMarkerValue,
     formatPinStates,
     formatSlope
@@ -116,7 +125,12 @@ const SHORTCUTS: [string, string][] = [
         "Shift + drag, or middle or right drag",
         "Move the time (also to older samples) and the values; while running a drag to the side stops the scope"
     ],
+    [
+        "Right click in a DLOG chart",
+        "Add a bookmark there; on the line of a bookmark: edit or delete it"
+    ],
     ["Drag an axis", "Move its values"],
+    ["Drag a channel card", "Change the order of the channels"],
     ["Drag the line with the tag T", "The trigger level"],
     ["Drag the trigger point (the handle at the top)", "The pre-trigger"],
     ["Drag a marker line or its tag", "Move the marker"],
@@ -251,6 +265,16 @@ function canChangeChannels(
     );
 }
 
+// a length on the horizontal axis
+export function formatStep(model: ScopeModel, step: number) {
+    const { isTime, isLogarithmic, unit } = getXAxis(model);
+    return isTime
+        ? formatTime(step)
+        : isLogarithmic
+          ? `${formatNumber(step, 3)} decades`
+          : `${formatNumber(step, 4)}${unit ? " " + unit : ""}`;
+}
+
 // the scale of the axis in a few words: "Fixed 0–40 V"
 function getScaleSummary(
     model: ScopeModel,
@@ -330,6 +354,8 @@ export class ScopeToolbar {
         className: "EezStudio_Scope_Muted",
         title: "The time of a division of the grid"
     });
+    // of the scale alone (a chart)
+    private divSection: HTMLElement | undefined;
     private modeChip;
     private sourceChip;
     private edgeChip: HTMLButtonElement;
@@ -361,6 +387,9 @@ export class ScopeToolbar {
     // in the place of the save button while a time range is exported
     private saveButton: HTMLButtonElement | undefined;
     private bookmarkButton: HTMLButtonElement | undefined;
+    // of a DLOG file
+    private bookmarkCount = h("span", { className: "EezStudio_Scope_Muted" });
+    private commentButton: HTMLButtonElement | undefined;
     private exportText = h("span");
     private exportButton: HTMLButtonElement;
 
@@ -726,9 +755,10 @@ export class ScopeToolbar {
                 ? new HistoryToolbarSections(model, this.divText)
                 : undefined;
             this.history = history;
+            this.divSection = history ? undefined : section(this.divText);
             const sections: HTMLElement[] = [
                 ...(toolbarStart ? [section(toolbarStart)] : []),
-                ...(history ? history.elements : [section(this.divText)]),
+                ...(history ? history.elements : [this.divSection!]),
                 section(
                     groupLabel("Markers"),
                     markerHelpButton(model),
@@ -764,44 +794,30 @@ export class ScopeToolbar {
                     this.connectionStatus
                 );
                 sections.push(this.statusSection);
-            } else if (
-                model.bookmarks &&
-                model.bookmarks.length > 0
-            ) {
-                const bookmarksBtn = chipButton(
-                    ICONS.list,
-                    `Bookmarks (${model.bookmarks.length})`,
-                    "Jump to a bookmark in this recording",
-                    () => {
-                        PopupMenu.show(bookmarksBtn, () =>
-                            (model.bookmarks ?? []).map(b => ({
-                                label: b.text || formatTime(b.value),
-                                detail: formatTime(b.value),
-                                onClick: () => {
-                                    const full =
-                                        model.getFullTimeWindow?.() ?? {
-                                            start: 0,
-                                            end: model.scopeSpan,
-                                            ref: 0,
-                                            oldest: 0
-                                        };
-                                    const span =
-                                        model.scopeViewSpan ??
-                                        model.scopeSpan;
-                                    const end = Math.min(
-                                        full.end,
-                                        Math.max(
-                                            full.start + span,
-                                            b.value + span / 2
-                                        )
-                                    );
-                                    model.setScopeView(span, end);
-                                }
-                            }))
-                        );
-                    }
+            } else if (isEditableScopeModel(model)) {
+                const bookmarksButton = chipButton(
+                    ICONS.bookmark,
+                    "Bookmarks",
+                    "The bookmarks of this chart: add, show, edit, delete",
+                    () =>
+                        showBookmarksMenu(
+                            model,
+                            bookmarksButton,
+                            scopeCanvas.getTimeWindow()
+                        )
                 );
-                sections.splice(1, 0, section(bookmarksBtn));
+                bookmarksButton.append(this.bookmarkCount);
+                this.commentButton = chipButton(
+                    ICONS.edit,
+                    "Comment",
+                    "",
+                    () => void editComment(model)
+                );
+                sections.splice(
+                    1,
+                    0,
+                    section(bookmarksButton, this.commentButton)
+                );
             }
             this.element = toolbarCard(...sections);
         }
@@ -845,6 +861,14 @@ export class ScopeToolbar {
         if (isLiveScopeModel(model)) {
             this.updateTrigger();
             this.updateTriggerStatus();
+        }
+        if (this.commentButton) {
+            const count = model.bookmarks?.length ?? 0;
+            setText(this.bookmarkCount, String(count));
+            setVisible(this.bookmarkCount, count > 0);
+            this.commentButton.title =
+                model.comment || "Add a comment to this chart";
+            setClass(this.commentButton, "active", !!model.comment);
         }
         this.history?.update();
         if (isHistoryScopeModel(model) && model.recording) {
@@ -1002,9 +1026,13 @@ export class ScopeToolbar {
         setText(
             this.divText,
             time > 0
-                ? `${this.history ? formatDuration(time) : formatTime(time)}/div`
+                ? `${this.history ? formatDuration(time) : formatStep(this.model, time)}/div`
                 : ""
         );
+        if (this.divSection) {
+            // no scale on a logarithmic axis
+            setVisible(this.divSection, time > 0);
+        }
     }
 
     updateStatus() {
@@ -1210,19 +1238,45 @@ interface ChannelCard {
 
 // A card per trace: its color, name, unit and where it comes from, the mean,
 // the peak to peak and the scale of the window shown, show/hide and a menu
-// (trigger source, scale, measurements, spectrum, color, axis side,
-// remove); then Add channel.
+// (trigger source, scale, measurements, spectrum, color, axis side, place,
+// remove); then Add channel. A card dragged to another place moves its trace.
 export class ScopeChannels {
     element = h("div", { className: "EezStudio_Scope_Channels" });
     private cards: ChannelCard[] = [];
     private key = "";
     private addButton: HTMLButtonElement;
+    private dragged: ChannelCard | undefined;
 
     constructor(
         private model: ScopeModel,
         private scopeCanvas: ScopeCanvas,
         private sidePanel: ScopeSidePanel
     ) {
+        this.element.addEventListener("dragover", event => {
+            const place = this.getDropPlace(event);
+            if (place) {
+                event.preventDefault();
+                event.dataTransfer!.dropEffect = "move";
+            }
+            this.showDropPlace(place);
+        });
+        this.element.addEventListener("dragleave", () =>
+            this.showDropPlace(undefined)
+        );
+        this.element.addEventListener("drop", event => {
+            const place = this.getDropPlace(event);
+            this.showDropPlace(undefined);
+            if (!place) {
+                return;
+            }
+            event.preventDefault();
+            const { traces } = this.model;
+            const from = traces.indexOf(this.dragged!.trace);
+            const to =
+                traces.indexOf(place.card.trace) + (place.isAfter ? 1 : 0);
+            // (without the one that is moved)
+            model.moveTrace(this.dragged!.trace, to > from ? to - 1 : to);
+        });
         this.addButton = h(
             "button",
             {
@@ -1269,6 +1323,43 @@ export class ScopeChannels {
             );
         }
         this.updateScale();
+    }
+
+    // before or after the card nearest to the mouse in its row, not where the
+    // dragged one is
+    private getDropPlace({ clientX, clientY }: DragEvent) {
+        if (!this.dragged) {
+            return undefined;
+        }
+        let nearest:
+            | { card: ChannelCard; isAfter: boolean; distance: number }
+            | undefined;
+        for (const card of this.cards) {
+            const { left, right, top, bottom } =
+                card.element.getBoundingClientRect();
+            const distance = Math.hypot(
+                Math.max(left - clientX, 0, clientX - right),
+                10 * Math.max(top - clientY, 0, clientY - bottom)
+            );
+            if (!nearest || distance < nearest.distance) {
+                nearest = {
+                    card,
+                    isAfter: clientX > (left + right) / 2,
+                    distance
+                };
+            }
+        }
+        return nearest && nearest.card != this.dragged ? nearest : undefined;
+    }
+
+    private showDropPlace(
+        place: { card: ChannelCard; isAfter: boolean } | undefined
+    ) {
+        for (const card of this.cards) {
+            const isHere = card == place?.card;
+            setClass(card.element, "drop-before", isHere && !place!.isAfter);
+            setClass(card.element, "drop-after", isHere && place!.isAfter);
+        }
     }
 
     // as wide as the widest values they had, so the cards don't move when
@@ -1322,7 +1413,9 @@ export class ScopeChannels {
             return undefined;
         }
         const step = this.scopeCanvas.scale.axes.get(getAxisKey(card.trace));
-        return step != undefined
+        return step == 0
+            ? "log"
+            : step != undefined
             ? `${formatNumber(step, 3)}${card.unit ? " " + card.unit : ""}/div`
             : undefined;
     }
@@ -1349,10 +1442,10 @@ export class ScopeChannels {
             };
         };
         const mean = analog
-            ? stat("Mean", "The average of the samples shown", true)
+            ? stat("Mean", "The average of the samples measured", true)
             : undefined;
         const pkpk = analog
-            ? stat("Pk-Pk", "The highest minus the lowest sample shown", true)
+            ? stat("Pk-Pk", "The highest minus the lowest sample measured", true)
             : undefined;
         const scale = analog
             ? stat("Scale", "The values of a division of the grid", false)
@@ -1360,7 +1453,7 @@ export class ScopeChannels {
 
         const moreButton: HTMLButtonElement = ghostButton(
             ICONS.more,
-            "Trigger source, scale, measurements, spectrum, color, axis side, remove",
+            "Trigger source, scale, measurements, spectrum, color, axis side, place, remove",
             () =>
                 PopupMenu.show(
                     moreButton,
@@ -1418,7 +1511,7 @@ export class ScopeChannels {
             )
         );
 
-        return {
+        const card: ChannelCard = {
             element,
             trace,
             unit,
@@ -1426,6 +1519,17 @@ export class ScopeChannels {
             pkpk: pkpk?.value,
             scale: scale?.value
         };
+        element.draggable = model.traces.length > 1;
+        element.addEventListener("dragstart", event => {
+            this.dragged = card;
+            event.dataTransfer!.effectAllowed = "move";
+            event.dataTransfer!.setData("text/plain", trace.name);
+        });
+        element.addEventListener("dragend", () => {
+            this.dragged = undefined;
+            this.showDropPlace(undefined);
+        });
+        return card;
     }
 
     private getCardMenuItems(trace: ScopeTrace, menu: PopupMenu): MenuItem[] {
@@ -1547,10 +1651,7 @@ export class ScopeChannels {
                 "compact"
             );
             side.setValue(
-                model.getScopeAxisSide(
-                    axisKey,
-                    index != -1 ? index : 0
-                )
+                getAxisSide(model, axisKey, index != -1 ? index : 0)
             );
             items.push({
                 type: "custom",
@@ -1564,6 +1665,28 @@ export class ScopeChannels {
                     side.element
                 )
             });
+        }
+
+        const place = model.traces.indexOf(trace);
+        const lastPlace = model.traces.length - 1;
+        if (lastPlace > 0) {
+            items.push(
+                { type: "separator" },
+                {
+                    label: "Move left",
+                    icon: ICONS.arrowLeft,
+                    title: "Before the channel left of it, also by a drag of its card",
+                    disabled: place == 0,
+                    onClick: () => model.moveTrace(trace, place - 1)
+                },
+                {
+                    label: "Move right",
+                    icon: ICONS.arrowRight,
+                    title: "After the channel right of it, also by a drag of its card",
+                    disabled: place == lastPlace,
+                    onClick: () => model.moveTrace(trace, place + 1)
+                }
+            );
         }
 
         if (canChangeChannels(model)) {
@@ -1723,26 +1846,34 @@ function getMeasurementGroupItems(
     trace: ScopeTrace,
     prefix: string
 ): MenuItem[] {
-    return MEASUREMENT_GROUPS.flatMap(({ group, label }) => [
-        {
-            type: "header" as const,
-            label: prefix ? `${prefix} · ${label}` : label
-        },
-        ...MEASUREMENTS.filter(measurement => measurement.group == group).map(
-            measurement => ({
-                label: measurement.label,
-                title: measurement.title,
-                checked: trace.measurements.includes(measurement.kind),
-                keepOpen: true,
-                onClick: () =>
-                    toggleMeasurement(
-                        model,
-                        trace,
-                        measurement.kind
-                    )
-            })
-        )
-    ]);
+    const xAxis = getXAxis(model);
+    return MEASUREMENT_GROUPS.flatMap(({ group, label }) => {
+        const measurements = MEASUREMENTS.filter(
+            measurement =>
+                measurement.group == group &&
+                isMeasurable(measurement.kind, xAxis)
+        );
+        return measurements.length == 0
+            ? []
+            : [
+                  {
+                      type: "header" as const,
+                      label: prefix ? `${prefix} · ${label}` : label
+                  },
+                  ...measurements.map(measurement => ({
+                      label: measurement.label,
+                      title: measurement.title,
+                      checked: trace.measurements.includes(measurement.kind),
+                      keepOpen: true,
+                      onClick: () =>
+                          toggleMeasurement(model, trace, measurement.kind)
+                  }))
+              ];
+    });
+}
+
+function getShownMeasurements(trace: ScopeTrace, xAxis: ScopeXAxis) {
+    return trace.measurements.filter(kind => isMeasurable(kind, xAxis));
 }
 
 function toggleMeasurement(
@@ -1768,18 +1899,20 @@ interface AxisRow {
     mode: ReturnType<typeof createSegmented<ScopeAxisMode>>;
     min: HTMLInputElement;
     max: HTMLInputElement;
-    includeZero: HTMLInputElement;
+    includeZero: ReturnType<typeof checkbox>;
     restart: HTMLButtonElement;
     note: HTMLElement;
 }
 
-// The scales of the Y axes (the mode, the range, 0 always in it), the axes
-// on one grid, the time zoom, the size of the marker readouts, the colors.
+// The scales of the Y axes (the mode, the range, 0 always in it), a plot for
+// each unit, the axes on one grid, the time zoom, the size of the marker
+// readouts, the colors.
 export class ScopeSidePanel {
     element: HTMLDivElement;
     private axesElement = h("div");
     private axesKey = "";
     private axisRows = new Map<string, AxisRow>();
+    private unitLanes;
     private align;
     private timeText = h("span", { className: "EezStudio_Scope_Muted" });
     private showAllButton: HTMLButtonElement;
@@ -1792,6 +1925,12 @@ export class ScopeSidePanel {
         private model: ScopeModel,
         private scopeCanvas: ScopeCanvas
     ) {
+        this.unitLanes = checkbox(
+            "A plot for each unit",
+            "The channels of each unit in their own plot, one under the other, instead of all of them in one plot",
+            () => model.setScopeUnitLanes(this.unitLanes.input.checked)
+        );
+
         this.align = checkbox(
             "Align secondary axis to grid",
             "The ticks of the other axes on the grid of the first axis (their scale fits it), not a fixed scale",
@@ -1840,7 +1979,11 @@ export class ScopeSidePanel {
             ),
             this.axesElement,
             h("div", { className: "divider" }),
-            h("div", { className: "sectionTitle" }, "Time"),
+            h(
+                "div",
+                { className: "sectionTitle" },
+                getXAxis(model).isTime ? "Time" : "X axis"
+            ),
             h(
                 "div",
                 { className: "EezStudio_Scope_SideRow" },
@@ -1899,6 +2042,7 @@ export class ScopeSidePanel {
             // the option of the axes after them
             this.axesElement.replaceChildren(
                 ...axes.map(axis => this.createAxisSection(axis)),
+                this.unitLanes.element,
                 this.align.element
             );
             if (axes.length == 0) {
@@ -1915,13 +2059,21 @@ export class ScopeSidePanel {
         }
         this.updateAxisRows();
 
+        this.unitLanes.input.checked = settings.scopeUnitLanes;
+        setVisible(this.unitLanes.element, axes.length > 1);
         this.align.input.checked = settings.scopeAlignAxes;
-        setVisible(this.align.element, axes.length > 1);
+        setVisible(
+            this.align.element,
+            axes.length > 1 && !settings.scopeUnitLanes && !model.isLogarithmicY
+        );
 
         // time
         const full = model.scopeSpan;
         const viewSpan = model.scopeViewSpan;
-        const format = isHistoryScopeModel(model) ? formatDuration : formatTime;
+        const format = (span: number) =>
+            isHistoryScopeModel(model)
+                ? formatDuration(span)
+                : formatStep(model, span);
         setText(
             this.timeText,
             viewSpan == undefined
@@ -1965,8 +2117,9 @@ export class ScopeSidePanel {
                 settings.mode == "auto" ||
                 settings.mode == "grow" ||
                 (settings.mode == "full" && !fullKnown);
-            row.includeZero.checked = settings.includeZero;
-            row.includeZero.disabled = !auto;
+            row.includeZero.input.checked = settings.includeZero;
+            row.includeZero.input.disabled = !auto;
+            setVisible(row.includeZero.element, !this.model.isLogarithmicY);
             setVisible(row.restart, settings.mode == "grow");
             setVisible(row.note, settings.mode == "full" && !fullKnown);
         }
@@ -2023,7 +2176,11 @@ export class ScopeSidePanel {
         const onRangeChange = () => {
             const min = parseFloat(minInput.value);
             const max = parseFloat(maxInput.value);
-            const valid = isFinite(min) && isFinite(max) && min < max;
+            const valid =
+                isFinite(min) &&
+                isFinite(max) &&
+                min < max &&
+                (min > 0 || !model.isLogarithmicY);
             setClass(minInput, "is-invalid", !valid);
             setClass(maxInput, "is-invalid", !valid);
             if (valid) {
@@ -2117,7 +2274,7 @@ export class ScopeSidePanel {
             mode,
             min: minInput,
             max: maxInput,
-            includeZero: includeZero.input,
+            includeZero,
             restart,
             note
         });
@@ -2245,6 +2402,7 @@ export class ScopeMarkerBar {
     private build(traces: ScopeTrace[], markerTrace: ScopeTrace | undefined) {
         const model = this.model;
         const settings = model.settings;
+        const xAxis = getXAxis(model);
         this.items = [];
         const elements: HTMLElement[] = [];
         const add = (
@@ -2266,24 +2424,29 @@ export class ScopeMarkerBar {
         };
 
         if (settings.scopeMarkersX) {
-            add("X1", "The time of the marker X1", "", values =>
+            const what = xAxis.isTime ? "time" : "value";
+            add("X1", `The ${what} of the marker X1`, "", values =>
                 this.scopeCanvas.formatTimePosition(values.x1)
             );
-            add("X2", "The time of the marker X2", "", values =>
+            add("X2", `The ${what} of the marker X2`, "", values =>
                 this.scopeCanvas.formatTimePosition(values.x2)
             );
             add("ΔX", "X2 − X1", "", values =>
-                formatMarkerTime(values.x2 - values.x1, false)
+                this.scopeCanvas.formatMarkerDistance(values.x1, values.x2)
             );
-            add(
-                "1/ΔX",
-                "The frequency of a period from X1 to X2",
-                "",
-                values =>
-                    values.x2 != values.x1
-                        ? formatFrequency(1 / Math.abs(values.x2 - values.x1))
-                        : "—"
-            );
+            if (xAxis.isTime) {
+                add(
+                    "1/ΔX",
+                    "The frequency of a period from X1 to X2",
+                    "",
+                    values =>
+                        Math.abs(values.x2 - values.x1) > 0
+                            ? formatFrequency(
+                                  1 / Math.abs(values.x2 - values.x1)
+                              )
+                            : "—"
+                );
+            }
             for (const trace of traces) {
                 const unit = getTraceUnit(trace);
                 // a bit field: its pins drawn, in their order
@@ -2337,8 +2500,10 @@ export class ScopeMarkerBar {
                         formatSlope(
                             (values.valueAt(markerTrace, values.time2) -
                                 values.valueAt(markerTrace, values.time1)) /
-                                (values.x2 - values.x1),
-                            unit
+                                (getXValue(xAxis, values.x2) -
+                                    getXValue(xAxis, values.x1)),
+                            unit,
+                            xAxis
                         )
                 );
             }
@@ -2450,15 +2615,31 @@ interface MeasureItem {
 }
 
 // The measurements chosen for the traces (in the channel menu or here), of
-// the window shown.
+// the window shown or of its part between the X markers.
 export class ScopeMeasureBar {
     element: HTMLDivElement;
     private itemsElement = h("div", { className: "items" });
     private items: MeasureItem[] = [];
     private key = "";
     private addButton: HTMLButtonElement;
+    private markersButton: HTMLButtonElement;
 
-    constructor(private model: ScopeModel) {
+    constructor(
+        private model: ScopeModel,
+        scopeCanvas: ScopeCanvas
+    ) {
+        this.markersButton = chipButton(
+            ICONS.markersX,
+            "Between markers",
+            "The measurements and the spectrum are of the samples between the X markers, else of all the samples shown",
+            () => {
+                const isOn = this.isBetweenMarkers;
+                model.setScopeMeasureMarkers(!isOn);
+                if (!isOn && !model.settings.scopeMarkersX) {
+                    scopeCanvas.setMarkersShown("x", true);
+                }
+            }
+        );
         this.addButton = h(
             "button",
             {
@@ -2487,7 +2668,7 @@ export class ScopeMeasureBar {
                     "span",
                     {
                         className: "EezStudio_Scope_GroupLabel",
-                        title: "The measurements of the samples shown"
+                        title: "The measurements of the samples shown, or between the X markers"
                     },
                     "Measure"
                 ),
@@ -2504,8 +2685,14 @@ export class ScopeMeasureBar {
                 )
             ),
             this.itemsElement,
+            this.markersButton,
             this.addButton
         );
+    }
+
+    private get isBetweenMarkers() {
+        const { scopeMeasureMarkers, scopeMarkersX } = this.model.settings;
+        return scopeMeasureMarkers && scopeMarkersX;
     }
 
     private get analogTraces() {
@@ -2515,6 +2702,7 @@ export class ScopeMeasureBar {
     }
 
     update() {
+        setClass(this.markersButton, "active", this.isBetweenMarkers);
         const traces = this.analogTraces;
         const key = JSON.stringify(
             traces.map(trace => [
@@ -2531,8 +2719,9 @@ export class ScopeMeasureBar {
         this.key = key;
 
         this.items = [];
+        const xAxis = getXAxis(this.model);
         for (const trace of traces) {
-            for (const kind of trace.measurements) {
+            for (const kind of getShownMeasurements(trace, xAxis)) {
                 this.items.push({
                     trace,
                     kind,
@@ -2633,16 +2822,18 @@ export class ScopeMeasureBar {
             );
         }
         return [
-            ...traces.map(trace => ({
-                label: trace.name,
-                color: trace.color,
-                detail:
-                    trace.measurements.length > 0
-                        ? String(trace.measurements.length)
-                        : undefined,
-                submenu: () =>
-                    getMeasurementGroupItems(model, trace, "")
-            })),
+            ...traces.map(trace => {
+                const { length } = getShownMeasurements(
+                    trace,
+                    getXAxis(model)
+                );
+                return {
+                    label: trace.name,
+                    color: trace.color,
+                    detail: length > 0 ? String(length) : undefined,
+                    submenu: () => getMeasurementGroupItems(model, trace, "")
+                };
+            }),
             ...MEASURE_HELP_ITEMS
         ];
     }

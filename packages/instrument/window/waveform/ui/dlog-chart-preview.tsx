@@ -16,7 +16,10 @@ import classNames from "classnames";
 import { settingsController } from "home/settings";
 import type { IStore } from "eez-studio-shared/store";
 import { MIME_EEZ_DLOG } from "instrument/connection/file-type";
-import { logUpdate } from "instrument/window/history/activity-log";
+import {
+    activityLogStore,
+    logUpdate
+} from "instrument/window/history/activity-log";
 import type { IAppStore } from "instrument/window/history/history";
 import { HistoryItemPreview } from "instrument/window/history/item-preview";
 
@@ -291,6 +294,8 @@ export class DlogScopeHost extends React.Component<{
         thumbnail: Buffer,
         theme: "dark" | "light"
     ) => void;
+    // the one whose history has the chart
+    instrumentId?: string;
     className?: string;
 }> {
     private hostRef = React.createRef<HTMLDivElement>();
@@ -332,7 +337,9 @@ export class DlogScopeHost extends React.Component<{
         try {
             const model = new DlogChartModel(
                 this.props.dlogData,
-                settingsController.isDarkTheme
+                settingsController.isDarkTheme,
+                undefined,
+                this.props.instrumentId
             );
             const view = new ScopeView(model);
             host.replaceChildren(view.element);
@@ -443,6 +450,7 @@ export const DlogChartPreview = observer(
         };
 
         render() {
+            const { historyItem } = this.props;
             const className = classNames(
                 "EezStudio_DlogChartPreview",
                 this.props.className
@@ -459,10 +467,15 @@ export const DlogChartPreview = observer(
                         <DlogScopeHost
                             dlogData={this.openedDlogData}
                             onSave={this.onSave}
+                            instrumentId={
+                                historyItem.store == activityLogStore
+                                    ? historyItem.oid
+                                    : undefined
+                            }
                         />
                     ) : (
                         <DlogChartThumbnail
-                            historyItem={this.props.historyItem}
+                            historyItem={historyItem}
                             variant="feed"
                         />
                     )}

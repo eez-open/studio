@@ -9,10 +9,14 @@ import {
 } from "instrument/window/history/activity-log";
 import {
     Unit as DlogUnit,
-    DLOG_AXIS_UNIT_BITS,
-    IDlogViewState,
-    IDlogViewAxisState
+    decodeDlog
 } from "instrument/window/waveform/dlog-file";
+import {
+    getDlogView,
+    getTraceColumn,
+    type DlogView,
+    type DlogViewColumn
+} from "instrument/window/waveform/ui/dlog-view";
 
 import {
     ScopeModel,
@@ -23,10 +27,14 @@ import {
     ScopeMarkerId,
     ScopeMarkerKind,
     ScopeMarkerPositions,
+    ScopeBookmark,
     ScopeBuffer,
     ScopeEvent,
+    ScopeXAxis,
     HistoryScopeModel,
     HistoryDlog,
+    getMeasuredWindow,
+    getXAxis,
     hasDateAxis,
     isLiveScopeModel,
     isHistoryScopeModel
@@ -41,7 +49,8 @@ import {
     encodeDlog,
     updateDlogMeta,
     DlogColumn,
-    DlogMetaPatch
+    DlogMetaPatch,
+    DlogParameters
 } from "instrument/window/waveform/ui/dlog-writer";
 import { getStatsOptions } from "instrument/window/waveform/ui/scope-measurements";
 import {
@@ -67,9 +76,15 @@ import {
     clamp,
     getAxes,
     getAxisKey,
+    getAxisSide,
     getAxisTitle,
+    getLogarithmicRange,
+    getLogarithmicTicks,
+    getXValue,
     formatMarkerTime,
-    formatMarkerValue
+    formatMarkerValue,
+    formatXPosition,
+    formatXValue
 } from "instrument/window/waveform/ui/scope-common";
 import {
     formatDateTime,
@@ -81,7 +96,8 @@ import {
     ScopeChannels,
     ScopeSidePanel,
     ScopeMarkerBar,
-    ScopeMeasureBar
+    ScopeMeasureBar,
+    formatStep
 } from "instrument/window/waveform/ui/scope-panels";
 import {
     addBookmark,
@@ -89,6 +105,10 @@ import {
     runAction,
     showManageMenu
 } from "instrument/window/waveform/ui/history-actions";
+import {
+    isEditableScopeModel,
+    showPlotMenu
+} from "instrument/window/waveform/ui/dlog-actions";
 import { ScopeSpectrum } from "instrument/window/waveform/ui/spectrum-view";
 import {
     composeScreenshot,
@@ -119,6 +139,9 @@ const TOP_MARGIN = 20;
 const LEFT_MARGIN = 12;
 const RIGHT_MARGIN = 12;
 const FONT = "11px Roboto, sans-serif";
+// the room of a label of a logarithmic scale (px)
+const LOGARITHMIC_LABEL_WIDTH = 60;
+const LOGARITHMIC_LABEL_HEIGHT = 15;
 const TITLE_FONT = "600 11px Roboto, sans-serif";
 
 const TRACE_LINE_WIDTH = 1.5;
@@ -221,6 +244,9 @@ const MIN_HISTORY_VIEW_SPAN = 1e-4;
 // a mouse move shorter than this (px) is not a drag
 const DRAG_THRESHOLD = 4;
 
+// a right click this far from the line of a bookmark is on it (px)
+const BOOKMARK_HIT_DISTANCE = 6;
+
 // the ranges shown in the scales panel are updated this often (ms)
 const OPTIONS_UPDATE_INTERVAL = 500;
 // the trigger status is updated this often (ms)
@@ -235,6 +261,39 @@ interface TracePoints {
     values: number[];
     // the minimum and the maximum of each pixel column (or a NaN gap)
     envelope: boolean;
+}
+
+// the lower end of a column with values that a logarithmic scale can't show
+const BELOW_SCALE = -400;
+
+// The decimal logarithms of the values for a logarithmic scale, a value that
+// is not positive has none: a gap.
+function toLogarithmicPoints({
+    times,
+    values,
+    envelope
+}: TracePoints): TracePoints {
+    const log = (value: number) => (value > 0 ? Math.log10(value) : NaN);
+    if (!envelope) {
+        return { times, values: values.map(log), envelope };
+    }
+    const points: TracePoints = { times: [], values: [], envelope };
+    let i = 0;
+    while (i < values.length) {
+        const isGap = isNaN(values[i]);
+        if (!isGap && values[i + 1] > 0) {
+            points.times.push(times[i], times[i + 1]);
+            points.values.push(
+                values[i] > 0 ? log(values[i]) : BELOW_SCALE,
+                log(values[i + 1])
+            );
+        } else {
+            points.times.push(times[i]);
+            points.values.push(NaN);
+        }
+        i += isGap ? 1 : 2;
+    }
+    return points;
 }
 
 // a point at each sample (not at the NaN gaps)
@@ -550,6 +609,7 @@ interface AxisLayout {
     // the area of its tick labels
     x0: number;
     x1: number;
+    // of a logarithmic scale the decimal logarithms of the values
     min: number;
     max: number;
 }
@@ -633,6 +693,7 @@ type Drag =
       }
     | {
           kind: "move";
+          button: number;
           plot: PlotLayout;
           x0: number;
           y0: number;
@@ -690,9 +751,13 @@ interface ZoomState {
     viewEnd: number | undefined;
 }
 
-// the min and the max of the values of the traces of the axis, undefined if
-// there are none
-function getDataRange(axis: Axis, points: Map<ScopeTrace, TracePoints>) {
+// the min and the max of the values of the traces of the axis (more than
+// above), undefined if there are none
+function getDataRange(
+    axis: Axis,
+    points: Map<ScopeTrace, TracePoints>,
+    above: number
+) {
     let min = Infinity;
     let max = -Infinity;
     for (const trace of axis.traces) {
@@ -701,7 +766,7 @@ function getDataRange(axis: Axis, points: Map<ScopeTrace, TracePoints>) {
             continue;
         }
         for (const value of tracePoints.values) {
-            if (value < min) {
+            if (value < min && value > above) {
                 min = value;
             }
             if (value > max) {
@@ -883,7 +948,8 @@ export class ScopeCanvas {
                 this.onPointerDown(event);
             this.container.onpointermove = (event: PointerEvent) =>
                 this.onPointerMove(event);
-            this.container.onpointerup = () => this.onPointerUp();
+            this.container.onpointerup = (event: PointerEvent) =>
+                this.onPointerUp(event);
             this.container.onpointercancel = () => this.endDrag();
             this.container.onpointerleave = () => {
                 this.mouse = undefined;
@@ -1086,7 +1152,10 @@ export class ScopeCanvas {
                 period = tracePeriod;
             }
         }
-        return Math.max(MIN_VIEW_SPAN, period * MIN_VIEW_SAMPLES);
+        const span = period * MIN_VIEW_SAMPLES;
+        return getXAxis(this.model).isTime
+            ? Math.max(MIN_VIEW_SPAN, span)
+            : span;
     }
 
     // A time window of span seconds ending at end (while stopped), no
@@ -1134,12 +1203,34 @@ export class ScopeCanvas {
         this.setTimeWindow(span, anchor - position * span + span);
     }
 
-    private zoomAxis(axis: AxisLayout, factor: number, anchor: number) {
+    // on a logarithmic scale the places of the values are their logarithms
+    private toScale(value: number) {
+        return this.model.isLogarithmicY
+            ? value > 0
+                ? Math.log10(value)
+                : NaN
+            : value;
+    }
+
+    private fromScale(place: number) {
+        return this.model.isLogarithmicY ? Math.pow(10, place) : place;
+    }
+
+    // a fixed scale (of places)
+    private setAxisRange(axis: AxisLayout, min: number, max: number) {
         this.model.setScopeAxis(axis.key, {
             mode: "fixed",
-            min: anchor - (anchor - axis.min) * factor,
-            max: anchor + (axis.max - anchor) * factor
+            min: this.fromScale(min),
+            max: this.fromScale(max)
         });
+    }
+
+    private zoomAxis(axis: AxisLayout, factor: number, anchor: number) {
+        this.setAxisRange(
+            axis,
+            anchor - (anchor - axis.min) * factor,
+            anchor + (axis.max - anchor) * factor
+        );
     }
 
     resetZoom() {
@@ -1156,7 +1247,9 @@ export class ScopeCanvas {
     // the range drawn last, undefined if the axis is not drawn
     getAxisRange(key: string): Range | undefined {
         const axis = this.layout?.axes.find(axis => axis.key == key);
-        return axis ? { min: axis.min, max: axis.max } : undefined;
+        return axis
+            ? { min: this.fromScale(axis.min), max: this.fromScale(axis.max) }
+            : undefined;
     }
 
     ////////////////////////////////////////////////////////////////////////////
@@ -1271,7 +1364,8 @@ export class ScopeCanvas {
         );
     }
 
-    private yToValue(
+    // the place on the scale of the axis
+    private yToScale(
         axis: { min: number; max: number },
         plot: PlotLayout,
         y: number
@@ -1281,6 +1375,10 @@ export class ScopeCanvas {
             ((plot.bottom - y) / (plot.bottom - plot.top)) *
                 (axis.max - axis.min)
         );
+    }
+
+    private yToValue(axis: Range, plot: PlotLayout, y: number) {
+        return this.fromScale(this.yToScale(axis, plot, y));
     }
 
     private onPointerDown(event: PointerEvent) {
@@ -1380,6 +1478,7 @@ export class ScopeCanvas {
             this.drag = {
                 // (a hit on a line moves the plot too)
                 kind: "move",
+                button: event.button,
                 plot,
                 x0: x,
                 y0: y,
@@ -1572,11 +1671,11 @@ export class ScopeCanvas {
             const height = drag.axis.plot.bottom - drag.axis.plot.top;
             const delta =
                 ((y - drag.y0) / height) * (drag.range.max - drag.range.min);
-            this.model.setScopeAxis(drag.axis.key, {
-                mode: "fixed",
-                min: drag.range.min + delta,
-                max: drag.range.max + delta
-            });
+            this.setAxisRange(
+                drag.axis,
+                drag.range.min + delta,
+                drag.range.max + delta
+            );
         } else {
             this.container.style.cursor = "grabbing";
             const layout = this.layout!;
@@ -1625,17 +1724,17 @@ export class ScopeCanvas {
                     const range = drag.ranges[i];
                     const delta =
                         ((y - drag.y0) / height) * (range.max - range.min);
-                    this.model.setScopeAxis(axis.key, {
-                        mode: "fixed",
-                        min: range.min + delta,
-                        max: range.max + delta
-                    });
+                    this.setAxisRange(
+                        axis,
+                        range.min + delta,
+                        range.max + delta
+                    );
                 });
             }
         }
     }
 
-    private onPointerUp() {
+    private onPointerUp(event: PointerEvent) {
         const drag = this.drag;
         if (!drag) {
             return;
@@ -1650,6 +1749,14 @@ export class ScopeCanvas {
         }
         if (drag.kind == "move" && drag.older) {
             this.onContinueInHistory?.(drag.older.start, drag.older.end);
+        }
+        if (
+            drag.kind == "move" &&
+            drag.button == 2 &&
+            !drag.movedTime &&
+            !drag.movedValues
+        ) {
+            this.onRightClick(event);
         }
         if (drag.kind != "box") {
             return;
@@ -1687,17 +1794,33 @@ export class ScopeCanvas {
             const y0 = clamp(Math.min(drag.y0, drag.y1), plot.top, plot.bottom);
             const y1 = clamp(Math.max(drag.y0, drag.y1), plot.top, plot.bottom);
             for (const axis of plot.axes) {
-                const max = this.yToValue(axis, plot, y0);
-                const min = this.yToValue(axis, plot, y1);
+                const max = this.yToScale(axis, plot, y0);
+                const min = this.yToScale(axis, plot, y1);
                 if (max > min) {
-                    this.model.setScopeAxis(axis.key, {
-                        mode: "fixed",
-                        min,
-                        max
-                    });
+                    this.setAxisRange(axis, min, max);
                 }
             }
         }
+    }
+
+    // of a DLOG file: what can be done at the mouse, or with the bookmark there
+    private onRightClick(event: PointerEvent) {
+        const { layout, model } = this;
+        if (!layout || !isEditableScopeModel(model)) {
+            return;
+        }
+        const { ref } = layout.window;
+        const { x } = this.getMousePosition(event);
+        const value = this.xToTime(x) - ref;
+        const tolerance = Math.abs(
+            this.xToTime(x + BOOKMARK_HIT_DISTANCE) - this.xToTime(x)
+        );
+        const getDistance = (bookmark: ScopeBookmark) =>
+            Math.abs(bookmark.value - value);
+        const near = model.bookmarks
+            .filter(bookmark => getDistance(bookmark) <= tolerance)
+            .sort((a, b) => getDistance(a) - getDistance(b))[0];
+        showPlotMenu(model, { x: event.clientX, y: event.clientY }, value, near);
     }
 
     // On an axis its default scale, in a plot (also on a marker) the zoom is
@@ -1788,7 +1911,8 @@ export class ScopeCanvas {
     // plot or not placed yet (NaN): at MARKER_NEW_POSITIONS of the time
     // window or of the axis of their trace (as drawn last, else the range of
     // the trace), rounded to a tenth of a division; none if they are in the
-    // plot or there is no range for them.
+    // plot or there is no range for them. One in the plot stays where it is
+    // when the other one is not placed yet.
     private getMarkerPlacement(
         kind: ScopeMarkerKind
     ): Partial<ScopeMarkerPositions> {
@@ -1827,29 +1951,42 @@ export class ScopeCanvas {
             }
         }
         const positions: Partial<ScopeMarkerPositions> = {};
-        if (
-            !range ||
-            ids.every(
-                id => current[id] >= range.min && current[id] <= range.max
-            )
-        ) {
+        if (!range) {
             return positions;
         }
+        const { min: rangeMin, max: rangeMax } = range;
+        const isInside = (id: ScopeMarkerId) =>
+            current[id] >= rangeMin && current[id] <= rangeMax;
+        if (ids.every(isInside)) {
+            return positions;
+        }
+        const isKept = (id: ScopeMarkerId, i: number) =>
+            isInside(id) && !isFinite(current[ids[1 - i]]);
         const round = range.step > 0 ? range.step / 10 : 0;
+        const isLogarithmic = kind == "y" && this.model.isLogarithmicY;
+        const toPlace = (value: number) =>
+            isLogarithmic ? this.toScale(value) : value;
+        const min = toPlace(range.min);
+        const max = toPlace(range.max);
         ids.forEach((id, i) => {
-            const value =
-                range.min + (range.max - range.min) * MARKER_NEW_POSITIONS[i];
-            positions[id] =
-                round > 0
-                    ? +(Math.round(value / round) * round).toPrecision(15)
-                    : value;
+            if (isKept(id, i)) {
+                return;
+            }
+            const place = min + (max - min) * MARKER_NEW_POSITIONS[i];
+            const value = isLogarithmic ? this.fromScale(place) : place;
+            positions[id] = isLogarithmic
+                ? +value.toPrecision(3)
+                : round > 0
+                  ? +(Math.round(value / round) * round).toPrecision(15)
+                  : value;
         });
         return positions;
     }
 
     // The markers shown but not placed yet (the Y markers shown before
     // there was a trace for them) are placed after the draw that has a
-    // place for them.
+    // place for them. Not when one of the two is placed: a DLOG file of BB3+
+    // can have only one.
     private placeUnplacedMarkers() {
         if (this.placingMarkers) {
             return;
@@ -1862,8 +1999,8 @@ export class ScopeCanvas {
                     ? settings.scopeMarkersX
                     : settings.scopeMarkersY) &&
                 (kind == "x"
-                    ? !isFinite(positions.x1) || !isFinite(positions.x2)
-                    : !isFinite(positions.y1) || !isFinite(positions.y2))
+                    ? !isFinite(positions.x1) && !isFinite(positions.x2)
+                    : !isFinite(positions.y1) && !isFinite(positions.y2))
         );
         if (kinds.length == 0) {
             return;
@@ -1934,7 +2071,7 @@ export class ScopeCanvas {
             this.zoomAxis(
                 hit.axis,
                 factor,
-                this.yToValue(hit.axis, hit.axis.plot, y)
+                this.yToScale(hit.axis, hit.axis.plot, y)
             );
         } else if (
             (event.ctrlKey || event.metaKey) &&
@@ -1942,7 +2079,7 @@ export class ScopeCanvas {
         ) {
             const plot = hit.plot;
             for (const axis of plot.axes) {
-                this.zoomAxis(axis, factor, this.yToValue(axis, plot, y));
+                this.zoomAxis(axis, factor, this.yToScale(axis, plot, y));
             }
         } else {
             this.zoomTime(factor, this.xToTime(x));
@@ -1962,6 +2099,13 @@ export class ScopeCanvas {
         primary: (Range & { step: number }) | undefined
     ): Range & { step: number } {
         const target = this.getTargetRange(axis, points);
+        if (this.model.isLogarithmicY) {
+            const { min, max } = target.nice
+                ? getLogarithmicRange(target.min, target.max)
+                : target;
+            // (its divisions are not of the same values)
+            return { min, max, step: 0 };
+        }
         if (
             primary &&
             this.model.getScopeAxis(axis.key).mode != "fixed"
@@ -1984,13 +2128,23 @@ export class ScopeCanvas {
         points: Map<ScopeTrace, TracePoints>
     ): TargetRange {
         const settings = this.model.getScopeAxis(axis.key);
+        const { isLogarithmicY } = this.model;
         if (settings.mode == "fixed") {
-            return { min: settings.min, max: settings.max, nice: false };
+            const min = this.toScale(settings.min);
+            const max = this.toScale(settings.max);
+            if (min < max) {
+                return { min, max, nice: false };
+            }
+            // (nothing is at 0 on a logarithmic scale: auto)
         }
 
         if (settings.mode == "full") {
-            const full = getFullRange(axis);
-            if (full) {
+            const fullValues = getFullRange(axis);
+            const full = fullValues && {
+                min: this.toScale(fullValues.min),
+                max: this.toScale(fullValues.max)
+            };
+            if (full && full.min < full.max) {
                 // a bit more, the values at the ends are not on the frame
                 const padding = (full.max - full.min) * 0.03;
                 return {
@@ -2002,7 +2156,11 @@ export class ScopeCanvas {
             // not known: auto
         }
 
-        let range = getDataRange(axis, points);
+        let range = getDataRange(
+            axis,
+            points,
+            isLogarithmicY ? BELOW_SCALE : -Infinity
+        );
         if (settings.mode == "grow") {
             const grown = this.growRanges.get(axis.key);
             if (grown) {
@@ -2019,7 +2177,7 @@ export class ScopeCanvas {
         }
 
         let { min, max } = range ?? { min: 0, max: 1 };
-        if (settings.includeZero) {
+        if (settings.includeZero && !isLogarithmicY) {
             min = Math.min(min, 0);
             max = Math.max(max, 0);
         }
@@ -2112,13 +2270,19 @@ export class ScopeCanvas {
         // the sides of the Y axes (chosen, else alternating); the names of
         // the lanes left of the plot
         const sides = new Map(
-            axes.map((axis, i) => [
-                axis,
-                model.getScopeAxisSide(axis.key, i)
-            ])
+            axes.map((axis, i) => [axis, getAxisSide(model, axis.key, i)])
         );
+        // the axes of each upper plot
+        const plotAxes =
+            model.settings.scopeUnitLanes && axes.length > 0
+                ? axes.map(axis => [axis])
+                : [axes];
         const countOnSide = (side: string) =>
-            axes.filter(axis => sides.get(axis) == side).length;
+            Math.max(
+                ...plotAxes.map(
+                    axes => axes.filter(axis => sides.get(axis) == side).length
+                )
+            );
         const leftAxes = countOnSide("left");
         const rightAxes = countOnSide("right");
         const laneNamesWidth =
@@ -2202,9 +2366,16 @@ export class ScopeCanvas {
         for (const trace of traces) {
             const buffer = this.bufferOf(trace, capture);
             if (!trace.bits) {
+                const tracePoints = buffer.getWindowPoints(
+                    start,
+                    end,
+                    plotWidth * ratio
+                );
                 points.set(
                     trace,
-                    buffer.getWindowPoints(start, end, plotWidth * ratio)
+                    model.isLogarithmicY
+                        ? toLogarithmicPoints(tracePoints)
+                        : tracePoints
                 );
             } else if (lanes.some(lane => lane.trace == trace)) {
                 bitPoints.set(
@@ -2216,11 +2387,12 @@ export class ScopeCanvas {
 
         const plots: DrawnPlot[] = [];
         if (axes.length > 0 || lanes.length == 0) {
-            plots.push({
-                axes,
-                lanes: [],
-                top: TOP_MARGIN,
-                bottom: analogBottom
+            const count = plotAxes.length;
+            const height =
+                (analogBottom - TOP_MARGIN - (count - 1) * PLOT_GAP) / count;
+            plotAxes.forEach((axes, i) => {
+                const top = TOP_MARGIN + i * (height + PLOT_GAP);
+                plots.push({ axes, lanes: [], top, bottom: top + height });
             });
         }
         if (lanes.length > 0) {
@@ -2273,26 +2445,8 @@ export class ScopeCanvas {
                 ? this.getMarkerTagsBottom(plots[0].top)
                 : undefined;
 
-        const timeCount = Math.max(2, plotWidth / 100);
-        // the history: dates and times
-        const dateTicks = hasDateAxis(model)
-            ? getDateTicks(start, end, timeCount)
-            : undefined;
-        const timeStep = dateTicks
-            ? dateTicks.step
-            : getTickStep(
-                  start - timeWindow.ref,
-                  end - timeWindow.ref,
-                  timeCount
-              );
-        const timeTicks = dateTicks
-            ? dateTicks.ticks.map(tick => tick.time - timeWindow.ref)
-            : getTicksWithStep(
-                  start - timeWindow.ref,
-                  end - timeWindow.ref,
-                  timeStep
-              );
-        scale.time = timeStep;
+        const xTicks = this.getXTicks(timeWindow, plotWidth);
+        scale.time = xTicks.step;
 
         for (const plot of plots) {
             const plotHeight = plot.bottom - plot.top;
@@ -2316,8 +2470,8 @@ export class ScopeCanvas {
                 plotHeight - 1
             );
             ctx.beginPath();
-            for (const tick of timeTicks) {
-                const x = Math.round(timeToX(timeWindow.ref + tick)) + 0.5;
+            for (const { position } of xTicks.ticks) {
+                const x = Math.round(timeToX(timeWindow.ref + position)) + 0.5;
                 ctx.moveTo(x, plot.top);
                 ctx.lineTo(x, plot.bottom);
             }
@@ -2341,9 +2495,10 @@ export class ScopeCanvas {
                 axis.min = range.min;
                 axis.max = range.max;
                 scale.axes.set(axis.key, range.step);
-                const valueToY = (value: number) =>
+                // of a place on the scale (toScale)
+                const valueToY = (place: number) =>
                     plot.bottom -
-                    ((value - axis.min) / (axis.max - axis.min)) * plotHeight;
+                    ((place - axis.min) / (axis.max - axis.min)) * plotHeight;
 
                 // the axis: on its side next to the axes before it
                 const onLeft = sides.get(axis) != "right";
@@ -2371,20 +2526,32 @@ export class ScopeCanvas {
                 // of the others in the color of their trace
                 const axisColor =
                     axis.traces.length == 1 ? axis.traces[0].color : textColor;
-                const ticks = getTicksWithStep(axis.min, axis.max, range.step);
+                const ticks = model.isLogarithmicY
+                    ? getLogarithmicTicks(
+                          axis.min,
+                          axis.max,
+                          plotHeight,
+                          LOGARITHMIC_LABEL_HEIGHT
+                      )
+                    : getTicksWithStep(axis.min, axis.max, range.step).map(
+                          value => ({ position: value, value, hasLabel: true })
+                      );
                 ctx.fillStyle = axisIndex == 0 ? mutedColor : axisColor;
                 ctx.textAlign = onLeft ? "right" : "left";
                 ctx.textBaseline = "middle";
                 ctx.beginPath();
-                for (const tick of ticks) {
-                    const y = Math.round(valueToY(tick)) + 0.5;
+                for (const { position, value, hasLabel } of ticks) {
+                    const y = Math.round(valueToY(position)) + 0.5;
                     if (axisIndex == 0) {
                         ctx.moveTo(plotLeft, y);
                         ctx.lineTo(plotRight, y);
                     }
+                    if (!hasLabel) {
+                        continue;
+                    }
                     // inside the height of the plot
                     ctx.fillText(
-                        withSign(formatNumber(tick, 4), tick, false),
+                        withSign(formatNumber(value, 4), value, false),
                         axisX + (onLeft ? -6 : 6),
                         clamp(y, plot.top + 6, plot.bottom - 6)
                     );
@@ -2693,39 +2860,22 @@ export class ScopeCanvas {
 
         // time axis: the values in the unit under them, from the trigger
         // with a sign
-        const timeUnit = getTimeUnit(
-            Math.max(
-                Math.abs(start - timeWindow.ref),
-                Math.abs(end - timeWindow.ref)
-            )
-        );
-        const signed = timeTicks.some(tick => tick < 0);
         const labelsTop =
             plotsBottom + (layout.eventLane ? EVENT_LANE_HEIGHT : 0) + 5;
         ctx.fillStyle = mutedColor;
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
-        timeTicks.forEach((tick, i) => {
-            const label = dateTicks
-                ? dateTicks.ticks[i].label
-                : withSign(
-                      formatNumber(
-                          +(tick * timeUnit.scale).toPrecision(10),
-                          4
-                      ),
-                      tick,
-                      signed
-                  );
+        for (const { position, label } of xTicks.ticks) {
             // inside the canvas
             const half = ctx.measureText(label).width / 2;
             const x = Math.min(
-                Math.max(timeToX(timeWindow.ref + tick), half + 2),
+                Math.max(timeToX(timeWindow.ref + position), half + 2),
                 width - half - 2
             );
             ctx.fillText(label, x, labelsTop);
-        });
+        }
         ctx.fillText(
-            dateTicks ? dateTicks.context : timeUnit.name,
+            xTicks.unit,
             (plotLeft + plotRight) / 2,
             labelsTop + 14
         );
@@ -2774,6 +2924,77 @@ export class ScopeCanvas {
             // the next readout starts from the templates
             this.readoutWidths = undefined;
         }
+    }
+
+    // the lines of the time grid (at positions relative to ref), a label can be
+    // empty; the unit of the labels; the step, 0 of a logarithmic axis
+    private getXTicks(
+        { start, end, ref }: TimeWindow,
+        plotWidth: number
+    ): {
+        ticks: { position: number; label: string }[];
+        unit: string;
+        step: number;
+    } {
+        const model = this.model;
+        const count = Math.max(2, plotWidth / 100);
+        if (hasDateAxis(model)) {
+            // the history: dates and times
+            const { ticks, context, step } = getDateTicks(start, end, count);
+            return {
+                ticks: ticks.map(({ time, label }) => ({
+                    position: time - ref,
+                    label
+                })),
+                unit: context,
+                step
+            };
+        }
+        const xAxis = getXAxis(model);
+        const from = start - ref;
+        const to = end - ref;
+        if (xAxis.isLogarithmic) {
+            return {
+                ticks: getLogarithmicTicks(
+                    from,
+                    to,
+                    plotWidth,
+                    LOGARITHMIC_LABEL_WIDTH
+                ).map(({ position, value, hasLabel }) => ({
+                    position,
+                    label: hasLabel ? formatNumber(value, 4) : ""
+                })),
+                unit: xAxis.unit,
+                step: 0
+            };
+        }
+        const step = getTickStep(from, to, count);
+        const positions = getTicksWithStep(from, to, step);
+        if (!xAxis.isTime) {
+            return {
+                ticks: positions.map(position => ({
+                    position,
+                    label: withSign(formatNumber(position, 10), position, false)
+                })),
+                unit: xAxis.unit,
+                step
+            };
+        }
+        // in the unit under them, from the trigger with a sign
+        const unit = getTimeUnit(Math.max(Math.abs(from), Math.abs(to)));
+        const signed = positions.some(position => position < 0);
+        return {
+            ticks: positions.map(position => ({
+                position,
+                label: withSign(
+                    formatNumber(+(position * unit.scale).toPrecision(10), 4),
+                    position,
+                    signed
+                )
+            })),
+            unit: unit.name,
+            step
+        };
     }
 
     // The pins of the bit fields in the lanes of the lower plot (the frame
@@ -2981,7 +3202,8 @@ export class ScopeCanvas {
                         // on the sample
                         const y =
                             plot.bottom -
-                            ((value - axis.min) / (axis.max - axis.min)) *
+                            ((this.toScale(value) - axis.min) /
+                                (axis.max - axis.min)) *
                                 (plot.bottom - plot.top);
                         if (y >= plot.top && y <= plot.bottom) {
                             drawDot(
@@ -3046,7 +3268,7 @@ export class ScopeCanvas {
                   time,
                   timeWindow.span / Math.max(1, plotRight - plotLeft)
               )
-            : "t = " + withSign(formatTime(relative), relative, true);
+            : formatReadoutPosition(getXAxis(this.model), relative);
         ctx.font = valueFont;
         let headerWidth = Math.max(
             ctx.measureText(header).width,
@@ -3138,7 +3360,18 @@ export class ScopeCanvas {
                   timeWindow.ref + position,
                   timeWindow.span / 1000
               )
-            : formatMarkerTime(position, true);
+            : isFinite(position)
+              ? formatXPosition(getXAxis(this.model), position)
+              : "—";
+    }
+
+    // from one X marker to the other
+    formatMarkerDistance(from: number, to: number) {
+        const xAxis = getXAxis(this.model);
+        return formatXValue(
+            xAxis,
+            getXValue(xAxis, to) - getXValue(xAxis, from)
+        );
     }
 
     // the events drawn at most this far (px) from x, the nearest one first
@@ -3305,7 +3538,7 @@ export class ScopeCanvas {
             : undefined;
         const valueToY = (axis: AxisLayout, value: number) =>
             axis.plot.bottom -
-            ((value - axis.min) / (axis.max - axis.min)) *
+            ((this.toScale(value) - axis.min) / (axis.max - axis.min)) *
                 (axis.plot.bottom - axis.plot.top);
 
         // (not the ones not placed yet)
@@ -3332,7 +3565,9 @@ export class ScopeCanvas {
         const yMarkers: MarkerLayout[] =
             settings.scopeMarkersY && axis && axis.max > axis.min
                 ? (["y1", "y2"] as const).filter(placed).map(id => {
-                      const y = valueToY(axis, positions[id]);
+                      const place = valueToY(axis, positions[id]);
+                      // (0 is below a logarithmic scale)
+                      const y = isNaN(place) ? axis.plot.bottom * 2 : place;
                       return {
                           id,
                           kind: "y",
@@ -3427,7 +3662,7 @@ export class ScopeCanvas {
                     continue;
                 }
                 const y = valueToY(axis, sample.value);
-                if (y < axis.plot.top || y > axis.plot.bottom) {
+                if (!(y >= axis.plot.top && y <= axis.plot.bottom)) {
                     continue;
                 }
                 ctx.fillStyle = background;
@@ -3555,7 +3790,10 @@ export class ScopeCanvas {
             const right = Math.max(xMarkers[0].position, xMarkers[1].position);
             const text =
                 "Δ " +
-                formatMarkerTime(Math.abs(positions.x2 - positions.x1), false);
+                this.formatMarkerDistance(
+                    Math.min(positions.x1, positions.x2),
+                    Math.max(positions.x1, positions.x2)
+                );
             const textWidth = ctx.measureText(text).width;
             const y = Math.round(topY + tagHeight + 6 + tagHeight / 2) + 0.5;
             ctx.fillStyle = textColor;
@@ -3658,6 +3896,13 @@ export class ScopeCanvas {
         return getComputedStyle(this.container.parentElement ?? this.container)
             .backgroundColor;
     }
+}
+
+// the position at the mouse: "t = +12.5 ms", "1.250 V"
+function formatReadoutPosition(axis: ScopeXAxis, position: number) {
+    return axis.isTime
+        ? "t = " + withSign(formatTime(position), position, true)
+        : formatXPosition(axis, position);
 }
 
 // the font size of the tags of the markers in the plot (px)
@@ -4043,7 +4288,10 @@ export class ScopeView {
             model,
             this.scopeCanvas
         );
-        this.measureBar = new ScopeMeasureBar(model);
+        this.measureBar = new ScopeMeasureBar(
+            model,
+            this.scopeCanvas
+        );
 
         this.plotCard = h(
             "div",
@@ -4061,7 +4309,10 @@ export class ScopeView {
         this.spectrum = new ScopeSpectrum(
             model,
             this.scopeCanvas,
-            scopeMain
+            scopeMain,
+            model.instrument
+                ? parameters => this.saveDlog(parameters)
+                : undefined
         );
         this.addDisposer(() => this.spectrum.destroy());
 
@@ -4243,7 +4494,10 @@ export class ScopeView {
         const capture = isLiveScopeModel(model)
             ? model.scopeShownCapture
             : undefined;
-        const { start, end } = this.scopeCanvas.getTimeWindow(capture);
+        const { start, end } = getMeasuredWindow(
+            model,
+            this.scopeCanvas.getTimeWindow(capture)
+        );
         const traces = model.traces.filter(
             trace => !trace.bits && trace.fieldIndex >= 0
         );
@@ -4255,7 +4509,8 @@ export class ScopeView {
                 trace.key,
                 this.scopeCanvas.bufferOf(trace, capture).getNewestTime(),
                 this.scopeCanvas.bufferOf(trace, capture).size,
-                this.scopeCanvas.bufferOf(trace, capture).revision
+                this.scopeCanvas.bufferOf(trace, capture).revision,
+                getStatsOptions(trace.measurements)
             ])
         ]);
         if (key == this.measureKey) {
@@ -4349,26 +4604,14 @@ export class ScopeView {
         const { traces, period, count, firstTime, channels } = samples;
 
         const columns: DlogColumn[] = [];
-        const traceToColumn = new Map<ScopeTrace, number>();
+        const viewColumns: DlogViewColumn[] = [];
         traces.forEach((trace, i) => {
             const catalog = model.getTraceCatalog(trace);
             const field = catalog?.field;
-            const slot = (trace as any).slot as number;
-            const nameAndColors = catalog
-                ? {
-                      module: catalog.slotFields.moduleName,
-                      slot,
-                      channel: catalog.field.channel + 1,
-                      slotLabel: catalog.slotFields.slotLabel,
-                      channelLabel: catalog.field.channelLabel,
-                      color: catalog.field.color,
-                      channelColor: catalog.field.channelColor
-                  }
-                : {};
-            const label = field ? field.label || field.name : trace.name;
-            traceToColumn.set(trace, columns.length + 1);
+            const { label, ...nameAndColors } = getTraceColumn(model, trace);
             if (trace.bits) {
                 for (const pin of trace.shownPins) {
+                    viewColumns.push({ trace, bit: pin.bit });
                     columns.push({
                         values: channels[i],
                         bitIndex: pin.bit,
@@ -4377,13 +4620,13 @@ export class ScopeView {
                         rangeMax: 1,
                         label: `${label}${pin.bit + 1}`,
                         pinLabel: field?.pinLabels[pin.bit],
-                        customColor: trace.customColor,
                         ...nameAndColors
                     });
                 }
             } else {
                 const range = trace.fullRange;
                 const hasRange = range != undefined && range.min < range.max;
+                viewColumns.push({ trace });
                 columns.push({
                     values: channels[i],
                     unit:
@@ -4393,37 +4636,46 @@ export class ScopeView {
                     rangeMin: hasRange ? range.min : 0,
                     rangeMax: hasRange ? range.max : 1,
                     label,
-                    customColor: trace.customColor,
-                    measurements: trace.measurements,
                     ...nameAndColors
                 });
             }
         });
 
-        const viewState = this.getDlogViewState(
-            traces,
-            traceToColumn,
-            firstTime
-        );
+        const view = getDlogView(model, viewColumns, {
+            window: this.scopeCanvas.getTimeWindow(model.scopeShownCapture),
+            toPosition: time => time - firstTime
+        });
 
         const comment = `Scope, ${formatRate(
             Math.max(1, Math.round(1 / period))
         )}, ${formatTime(count * period)}`;
-        // the sample times are performance.now() seconds
-        const startTime = Math.floor(
-            Date.now() / 1000 - (performance.now() / 1000 - firstTime)
-        );
-        logDlog(
-            model.instrument.id,
-            encodeDlog({
-                comment,
-                startTime,
-                period,
-                numRows: count,
-                columns,
-                viewState
-            }),
+        this.saveDlog({
             comment,
+            startTime: firstTime,
+            period,
+            numRows: count,
+            columns: columns.map((column, i) => ({
+                ...column,
+                ...view.columns[i]
+            })),
+            viewState: view.viewState
+        });
+    }
+
+    // Into the history of the instrument. The start time is the one of a
+    // sample of the model.
+    private saveDlog(parameters: DlogParameters) {
+        const { model } = this;
+        logDlog(
+            model.instrument!.id,
+            encodeDlog({
+                ...parameters,
+                startTime: Math.max(
+                    0,
+                    Math.floor(model.getUtcTime(parameters.startTime))
+                )
+            }),
+            parameters.comment,
             model.darkTheme
         );
     }
@@ -4451,128 +4703,24 @@ export class ScopeView {
         if (!dlog) {
             return;
         }
-        const traceToColumn = new Map<ScopeTrace, number>();
-        const columns = dlog.columns.map(({ trace, bit }, i) => {
-            if (!traceToColumn.has(trace)) {
-                traceToColumn.set(trace, i + 1);
-            }
-            const { customColor, hidden, measurements } = trace;
-            return bit != undefined
-                ? {
-                      hidden:
-                          hidden ||
-                          !trace.shownPins.some(pin => pin.bit == bit),
-                      customColor
-                  }
-                : { hidden, customColor, measurements };
-        });
+        let view: DlogView;
+        if (history.recording) {
+            // the 0 of its file and of its markers is its trigger
+            view = history.getDlogView(dlog.columns);
+        } else {
+            const file = decodeDlog(dlog.data, unit => unit);
+            const xStart = file?.xAxis.range.min ?? 0;
+            view = getDlogView(history, dlog.columns, {
+                window: this.scopeCanvas.getTimeWindow(),
+                toPosition: time => xStart + time - dlog.start
+            });
+        }
         logHistoryDlog(
             history.instrument.id,
             dlog,
-            {
-                columns,
-                viewState: this.getDlogViewState(
-                    Array.from(traceToColumn.keys()),
-                    traceToColumn,
-                    dlog.start
-                )
-            },
+            view,
             this.model.darkTheme
         );
-    }
-
-    // The view as shown now for a DLOG chart with the traces in the columns
-    // (from 1), which starts at firstTime: the axes, the markers, the
-    // spectrum, the display options.
-    private getDlogViewState(
-        traces: ScopeTrace[],
-        traceToColumn: Map<ScopeTrace, number>,
-        firstTime: number
-    ): IDlogViewState {
-        const model = this.model;
-        const s = model.settings;
-        const viewAxes: IDlogViewAxisState[] = [];
-        const activeAxes = getAxes(traces);
-        activeAxes.forEach((axis, idx) => {
-            const unit =
-                axis.key === "bits"
-                    ? DLOG_AXIS_UNIT_BITS
-                    : axis.key.startsWith("unit")
-                      ? parseInt(axis.key.slice(4), 10)
-                      : NaN;
-            if (isNaN(unit)) {
-                return;
-            }
-            const ax = model.getScopeAxis(axis.key);
-            viewAxes.push({
-                unit,
-                mode: ax.mode,
-                includeZero: ax.includeZero,
-                side: model.getScopeAxisSide(axis.key, idx),
-                min: ax.min,
-                max: ax.max,
-                enteredMin: ax.enteredMin,
-                enteredMax: ax.enteredMax
-            });
-        });
-
-        const timeWindow = this.scopeCanvas.getTimeWindow();
-        const mp = s.scopeMarkerPositions;
-        // Convert relative-to-ref X marker positions into seconds from saved window start
-        const markerShift = timeWindow.ref - firstTime;
-        const x1 = isFinite(mp.x1) ? mp.x1 + markerShift : NaN;
-        const x2 = isFinite(mp.x2) ? mp.x2 + markerShift : NaN;
-        const markerTrace = model.scopeMarkerTrace;
-        const spec = s.scopeSpectrum;
-        const specSource = model.scopeSpectrumSource;
-        const specVolt = traces.find(t => t.key === spec.limitVoltage);
-
-        return {
-            alignAxes: s.scopeAlignAxes,
-            showOptions: s.scopeShowOptions,
-            channelColors: s.scopeChannelColors,
-            readoutSize: s.scopeReadoutSize,
-            yAxes: viewAxes.length > 0 ? viewAxes : undefined,
-            markers:
-                s.scopeMarkersX || s.scopeMarkersY
-                    ? {
-                          markersX: s.scopeMarkersX,
-                          markersY: s.scopeMarkersY,
-                          markerTraceColumn: markerTrace
-                              ? (traceToColumn.get(markerTrace) ?? 0)
-                              : 0,
-                          x1,
-                          x2,
-                          y1: mp.y1,
-                          y2: mp.y2
-                      }
-                    : undefined,
-            spectrum: {
-                shown: spec.shown,
-                view: spec.view,
-                scale: spec.scale,
-                axis: spec.axis,
-                range: spec.range,
-                iecSmoothing: spec.iecSmoothing,
-                thdOf: spec.thdOf,
-                window: spec.window,
-                method: spec.method,
-                iecValue: spec.iecValue,
-                average: spec.average,
-                limitClass: spec.limitClass,
-                sourceColumn: specSource
-                    ? (traceToColumn.get(specSource) ?? 0)
-                    : 0,
-                limitVoltageColumn: specVolt
-                    ? (traceToColumn.get(specVolt) ?? 0)
-                    : 0,
-                harmonics: spec.harmonics,
-                height: spec.height,
-                fundamental: spec.fundamental,
-                limitPower: spec.limitPower,
-                limitPowerFactor: spec.limitPowerFactor
-            }
-        };
     }
 
     // Ctrl+C (Edit > Copy fires the "copy" event on the focused element, or
@@ -4619,8 +4767,8 @@ export class ScopeView {
             time > 0
                 ? [
                       {
-                          label: "Time",
-                          value: `${isHistoryScopeModel(this.model) ? formatDuration(time) : formatTime(time)}/div`
+                          label: getXAxis(this.model).isTime ? "Time" : "X",
+                          value: `${isHistoryScopeModel(this.model) ? formatDuration(time) : formatStep(this.model, time)}/div`
                       }
                   ]
                 : [];

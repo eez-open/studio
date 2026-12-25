@@ -15,8 +15,15 @@ import {
     parseRecordings,
     type HistoryRecording
 } from "instrument/bb3plus/history-data";
-import { quoteParameter } from "instrument/bb3plus/files-model";
+import {
+    ArbitraryBlockReader,
+    quoteParameter
+} from "instrument/bb3plus/files-model";
 import type { HistoryDlog } from "instrument/window/waveform/ui/scope-model";
+import {
+    decodeEditFields,
+    type IDlogEdits
+} from "instrument/window/waveform/dlog-edits";
 
 const REFRESH_INTERVAL = 2000;
 
@@ -30,6 +37,8 @@ const ERROR_TEXTS = {
 };
 
 export interface RecordingsHost extends HistoryHost {
+    // a command line as it is sent, the bytes of its answer
+    sendData(data: Buffer): Promise<{ output: Buffer; errors: number[] }>;
     readonly files: HistoryHost["files"] & {
         readDlogFile(
             filePath: string,
@@ -179,6 +188,30 @@ export class RecordingsModel {
             await this.command(`FIELds? ${id}`)
         );
         return { recording, columns };
+    }
+
+    // How it was shown last on BB3+, undefined: it was not changed, or the
+    // firmware can't tell.
+    async loadView(id: number): Promise<IDlogEdits | undefined> {
+        const { output, errors } = await this.host.sendData(
+            Buffer.from(`${COMMAND}:VIEW? ${id}\n`)
+        );
+        const chunks: Uint8Array[] = [];
+        let isComplete = false;
+        if (errors.length == 0) {
+            try {
+                new ArbitraryBlockReader(
+                    chunk => chunks.push(chunk),
+                    () => (isComplete = true)
+                ).push(output);
+            } catch (err) {
+                // (not a block)
+            }
+        }
+        const fields = Buffer.concat(chunks);
+        return isComplete && fields.length > 0
+            ? decodeEditFields(fields)
+            : undefined;
     }
 
     async rename(id: number, name: string) {

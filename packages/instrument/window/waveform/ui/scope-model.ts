@@ -13,6 +13,10 @@ import type {
     HarmonicsMethod,
     IecValue
 } from "instrument/window/waveform/ui/spectrum";
+import type {
+    DlogView,
+    DlogViewColumn
+} from "instrument/window/waveform/ui/dlog-view";
 import type { SpectrumAverage } from "instrument/window/waveform/ui/spectrum-average";
 import type { LimitClass } from "instrument/window/waveform/ui/spectrum-limits";
 import type {
@@ -92,6 +96,16 @@ export const DEFAULT_MARKER_POSITIONS: ScopeMarkerPositions = {
     y2: NaN
 };
 
+// The horizontal axis of a DLOG file: the times (seconds) of the samples, of
+// the window and of the markers are the positions on it.
+export interface ScopeXAxis {
+    // "s", "V"
+    unit: string;
+    isTime: boolean;
+    // a position is the decimal logarithm of the value
+    isLogarithmic: boolean;
+}
+
 export type SpectrumView = "spectrum" | "harmonics";
 export type SpectrumScale = "db" | "linear";
 export type SpectrumAxis = "log" | "linear";
@@ -119,6 +133,20 @@ export interface ScopeSpectrumSettings {
     limitPowerFactor: number;
     height: number;
 }
+
+// what of the spectrum is looked at now
+export interface ScopeSpectrumView {
+    // Hz, all of its range if undefined
+    zoom?: { from: number; to: number };
+    // Hz
+    cursor?: number;
+    // the numbers of the harmonics, all if undefined
+    harmonicsZoom?: { from: number; to: number };
+    // 0: none
+    selectedHarmonic: number;
+}
+
+export const DEFAULT_SPECTRUM_VIEW: ScopeSpectrumView = { selectedHarmonic: 0 };
 
 export const SPECTRUM_HARMONIC_COUNTS = [10, 20, 40, 50, 100];
 export const SPECTRUM_MIN_HEIGHT = 0.15;
@@ -205,6 +233,19 @@ export interface ScopeBuffer {
     isSummary?(tFrom: number, tTo: number): boolean;
 }
 
+// The name and the colors of a trace in a DLOG file (of DlogColumn).
+export interface ScopeTraceColumn {
+    label: string;
+    module?: string;
+    slot?: number;
+    // from 1
+    channel?: number;
+    slotLabel?: string;
+    channelLabel?: string;
+    color?: string;
+    channelColor?: string;
+}
+
 export interface ScopeTraceModel {
     readonly key: string;
     name: string;
@@ -213,6 +254,8 @@ export interface ScopeTraceModel {
     color: string;
     fieldColor: string;
     customColor: string | undefined;
+    // with a color for each theme, as a DLOG file can have it
+    customColorSpec?: string;
     unit: number;
     bits: boolean;
     pins: ScopePin[];
@@ -221,6 +264,10 @@ export interface ScopeTraceModel {
     buffer: ScopeBuffer;
     hidden: boolean;
     measurements: MeasurementKind[];
+    // they were chosen, also if there are none
+    hasMeasurements?: boolean;
+    // the ones of a live trace are in its catalog
+    readonly dlogColumn?: ScopeTraceColumn;
     // >= 0 when data is available; < 0 for disconnected live fields
     fieldIndex: number;
 }
@@ -248,13 +295,19 @@ export interface ScopeFullTimeWindow {
 export interface ScopeSettingsModel {
     scopeAxes: { [key: string]: ScopeAxisSettings };
     scopeAlignAxes: boolean;
+    // a plot for each unit, else one with all of them
+    scopeUnitLanes: boolean;
     scopeReadoutSize: number;
     scopeShowOptions: boolean;
     scopeChannelColors: boolean;
     scopeMarkersX: boolean;
     scopeMarkersY: boolean;
     scopeMarkerPositions: ScopeMarkerPositions;
+    // the measurements and the spectrum are of the time between the X markers
+    // while they are shown, else of the time shown
+    scopeMeasureMarkers: boolean;
     scopeSpectrum: ScopeSpectrumSettings;
+    scopeSpectrumView: ScopeSpectrumView;
 }
 
 export interface ScopeModel {
@@ -263,6 +316,12 @@ export interface ScopeModel {
     readonly darkTheme: boolean;
     readonly supportsChannelColors?: boolean;
     readonly bookmarks?: ScopeBookmark[];
+    // the time if undefined
+    readonly xAxis?: ScopeXAxis;
+    // the scales of the values are logarithmic
+    readonly isLogarithmicY?: boolean;
+    // what is saved goes to its history
+    readonly instrument?: { id: string };
 
     readonly scopeSpan: number;
     readonly scopeViewSpan: number | undefined;
@@ -278,10 +337,13 @@ export interface ScopeModel {
     getScopeAxisSide(key: string, index: number): ScopeAxisSide;
     setScopeAxisSide(key: string, side: ScopeAxisSide): void;
     setScopeAlignAxes(align: boolean): void;
+    setScopeUnitLanes(unitLanes: boolean): void;
     setScopeReadoutSize(size: number): void;
     setScopeShowOptions(show: boolean): void;
     setScopeChannelColors(channelColors: boolean): void;
 
+    // the traces are drawn in their order, to the place it has then
+    moveTrace(trace: ScopeTraceModel, index: number): void;
     setTraceHidden(trace: ScopeTraceModel, hidden: boolean): void;
     setTraceColor(trace: ScopeTraceModel, color: string | undefined): void;
     setTraceMeasurements(
@@ -295,6 +357,8 @@ export interface ScopeModel {
     ): void;
     showAllTracePins(trace: ScopeTraceModel): void;
 
+    // the one that was chosen, the first one if there is none with the key
+    readonly scopeMarkerTraceKey: string;
     readonly scopeMarkerTrace: ScopeTraceModel | undefined;
     setScopeMarkersShown(
         kind: ScopeMarkerKind,
@@ -303,17 +367,27 @@ export interface ScopeModel {
     ): void;
     setScopeMarkerPositions(positions: Partial<ScopeMarkerPositions>): void;
     setScopeMarkerTrace(key: string): void;
+    setScopeMeasureMarkers(measureMarkers: boolean): void;
 
     readonly scopeSpectrumSource: ScopeTraceModel | undefined;
     setScopeSpectrum(changes: Partial<ScopeSpectrumSettings>): void;
     setScopeSpectrumHeight(height: number): void;
+    setScopeSpectrumView(changes: Partial<ScopeSpectrumView>): void;
 
     onScopeChange(listener: () => void): () => void;
+
+    // UTC (seconds since 1970) of the time of a sample
+    getUtcTime(time: number): number;
 
     // Bookmarks in the history of the instrument, its time (UTC, seconds
     // since 1970) now.
     getHistoryTime?(): Promise<number>;
     addBookmark?(text: string, time: number): Promise<void>;
+
+    // The bookmarks and the comment of a DLOG file, the values are positions.
+    setBookmarks?(bookmarks: ScopeBookmark[]): void;
+    readonly comment?: string;
+    setComment?(comment: string): void;
 }
 
 export interface LiveScopeModel extends ScopeModel {
@@ -477,6 +551,9 @@ export interface HistoryScopeModel extends ScopeModel {
     exportDlog(start: number, end: number): Promise<HistoryDlog | undefined>;
     cancelExport(): void;
     readonly exportProgress: string | undefined;
+    // as it is shown, for a file with the columns and the 0 of the positions
+    // at the one of the markers
+    getDlogView(columns: DlogViewColumn[]): DlogView;
 }
 
 export function isHistoryScopeModel(
@@ -488,6 +565,32 @@ export function isHistoryScopeModel(
 // the time axis is the date and time, else seconds
 export function hasDateAxis(model: ScopeModel) {
     return isHistoryScopeModel(model) && !model.recording;
+}
+
+export function getXAxis(model: ScopeModel): ScopeXAxis {
+    return model.xAxis ?? { unit: "s", isTime: true, isLogarithmic: false };
+}
+
+// The part of the time window (its times are of the samples, ref is the 0 of the
+// markers) that is measured and analysed.
+export function getMeasuredWindow(
+    model: ScopeModel,
+    window: { start: number; end: number; ref: number }
+) {
+    const { scopeMeasureMarkers, scopeMarkersX, scopeMarkerPositions } =
+        model.settings;
+    const { x1, x2 } = scopeMarkerPositions;
+    return scopeMeasureMarkers &&
+        scopeMarkersX &&
+        isFinite(x1) &&
+        isFinite(x2) &&
+        x1 != x2
+        ? {
+              start: window.ref + Math.min(x1, x2),
+              end: window.ref + Math.max(x1, x2),
+              isMarkers: true
+          }
+        : { start: window.start, end: window.end, isMarkers: false };
 }
 
 export function isLiveScopeModel(model: ScopeModel): model is LiveScopeModel {

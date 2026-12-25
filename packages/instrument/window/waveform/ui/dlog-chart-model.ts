@@ -4,31 +4,41 @@
 
 import {
     DataType,
+    ScaleType,
     Unit,
-    IDlog,
-    IDlogViewState,
-    IDlogViewAxisState,
-    DLOG_AXIS_UNIT_BITS,
+    type IDlog,
     decodeDlog
 } from "instrument/window/waveform/dlog-file";
-import { updateDlogMeta } from "instrument/window/waveform/ui/dlog-writer";
+import type {
+    IDlogColumnEdits,
+    IDlogViewState
+} from "instrument/window/waveform/dlog-edits";
+import {
+    updateDlogMeta,
+    type DlogMetaPatch
+} from "instrument/window/waveform/ui/dlog-writer";
+import {
+    getAxisKeyOfUnit,
+    type DlogViewColumn
+} from "instrument/window/waveform/ui/dlog-view";
 import { SampleBuffer } from "instrument/window/waveform/ui/sample-buffer";
 import { MeasurementKind } from "instrument/window/waveform/ui/scope-measurements";
 import {
+    getCustomColor,
     getThemeColor,
     DARK_THEME,
     LIGHT_THEME
 } from "instrument/window/waveform/ui/labels";
 import { getUnitName } from "instrument/window/waveform/ui/format";
 import {
+    HOST_SLOT,
     ScopePin,
+    ScopeTraceColumn,
     ScopeFullTimeWindow,
     ScopeBookmark,
+    ScopeXAxis,
     DEFAULT_READOUT_SIZE,
-    DEFAULT_MARKER_POSITIONS,
-    DEFAULT_SPECTRUM_SETTINGS,
-    SPECTRUM_MIN_HEIGHT,
-    SPECTRUM_MAX_HEIGHT
+    DEFAULT_SPECTRUM_SETTINGS
 } from "instrument/window/waveform/ui/scope-model";
 import {
     StoredScopeModel,
@@ -48,6 +58,7 @@ export class DlogTrace implements StoredTrace {
     color: string;
     fieldColor: string;
     customColor: string | undefined;
+    customColorSpec: string | undefined;
     unit: number;
     bits: boolean;
     pins: DlogPinRef[] = [];
@@ -56,10 +67,12 @@ export class DlogTrace implements StoredTrace {
     hidden = false;
     hiddenPins = 0;
     measurements: MeasurementKind[] = [];
+    hasMeasurements = false;
     fieldIndex: number;
 
     // 0-based column index in IDlog.yAxes (first column for bit groups)
     readonly columnIndex: number;
+    readonly dlogColumn: ScopeTraceColumn | undefined;
     readonly fieldColorSpec: string | undefined;
     readonly channelColorSpec: string | undefined;
     readonly paletteIndex: number;
@@ -74,15 +87,10 @@ export class DlogTrace implements StoredTrace {
         bits: boolean;
         pins?: DlogPinRef[];
         fullRange?: { min: number; max: number };
+        dlogColumn?: ScopeTraceColumn;
         fieldColorSpec?: string;
         channelColorSpec?: string;
         paletteIndex: number;
-        hidden?: boolean;
-        hiddenPins?: number;
-        customColor?: string;
-        measurements?: MeasurementKind[];
-        darkTheme: boolean;
-        channelColors: boolean;
     }) {
         this.key = params.key;
         this.columnIndex = params.columnIndex;
@@ -94,16 +102,12 @@ export class DlogTrace implements StoredTrace {
         this.bits = params.bits;
         this.pins = params.pins ?? [];
         this.fullRange = params.fullRange;
+        this.dlogColumn = params.dlogColumn;
         this.fieldColorSpec = params.fieldColorSpec;
         this.channelColorSpec = params.channelColorSpec;
         this.paletteIndex = params.paletteIndex;
-        this.hidden = !!params.hidden;
-        this.hiddenPins = params.hiddenPins ?? 0;
-        this.customColor = params.customColor;
-        this.measurements = params.measurements ? [...params.measurements] : [];
         this.fieldColor = "";
         this.color = "";
-        this.updateColors(params.darkTheme, params.channelColors);
     }
 
     get shownPins(): ScopePin[] {
@@ -118,6 +122,7 @@ export class DlogTrace implements StoredTrace {
         const parsed = getThemeColor(spec, theme);
         this.fieldColor =
             parsed || getPaletteColor(this.paletteIndex, darkTheme);
+        this.customColor = getCustomColor(this.customColorSpec, theme);
         this.color = this.customColor || this.fieldColor;
     }
 }
@@ -125,52 +130,49 @@ export class DlogTrace implements StoredTrace {
 export class DlogChartModel extends StoredScopeModel<DlogTrace> {
     readonly dlog: IDlog<Unit>;
     readonly rawData: Uint8Array;
-    readonly bookmarks: ScopeBookmark[];
     readonly supportsChannelColors: boolean;
+    readonly xAxis: ScopeXAxis;
+    readonly isLogarithmicY: boolean;
+    readonly instrument: { id: string } | undefined;
+
+    // of the file, or as they were changed
+    bookmarks: ScopeBookmark[];
+    comment: string;
+    private changed: Pick<DlogMetaPatch, "comment" | "bookmarks"> = {};
 
     scopeSpan: number;
     private xStart: number;
+    private xStep: number;
 
     constructor(
         rawData: Uint8Array,
         darkTheme: boolean,
-        decoded?: IDlog<Unit>
+        decoded?: IDlog<Unit>,
+        instrumentId?: string
     ) {
         super(darkTheme);
         this.rawData = rawData;
+        this.instrument =
+            instrumentId != undefined ? { id: instrumentId } : undefined;
         const dlog = decoded ?? decodeDlog(rawData, u => u);
         if (!dlog) {
             throw new Error("Invalid DLOG data");
         }
         this.dlog = dlog;
 
-        const vs = dlog.viewState;
-        const channelColors = vs?.channelColors ?? false;
-
         this.xStart =
             dlog.xAxis.range && isFinite(dlog.xAxis.range.min)
                 ? dlog.xAxis.range.min
                 : 0;
-
-        this.settings = {
-            scopeAxes: {},
-            scopeAlignAxes: vs?.alignAxes ?? false,
-            scopeReadoutSize: vs?.readoutSize ?? DEFAULT_READOUT_SIZE,
-            scopeShowOptions: vs?.showOptions ?? false,
-            scopeChannelColors: channelColors,
-            scopeMarkersX: vs?.markers?.markersX ?? false,
-            scopeMarkersY: vs?.markers?.markersY ?? false,
-            scopeMarkerPositions: vs?.markers
-                ? {
-                      // (in the file from the first sample)
-                      x1: vs.markers.x1 + this.xStart,
-                      x2: vs.markers.x2 + this.xStart,
-                      y1: vs.markers.y1,
-                      y2: vs.markers.y2
-                  }
-                : { ...DEFAULT_MARKER_POSITIONS },
-            scopeSpectrum: { ...DEFAULT_SPECTRUM_SETTINGS }
+        const { dlogUnit, scaleType } = dlog.xAxis;
+        const isTime = dlogUnit == Unit.UNIT_SECOND;
+        this.xAxis = {
+            unit: isTime ? "s" : getUnitName(dlogUnit),
+            isTime: isTime && scaleType == ScaleType.LINEAR,
+            isLogarithmic: scaleType == ScaleType.LOGARITHMIC
         };
+        this.isLogarithmicY = dlog.yAxisScaleType == ScaleType.LOGARITHMIC;
+        this.comment = dlog.comment ?? "";
 
         this.supportsChannelColors = dlog.yAxes.some(y => !!y.channelColor);
 
@@ -184,6 +186,7 @@ export class DlogChartModel extends StoredScopeModel<DlogTrace> {
                   ? dlog.duration
                   : step;
         this.scopeSpan = Math.max(computedDuration, step, 1e-9);
+        this.xStep = step;
 
         this.bookmarks = dlog.bookmarks.map(b => ({
             value: this.xStart + b.value,
@@ -280,14 +283,23 @@ export class DlogChartModel extends StoredScopeModel<DlogTrace> {
                     unit,
                     bits: false,
                     fullRange,
+                    dlogColumn: {
+                        label: yAxis.label || name,
+                        module: yAxis.module,
+                        slot:
+                            yAxis.slot ??
+                            (yAxis.module != undefined
+                                ? HOST_SLOT
+                                : undefined),
+                        channel: yAxis.channel,
+                        slotLabel: yAxis.slotLabel,
+                        channelLabel: yAxis.channelLabel,
+                        color: yAxis.fieldColor,
+                        channelColor: yAxis.channelColor
+                    },
                     fieldColorSpec: yAxis.fieldColor,
                     channelColorSpec: yAxis.channelColor,
-                    paletteIndex: paletteIndex++,
-                    hidden: yAxis.hidden,
-                    customColor: yAxis.customColor,
-                    measurements: yAxis.measurements as MeasurementKind[] | undefined,
-                    darkTheme,
-                    channelColors
+                    paletteIndex: paletteIndex++
                 });
                 trace.buffer.load(samples, step, this.xStart, false);
                 this.traces.push(trace);
@@ -308,16 +320,6 @@ export class DlogChartModel extends StoredScopeModel<DlogTrace> {
                     name: col.pinLabel || col.name || col.label || `D${bit + 1}`
                 };
             });
-
-            let hiddenPins = 0;
-            let allHidden = true;
-            for (const pin of pins) {
-                if (dlog.yAxes[pin.columnIndex].hidden) {
-                    hiddenPins |= 1 << pin.bit;
-                } else {
-                    allHidden = false;
-                }
-            }
 
             const packed = new Float32Array(dlog.length);
             for (let r = 0; r < dlog.length; r++) {
@@ -359,98 +361,38 @@ export class DlogChartModel extends StoredScopeModel<DlogTrace> {
                 fullRange: { min: 0, max: 1 },
                 fieldColorSpec: first.fieldColor,
                 channelColorSpec: first.channelColor,
-                paletteIndex: paletteIndex++,
-                hidden: allHidden && pins.length > 0,
-                hiddenPins: allHidden ? 0 : hiddenPins,
-                customColor: first.customColor,
-                darkTheme,
-                channelColors
+                paletteIndex: paletteIndex++
             });
             trace.buffer.load(packed, step, this.xStart, true);
             this.traces[group.traceIndex] = trace;
         }
 
-        // Restore view state (zoom, axes, markers, spectrum)
-        if (vs) {
-            if (vs.xSpan != undefined && vs.xSpan > 0 && vs.xSpan < this.scopeSpan) {
-                this.scopeViewSpan = vs.xSpan;
-                this.scopeViewEnd = vs.xEnd ?? this.xStart + this.scopeSpan;
-            }
-            if (vs.yAxes) {
-                for (const ax of vs.yAxes) {
-                    const key =
-                        ax.unit === DLOG_AXIS_UNIT_BITS
-                            ? "bits"
-                            : `unit${ax.unit}`;
-                    this.settings.scopeAxes[key] = {
-                        mode: ax.mode,
-                        min: ax.min,
-                        max: ax.max,
-                        enteredMin: ax.enteredMin,
-                        enteredMax: ax.enteredMax,
-                        includeZero: ax.includeZero
-                    };
-                    this.axisSides[key] = ax.side;
+        this.columns = dlog.yAxes.map((_, columnIndex) => {
+            for (const trace of this.traces) {
+                const pin = trace.pins.find(
+                    pin => pin.columnIndex == columnIndex
+                );
+                if (pin) {
+                    return { trace, bit: pin.bit };
                 }
             }
-            if (vs.markers && vs.markers.markerTraceColumn > 0) {
-                const t = this.findTraceByColumn(vs.markers.markerTraceColumn - 1);
-                if (t) {
-                    this.markerTraceKey = t.key;
-                }
-            }
-            if (vs.spectrum) {
-                const s = vs.spectrum;
-                const sourceTrace =
-                    s.sourceColumn > 0
-                        ? this.findTraceByColumn(s.sourceColumn - 1)
-                        : undefined;
-                const voltageTrace =
-                    s.limitVoltageColumn > 0
-                        ? this.findTraceByColumn(s.limitVoltageColumn - 1)
-                        : undefined;
-                this.settings.scopeSpectrum = {
-                    shown: s.shown,
-                    source: sourceTrace?.key ?? "",
-                    view: s.view,
-                    window: s.window,
-                    method: s.method,
-                    iecValue: s.iecValue,
-                    iecSmoothing: s.iecSmoothing,
-                    harmonics: s.harmonics,
-                    fundamental: s.fundamental,
-                    scale: s.scale,
-                    axis: s.axis,
-                    range: s.range,
-                    average: s.average,
-                    thdOf: s.thdOf,
-                    limitClass: s.limitClass,
-                    limitVoltage: voltageTrace?.key ?? "",
-                    limitPower: s.limitPower,
-                    limitPowerFactor: s.limitPowerFactor,
-                    height: Math.max(
-                        SPECTRUM_MIN_HEIGHT,
-                        Math.min(SPECTRUM_MAX_HEIGHT, s.height)
-                    )
-                };
-            }
-        }
-    }
-
-    private findTraceByColumn(colIndex: number): DlogTrace | undefined {
-        return this.traces.find(
-            t =>
-                t.columnIndex === colIndex ||
-                t.pins.some(p => p.columnIndex === colIndex)
+            return {
+                trace: this.traces.find(
+                    trace => trace.columnIndex == columnIndex
+                )!
+            };
+        });
+        this.setDlogView(
+            dlog.edits ?? { columns: [], unknownFields: [] },
+            this.columns
         );
     }
 
-    private columnNumberOfKey(key: string): number {
-        if (!key) {
-            return 0;
-        }
-        const t = this.traces.find(tr => tr.key === key);
-        return t ? t.columnIndex + 1 : 0;
+    // of the file
+    private columns: DlogViewColumn[];
+
+    protected getStep() {
+        return this.xStep;
     }
 
     // The time labels as in the file: of a recording with samples before its
@@ -461,121 +403,89 @@ export class DlogChartModel extends StoredScopeModel<DlogTrace> {
         return { start, end, ref: 0, oldest: start };
     }
 
-    // Export current view/analysis state into IDlogViewState
-    buildViewState(): IDlogViewState {
-        const yAxes: IDlogViewAxisState[] = [];
-        const axisKeys = new Set<string>([
-            ...Object.keys(this.settings.scopeAxes),
+    // (the start time of the file is the one of its first row)
+    getUtcTime(time: number) {
+        const start = (this.dlog.startTime?.getTime() ?? 0) / 1000;
+        return start + time - this.xStart;
+    }
+
+    setBookmarks(bookmarks: ScopeBookmark[]) {
+        const lastRow = Math.max(0, this.dlog.length - 1);
+        const getRow = (value: number) =>
+            Math.max(
+                0,
+                Math.min(Math.round((value - this.xStart) / this.xStep), lastRow)
+            );
+        const inFile = bookmarks
+            .map(({ value, text }) => ({ sampleIndex: getRow(value), text }))
+            .sort((a, b) => a.sampleIndex - b.sampleIndex);
+        this.changed.bookmarks = inFile;
+        this.bookmarks = inFile.map(({ sampleIndex, text }) => ({
+            value: this.xStart + sampleIndex * this.xStep,
+            text
+        }));
+        this.emit(true);
+    }
+
+    setComment(comment: string) {
+        this.comment = comment;
+        this.changed.comment = comment;
+        this.emit(true);
+    }
+
+    // What is as it is without the edits is written only if the file has it
+    // already: BB3+ can show it in another way then.
+    private getEdits(): {
+        columns: IDlogColumnEdits[];
+        viewState: IDlogViewState;
+    } {
+        const { columns, viewState } = this.getDlogView(this.columns);
+        const inFile = this.dlog.viewState ?? {};
+        const { settings } = this;
+
+        const chosenAxes = new Set([
+            ...Object.keys(settings.scopeAxes),
             ...Object.keys(this.axisSides)
         ]);
-        for (const key of axisKeys) {
-            const unit =
-                key === "bits"
-                    ? DLOG_AXIS_UNIT_BITS
-                    : key.startsWith("unit")
-                      ? parseInt(key.slice(4), 10)
-                      : NaN;
-            if (isNaN(unit)) {
-                continue;
-            }
-            const ax = this.getScopeAxis(key);
-            const side = this.axisSides[key] ?? "left";
-            yAxes.push({
-                unit,
-                mode: ax.mode,
-                includeZero: ax.includeZero,
-                side,
-                min: ax.min,
-                max: ax.max,
-                enteredMin: ax.enteredMin,
-                enteredMax: ax.enteredMax
-            });
-        }
-
-        const mp = this.settings.scopeMarkerPositions;
-        const sp = this.settings.scopeSpectrum;
-
+        const hasOptions =
+            settings.scopeAlignAxes ||
+            settings.scopeShowOptions ||
+            settings.scopeChannelColors ||
+            settings.scopeUnitLanes ||
+            settings.scopeMeasureMarkers ||
+            settings.scopeReadoutSize != DEFAULT_READOUT_SIZE ||
+            inFile.alignAxes != undefined;
+        const hasSpectrum =
+            inFile.spectrum != undefined ||
+            JSON.stringify(settings.scopeSpectrum) !=
+                JSON.stringify(DEFAULT_SPECTRUM_SETTINGS);
         return {
-            xSpan: this.scopeViewSpan,
-            xEnd: this.scopeViewEnd,
-            alignAxes: this.settings.scopeAlignAxes,
-            showOptions: this.settings.scopeShowOptions,
-            channelColors: this.settings.scopeChannelColors,
-            readoutSize: this.settings.scopeReadoutSize,
-            yAxes: yAxes.length > 0 ? yAxes : undefined,
-            markers:
-                this.settings.scopeMarkersX ||
-                this.settings.scopeMarkersY ||
-                isFinite(mp.x1) ||
-                isFinite(mp.x2) ||
-                isFinite(mp.y1) ||
-                isFinite(mp.y2)
-                    ? {
-                          markersX: this.settings.scopeMarkersX,
-                          markersY: this.settings.scopeMarkersY,
-                          markerTraceColumn: this.columnNumberOfKey(
-                              this.markerTraceKey
-                          ),
-                          x1: mp.x1 - this.xStart,
-                          x2: mp.x2 - this.xStart,
-                          y1: mp.y1,
-                          y2: mp.y2
-                      }
-                    : undefined,
-            spectrum: {
-                shown: sp.shown,
-                view: sp.view,
-                scale: sp.scale,
-                axis: sp.axis,
-                range: sp.range,
-                iecSmoothing: sp.iecSmoothing,
-                thdOf: sp.thdOf,
-                window: sp.window,
-                method: sp.method,
-                iecValue: sp.iecValue,
-                average: sp.average,
-                limitClass: sp.limitClass,
-                sourceColumn: this.columnNumberOfKey(sp.source),
-                limitVoltageColumn: this.columnNumberOfKey(sp.limitVoltage),
-                harmonics: sp.harmonics,
-                height: sp.height,
-                fundamental: sp.fundamental,
-                limitPower: sp.limitPower,
-                limitPowerFactor: sp.limitPowerFactor
+            columns,
+            viewState: {
+                ...viewState,
+                ...(hasOptions
+                    ? {}
+                    : {
+                          alignAxes: undefined,
+                          showOptions: undefined,
+                          channelColors: undefined,
+                          unitLanes: undefined,
+                          measureMarkers: undefined,
+                          readoutSize: undefined
+                      }),
+                yAxes: viewState.yAxes?.filter(({ unit }) =>
+                    chosenAxes.has(getAxisKeyOfUnit(unit))
+                ),
+                spectrum: hasSpectrum ? viewState.spectrum : undefined
             }
         };
     }
 
-    // Serialize current chart + edited metadata back into DLOG v2 binary Buffer
+    // the file with what was changed
     toDlogBuffer(): Buffer {
-        const columns: {
-            hidden?: boolean;
-            customColor?: string;
-            measurements?: MeasurementKind[];
-        }[] = this.dlog.yAxes.map(() => ({}));
-
-        for (const trace of this.traces) {
-            if (trace.bits) {
-                for (const pin of trace.pins) {
-                    columns[pin.columnIndex] = {
-                        hidden:
-                            trace.hidden ||
-                            (trace.hiddenPins & (1 << pin.bit)) !== 0,
-                        customColor: trace.customColor
-                    };
-                }
-            } else {
-                columns[trace.columnIndex] = {
-                    hidden: trace.hidden,
-                    customColor: trace.customColor,
-                    measurements: trace.measurements
-                };
-            }
-        }
-
         return updateDlogMeta(this.rawData, {
-            columns,
-            viewState: this.buildViewState()
+            ...this.changed,
+            ...this.getEdits()
         });
     }
 }

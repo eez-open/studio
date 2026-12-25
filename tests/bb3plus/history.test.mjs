@@ -33,6 +33,7 @@ const { parseHistoryData, parseHistoryCatalog, parseHistoryEvents, parseRecordin
 const { HistoryModel } = await import("../../packages/instrument/bb3plus/HistoryModel.ts");
 const { RecordingModel } = await import("../../packages/instrument/bb3plus/RecordingModel.ts");
 const { RecordingsModel, canOpen, canSave } = await import("../../packages/instrument/bb3plus/RecordingsModel.ts");
+const { encodeEditFields } = await import("../../packages/instrument/window/waveform/dlog-edits.ts");
 
 const T0 = 1790000000;
 
@@ -287,6 +288,15 @@ class FakeBB3Plus {
 
     getConnectionStatus() {
         return { text: "", error: false };
+    }
+
+    // of the recordings by their id
+    views = {};
+
+    async sendData(data) {
+        const [, id] = data.toString().match(/^SENSe:HISTory:RECording:VIEW\? (\d+)\n$/);
+        const view = this.views[id];
+        return view == undefined ? { output: Buffer.alloc(0), errors: [-113] } : { output: view, errors: [] };
     }
 
     async sendCommand(command) {
@@ -653,6 +663,54 @@ test("recording model: the export has its columns in their order", async () => {
         assert.deepEqual(all.traces[0].pins.map(pin => pin.bit), [0, 1, 2]);
     } finally {
         bb3.model.setShown(false);
+        model.setShown(false);
+    }
+});
+
+test("recording model: the view it has on BB3+, its export has the view", async () => {
+    const bb3 = new FakeBB3Plus();
+    const block = data => Buffer.concat([Buffer.from(`#${String(data.length).length}${data.length}`), data, Buffer.from("\n")]);
+    const drawer = Buffer.from([4, 0, 68, 1]);
+    bb3.views = {
+        7: block(encodeEditFields({
+            columns: [{ customColor: "#112233", measurements: ["integral"] }, {}, { hidden: true }],
+            viewState: {
+                alignAxes: false, unitLanes: true, readoutSize: 15, xSpan: 20, xEnd: 30, traces: [2, 3, 1],
+                markers: { markersX: true, markersY: false, markerTraceColumn: 1, x1: -1, x2: 5, y1: NaN, y2: NaN, selected: "x2" }
+            },
+            unknownFields: [drawer]
+        })),
+        8: block(Buffer.alloc(0)),
+        9: Buffer.from("#0")
+    };
+    const recordings = new RecordingsModel(bb3);
+    const view = await recordings.loadView(7);
+    assert.deepEqual(view.unknownFields.map(bytes => [...bytes]), [[4, 0, 68, 1]]);
+    // never changed, not a whole answer, an older firmware
+    assert.deepEqual([await recordings.loadView(8), await recordings.loadView(9), await recordings.loadView(10)], [undefined, undefined, undefined]);
+
+    bb3.recordings = [{ ...RECORDING }];
+    bb3.columns = COLUMNS;
+    const model = bb3.show(new RecordingModel(bb3, {}, RECORDING, parseRecordingColumns([COLUMNS.length, ...COLUMNS].join(",")), view));
+    try {
+        await wait();
+        const [din, u] = model.traces;
+        assert.deepEqual([din.name, u.name], ["DIN", "U"]);
+        assert.deepEqual([u.color, u.measurements], ["#112233", ["integral"]]);
+        // the column of the bit 0 is hidden
+        assert.deepEqual([din.hidden, din.shownPins.map(pin => pin.name)], [false, ["DIN3"]]);
+        // the positions are from the trigger
+        assert.deepEqual(model.getTimeWindow(), { start: T0 + 1020, end: T0 + 1040 });
+        assert.equal(model.settings.scopeUnitLanes, true);
+        assert.equal(model.settings.scopeMarkerPositions.x2, 5);
+
+        model.setScopeUnitLanes(false);
+        model.setScopeView(10, T0 + 1050);
+        const { columns, viewState } = model.getDlogView([{ trace: u }, { trace: din, bit: 2 }, { trace: din, bit: 0 }]);
+        assert.deepEqual(columns.map(({ hidden }) => hidden), [false, false, true]);
+        assert.deepEqual([viewState.unitLanes, viewState.xSpan, viewState.xEnd, viewState.traces], [false, 10, 40, [2, 3, 1]]);
+        assert.deepEqual([viewState.markers.x1, viewState.markers.selected], [-1, "x2"]);
+    } finally {
         model.setShown(false);
     }
 });

@@ -85,6 +85,8 @@ export interface StatsOptions {
 export interface SampleStats {
     count: number;
     mean: number;
+    // the sum of the values times their time (seconds)
+    integral: number;
     rms: number;
     // the RMS of the values minus the mean (the standard deviation): the
     // ripple and the noise
@@ -1424,6 +1426,7 @@ export class SampleBuffer {
         const stats: SampleStats = {
             count,
             mean: shift + meanOfShifted,
+            integral: (sums.sum + shift * count) * this.period,
             rms: Math.sqrt(
                 Math.max(
                     0,

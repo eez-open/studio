@@ -20,6 +20,7 @@ import type {
     ScopeFullTimeWindow,
     ScopePin,
     ScopeSpectrumSettings,
+    ScopeTraceColumn,
     ScopeTraceModel
 } from "instrument/window/waveform/ui/scope-model";
 import {
@@ -33,6 +34,7 @@ import {
     type HistorySegment
 } from "instrument/window/waveform/ui/history-buffer";
 import {
+    getCustomColor,
     getThemeColor,
     getUniqueNames,
     getListName,
@@ -215,6 +217,8 @@ export interface HistorySettings {
     axes?: { [key: string]: ScopeAxisSettings };
     axisSides?: { [key: string]: ScopeAxisSide };
     alignAxes?: boolean;
+    unitLanes?: boolean;
+    measureMarkers?: boolean;
     readoutSize?: number;
     showOptions?: boolean;
     channelColors?: boolean;
@@ -247,6 +251,7 @@ export class HistoryTrace implements StoredTrace {
     color = "";
     fieldColor = "";
     customColor: string | undefined;
+    customColorSpec: string | undefined;
     unit = 255;
     bits = false;
     pins: ScopePin[] = [];
@@ -257,11 +262,13 @@ export class HistoryTrace implements StoredTrace {
     hidden = false;
     hiddenPins = 0;
     measurements: MeasurementKind[] = [];
+    hasMeasurements = false;
     // -1: the history doesn't have the field
     fieldIndex = -1;
 
     // in the catalog of the history
     field: HistoryField | undefined;
+    dlogColumn: ScopeTraceColumn | undefined;
     // of the field, and of its channel while the module is in BB3+
     fieldColorSpec = "";
     channelColorSpec = "";
@@ -279,7 +286,7 @@ export class HistoryTrace implements StoredTrace {
         this.name = settings.name;
         this.paletteIndex = paletteIndex;
         this.hidden = settings.hidden ?? false;
-        this.customColor = settings.color;
+        this.customColorSpec = settings.color;
         this.measurements = (settings.measurements ?? []).filter(
             isMeasurementKind
         );
@@ -299,6 +306,7 @@ export class HistoryTrace implements StoredTrace {
                     : this.fieldColorSpec,
                 theme
             ) ?? getPaletteColor(this.paletteIndex, darkTheme);
+        this.customColor = getCustomColor(this.customColorSpec, theme);
         this.color = this.customColor ?? this.fieldColor;
     }
 }
@@ -364,6 +372,8 @@ export class HistoryModel
         this.settings.scopeAxes = settings?.axes ?? {};
         this.axisSides = settings?.axisSides ?? {};
         this.settings.scopeAlignAxes = settings?.alignAxes ?? true;
+        this.settings.scopeUnitLanes = settings?.unitLanes ?? false;
+        this.settings.scopeMeasureMarkers = settings?.measureMarkers ?? false;
         this.settings.scopeReadoutSize =
             settings?.readoutSize ?? this.settings.scopeReadoutSize;
         this.settings.scopeShowOptions = settings?.showOptions ?? false;
@@ -389,7 +399,7 @@ export class HistoryModel
                       source: trace.source,
                       name: trace.fieldName,
                       hidden: trace.hidden || undefined,
-                      color: trace.customColor,
+                      color: trace.customColorSpec,
                       measurements: trace.measurements.length
                           ? trace.measurements
                           : undefined,
@@ -398,6 +408,8 @@ export class HistoryModel
             axes: this.settings.scopeAxes,
             axisSides: this.axisSides,
             alignAxes: this.settings.scopeAlignAxes,
+            unitLanes: this.settings.scopeUnitLanes,
+            measureMarkers: this.settings.scopeMeasureMarkers,
             readoutSize: this.settings.scopeReadoutSize,
             showOptions: this.settings.scopeShowOptions,
             channelColors: this.settings.scopeChannelColors,
@@ -613,6 +625,8 @@ export class HistoryModel
     private getNameParts(field: HistoryField): NameParts & {
         pinLabels: string[];
         channelColor: string;
+        module: string | undefined;
+        slot: number | undefined;
     } {
         const slot = this.findSlot(field.source);
         const slotFields =
@@ -633,7 +647,9 @@ export class HistoryModel
                 (field.channel > 0 ? `Ch${field.channel}` : ""),
             slotLabel: slotFields?.slotLabel || field.source,
             pinLabels: live?.pinLabels ?? [],
-            channelColor: live?.channelColor || channel?.channelColor || ""
+            channelColor: live?.channelColor || channel?.channelColor || "",
+            module: slotFields?.moduleName,
+            slot
         };
     }
 
@@ -658,6 +674,16 @@ export class HistoryModel
                 trace.details = `${field.source}: ${field.name}`;
                 trace.fieldColorSpec = field.color;
                 trace.channelColorSpec = fieldParts.channelColor;
+                trace.dlogColumn = {
+                    label: fieldParts.label,
+                    module: fieldParts.module,
+                    slot: fieldParts.slot,
+                    channel: field.channel,
+                    slotLabel: fieldParts.slotLabel,
+                    channelLabel: fieldParts.channelLabel,
+                    color: field.color,
+                    channelColor: fieldParts.channelColor
+                };
                 named.push(trace);
                 parts.push(fieldParts);
                 trace.pins = Array.from({ length: field.bits }, (_, bit) => {
@@ -741,6 +767,15 @@ export class HistoryModel
         return trace;
     }
 
+    getUtcTime(time: number) {
+        return time;
+    }
+
+    moveTrace(trace: ScopeTraceModel, index: number) {
+        this.useLiveTraces = false;
+        super.moveTrace(trace, index);
+    }
+
     addTrace(key: string) {
         const field = this.catalog?.find(
             field => getFieldKey(field.source, field.name) == key
@@ -820,14 +855,8 @@ export class HistoryModel
         return { start, end: this.newest, ref: this.ref, oldest: start };
     }
 
-    getTimeWindow() {
-        const full = this.getFullTimeWindow();
-        const span = this.scopeViewSpan ?? full.end - full.start;
-        const end = Math.max(
-            full.start + span,
-            Math.min(full.end, this.scopeViewEnd ?? full.end)
-        );
-        return { start: end - span, end };
+    protected getStep() {
+        return 0;
     }
 
     get isFollowing() {

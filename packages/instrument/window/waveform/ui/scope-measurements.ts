@@ -6,6 +6,7 @@ import type {
     SampleStats,
     StatsOptions
 } from "instrument/window/waveform/ui/sample-buffer";
+import type { ScopeXAxis } from "instrument/window/waveform/ui/scope-model";
 import { formatNumber } from "instrument/window/waveform/ui/format";
 
 export type MeasurementKind =
@@ -27,7 +28,8 @@ export type MeasurementKind =
     | "pwidth"
     | "nwidth"
     | "pduty"
-    | "nduty";
+    | "nduty"
+    | "integral";
 
 // A measurement: of the values or of the time (the groups of the menus),
 // what getStats measures for it (basic: always), the unit of its value (the
@@ -38,7 +40,7 @@ interface Measurement {
     title: string;
     group: "values" | "time";
     needs: "basic" | "levels" | "edges";
-    unit: "trace" | "percent" | "time" | "frequency";
+    unit: "trace" | "percent" | "time" | "frequency" | "integral";
     value: (stats: SampleStats) => number;
 }
 
@@ -152,6 +154,15 @@ export const MEASUREMENTS: Measurement[] = [
         needs: "levels",
         unit: "percent",
         value: stats => stats.undershoot
+    },
+    {
+        kind: "integral",
+        label: "Total",
+        title: "The sum of the samples shown times their time: of a current the charge (Ah), of a power the energy (Wh)",
+        group: "values",
+        needs: "basic",
+        unit: "integral",
+        value: stats => stats.integral
     },
     {
         kind: "freq",
@@ -280,6 +291,35 @@ export function formatSeconds(value: number) {
           : `${formatDigits(value)} s`;
 }
 
+const HOUR = 3600;
+
+// The integral of the values over the time (seconds) with its unit: "1.250 Ah",
+// "12.50 mWh", of the other units "3.200 V·s".
+function formatIntegral(value: number, unit: string) {
+    const match = /^([mu]?)([AW])$/.exec(unit);
+    if (!match) {
+        return `${formatDigits(value)} ${unit ? unit + "·" : ""}s`;
+    }
+    const scale = { "": 1, m: 1e-3, u: 1e-6 }[match[1]]!;
+    const total = (value * scale) / HOUR;
+    const abs = Math.abs(total);
+    const name = match[2] + "h";
+    return abs >= 0.9995 || abs == 0
+        ? `${formatDigits(total)} ${name}`
+        : abs >= 0.9995e-3
+          ? `${formatDigits(total * 1e3)} m${name}`
+          : `${formatDigits(total * 1e6)} u${name}`;
+}
+
+// Of a horizontal axis that is not the time only the measurements of the
+// values are known.
+export function isMeasurable(kind: MeasurementKind, xAxis: ScopeXAxis) {
+    return (
+        xAxis.isTime ||
+        (getMeasurement(kind).group == "values" && kind != "integral")
+    );
+}
+
 // a measurement with its unit (the unit of the trace, %, Hz or seconds), "—"
 // without the stats or without the value (a period without two edges)
 export function formatMeasurement(
@@ -293,6 +333,8 @@ export function formatMeasurement(
         return "—";
     }
     switch (measurement.unit) {
+        case "integral":
+            return formatIntegral(value, unit);
         case "frequency":
             return formatFrequency(value);
         case "time":

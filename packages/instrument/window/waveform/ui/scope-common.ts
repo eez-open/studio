@@ -1,13 +1,16 @@
 // Helpers of the scope view and its panels: formats, ticks, the Y axes.
 
 import type {
+    ScopeModel,
     ScopeTraceModel,
     ScopePin,
-    ScopeAxisMode
+    ScopeAxisMode,
+    ScopeXAxis
 } from "instrument/window/waveform/ui/scope-model";
 import { getUnitName, formatNumber } from "instrument/window/waveform/ui/format";
 import {
     formatDigits,
+    formatFrequency,
     formatSeconds
 } from "instrument/window/waveform/ui/scope-measurements";
 
@@ -84,11 +87,37 @@ export function formatMarkerValue(value: number, unit: string, sign = false) {
     );
 }
 
+// A value on the horizontal axis with its unit and 4 significant digits, a
+// plus before a positive one if sign.
+export function formatXValue(axis: ScopeXAxis, value: number, sign = false) {
+    if (axis.unit == "s") {
+        return formatMarkerTime(value, sign);
+    }
+    if (axis.unit == "Hz" && isFinite(value)) {
+        return withSign(formatFrequency(value), value, sign);
+    }
+    return formatMarkerValue(value, axis.unit, sign);
+}
+
+// of a position the value on the axis
+export function getXValue(axis: ScopeXAxis, position: number) {
+    return axis.isLogarithmic ? Math.pow(10, position) : position;
+}
+
+// The time and where 0 has a meaning (a trigger) have a sign.
+export function formatXPosition(axis: ScopeXAxis, position: number) {
+    return formatXValue(axis, getXValue(axis, position), axis.isTime);
+}
+
 // the change of the values per time: per second, per ms or per us, so the
-// value has no more than 3 digits before the point
-export function formatSlope(slope: number, unit: string) {
+// value has no more than 3 digits before the point; of another axis per its
+// unit
+export function formatSlope(slope: number, unit: string, axis: ScopeXAxis) {
     if (!isFinite(slope)) {
         return "—";
+    }
+    if (axis.unit != "s") {
+        return `${withSign(formatDigits(slope), slope, false)} ${unit}${axis.unit ? "/" + axis.unit : ""}`;
     }
     const abs = Math.abs(slope);
     const [value, time] =
@@ -159,6 +188,82 @@ export function getTicksWithStep(min: number, max: number, step: number) {
     return ticks;
 }
 
+export interface LogarithmicTick {
+    // the decimal logarithm of the value
+    position: number;
+    value: number;
+    hasLabel: boolean;
+}
+
+// The grid lines of a logarithmic scale from min to max (decimal logarithms):
+// the decades and what of 2 to 9 times them has room, of a short part of a
+// decade values at a 1, 2, 5 step. size: of the scale (px), labelSize: what
+// a label needs.
+export function getLogarithmicTicks(
+    min: number,
+    max: number,
+    size: number,
+    labelSize: number
+): LogarithmicTick[] {
+    const ticks: LogarithmicTick[] = [];
+    if (!(max > min) || !(size > 0)) {
+        return ticks;
+    }
+    if (max - min < 0.7) {
+        const count = Math.max(2, size / (1.5 * labelSize));
+        return getTicks(Math.pow(10, min), Math.pow(10, max), count).map(
+            value => ({ position: Math.log10(value), value, hasLabel: true })
+        );
+    }
+    const decadeSize = size / (max - min);
+    // between 5 and 10 times and between 2 and 5 times: 0.3 of a decade
+    const hasAll = decadeSize >= Math.max(3 * labelSize, 90);
+    const hasTwoAndFive = decadeSize >= Math.max(labelSize, 30);
+    const hasLabels = decadeSize * 0.3 >= labelSize;
+    const decadesPerLabel = Math.ceil(labelSize / decadeSize);
+    for (let decade = Math.floor(min); decade <= max; decade++) {
+        for (let i = 1; i < 10; i++) {
+            const isTwoOrFive = i == 2 || i == 5;
+            const position = decade + Math.log10(i);
+            if (
+                (i == 1 || hasAll || (hasTwoAndFive && isTwoOrFive)) &&
+                position >= min - 1e-9 &&
+                position <= max + 1e-9
+            ) {
+                ticks.push({
+                    position,
+                    value: +(i * Math.pow(10, decade)).toPrecision(12),
+                    hasLabel:
+                        i == 1
+                            ? decade % decadesPerLabel == 0
+                            : hasLabels && isTwoOrFive
+                });
+            }
+        }
+    }
+    return ticks;
+}
+
+// The range of an automatic logarithmic scale (decimal logarithms) out to 1,
+// 2 or 5 times a decade.
+export function getLogarithmicRange(min: number, max: number) {
+    const STEPS = [0, Math.log10(2), Math.log10(5), 1];
+    const round = (position: number, direction: -1 | 1) => {
+        const decade = Math.floor(position);
+        const part = position - decade;
+        return (
+            decade +
+            (direction == 1
+                ? STEPS.find(step => step >= part - 1e-9)!
+                : [...STEPS].reverse().find(step => step <= part + 1e-9)!)
+        );
+    };
+    const range = { min: round(min, -1), max: round(max, 1) };
+    return range.min < range.max
+        ? range
+        : { min: range.min - STEPS[1], max: range.max + STEPS[1] };
+}
+
 // about count values from min to max at a 1, 2, 5 step
 export function getTicks(min: number, max: number, count: number) {
     if (!(max - min > 0) || count < 1) {
@@ -203,6 +308,15 @@ export interface Axis {
     traces: ScopeTraceModel[];
     min: number;
     max: number;
+}
+
+// The side of the axis, index: of the axes drawn. In a plot of its own it is
+// on the left if none is chosen.
+export function getAxisSide(model: ScopeModel, key: string, index: number) {
+    return model.getScopeAxisSide(
+        key,
+        model.settings.scopeUnitLanes ? 0 : index
+    );
 }
 
 // The axes of the traces, the bit fields last: of the traces drawn (not

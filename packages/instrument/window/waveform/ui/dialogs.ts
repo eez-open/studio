@@ -47,28 +47,39 @@ export function confirmDialog(
 }
 
 // A text to enter (content over it, value: the text now), undefined: canceled.
+// It is for a SCPI command of BB3+, with only the characters it can have,
+// unless hasAnyCharacter; isMultiline: Enter starts a new line.
 export function textDialog(
     title: string,
     content: (HTMLElement | string)[],
     placeholder: string,
     okLabel: string,
-    value: string = ""
+    value: string = "",
+    options?: { hasAnyCharacter?: boolean; isMultiline?: boolean }
 ) {
     return new Promise<string | undefined>(resolve => {
         let result: string | undefined;
-        const input = h("input", {
-            type: "text",
-            className: "form-control",
-            placeholder,
-            value,
-            spellcheck: false
-        });
+        const input = options?.isMultiline
+            ? h("textarea", {
+                  className: "form-control",
+                  rows: 6,
+                  placeholder,
+                  value
+              })
+            : h("input", {
+                  type: "text",
+                  className: "form-control",
+                  placeholder,
+                  value,
+                  spellcheck: false
+              });
         const error = h("div", { className: "invalid-feedback" });
         const accept = () => {
             const text = input.value.trim();
-            const invalid = text.match(/[^\x20-\x7e]/u);
+            const invalid = options?.hasAnyCharacter
+                ? undefined
+                : text.match(/[^\x20-\x7e]/u);
             if (invalid) {
-                // (SCPI texts)
                 error.textContent = `BB3+ can't store the character "${invalid[0]}", use only English letters, digits and signs.`;
                 input.classList.add("is-invalid");
                 input.focus();
@@ -80,8 +91,8 @@ export function textDialog(
         input.addEventListener("input", () =>
             input.classList.remove("is-invalid")
         );
-        input.addEventListener("keydown", event => {
-            if (event.key == "Enter") {
+        input.addEventListener("keydown", (event: KeyboardEvent) => {
+            if (event.key == "Enter" && !options?.isMultiline) {
                 event.preventDefault();
                 accept();
             }

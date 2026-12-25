@@ -502,6 +502,7 @@ export class HistoryBuffer implements ScopeBuffer {
         return {
             count,
             mean,
+            integral: sum,
             rms: Math.sqrt(meanOfSquares),
             acRms: Math.sqrt(Math.max(0, meanOfSquares - mean * mean)),
             min: range.min,

@@ -16,11 +16,9 @@ require("app-module-path").addPath(buildDir);
 const {
     DataType,
     Unit,
-    ScaleType,
-    DLOG_AXIS_UNIT_BITS,
-    DLOG_MEASUREMENT_KINDS,
     decodeDlog
 } = require("instrument/window/waveform/dlog-file");
+const { DLOG_AXIS_UNIT_BITS, DLOG_MEASUREMENT_KINDS } = require("instrument/window/waveform/dlog-edits");
 const { encodeDlog, updateDlogMeta } = require("instrument/window/waveform/ui/dlog-writer");
 const { DlogChartModel } = require("instrument/window/waveform/ui/dlog-chart-model");
 const { WaveformFormat } = require("instrument/window/waveform/waveform-format");
@@ -233,7 +231,7 @@ test("extended DLOG v2 round-trip preserves all view, marker, measurement, spect
     assert.ok(Math.abs(vs.spectrum.height - 0.5) < 1e-6);
 });
 
-test("updateDlogMeta preserves raw rows and bookmarks bit-for-bit", () => {
+test("updateDlogMeta preserves the header, the rows and the bookmarks bit-for-bit", () => {
     const n = 50;
     const orig = encodeDlog({
         comment: "Original",
@@ -251,9 +249,6 @@ test("updateDlogMeta preserves raw rows and bookmarks bit-for-bit", () => {
         ],
         bookmarks: [{ sampleIndex: 25, text: "Mid" }]
     });
-
-    const origDecoded = decodeDlog(orig, u => u);
-    const origTail = orig.subarray(origDecoded.dataOffset);
 
     const updated = updateDlogMeta(orig, {
         columns: [
@@ -278,8 +273,7 @@ test("updateDlogMeta preserves raw rows and bookmarks bit-for-bit", () => {
 
     const updDecoded = decodeDlog(updated, u => u);
     assert.ok(updDecoded);
-    const updTail = updated.subarray(updDecoded.dataOffset);
-    assert.ok(origTail.equals(updTail), "Raw row + bookmark bytes must match bit-for-bit");
+    assert.ok(updated.subarray(0, orig.length).equals(orig), "All that was in the file must match bit-for-bit");
     assert.equal(updDecoded.yAxes[0].customColor, "#00FF88");
     assert.deepEqual(updDecoded.yAxes[0].measurements, ["rms", "pkpk"]);
     assert.equal(updDecoded.viewState.markers.markersX, true);
@@ -361,7 +355,7 @@ test("DlogChartModel groups bit pins, mutates state, and round-trips through toD
     assert.equal(reloaded.settings.scopeSpectrum.method, "fft");
 });
 
-test("the times of a chart with samples before its trigger are from the trigger, its markers in the file from the first sample", () => {
+test("the times of a chart with samples before its trigger are from the trigger, also its markers in the file", () => {
     const numRows = 60;
     const dlogBuf = encodeDlog({
         comment: "Recording 2",
@@ -385,8 +379,8 @@ test("the times of a chart with samples before its trigger are from the trigger,
                 markersX: true,
                 markersY: false,
                 markerTraceColumn: 1,
-                x1: 1.5,
-                x2: 3,
+                x1: -0.5,
+                x2: 1,
                 y1: NaN,
                 y2: NaN
             }

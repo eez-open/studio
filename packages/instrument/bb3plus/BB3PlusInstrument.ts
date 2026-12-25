@@ -7,6 +7,8 @@ import { settingsController } from "home/settings";
 import type { InstrumentObject } from "instrument/instrument-object";
 import {
     LiveScopeModel,
+    type ScopeSpectrumView,
+    DEFAULT_SPECTRUM_VIEW,
     SCOPE_RATES,
     SCOPE_SPANS,
     SCOPE_TRIGGER_MODES,
@@ -385,6 +387,8 @@ interface Settings {
     // the ticks of the other Y axes of a plot on the grid of its first axis
     // (their scale fits it), not on their own
     scopeAlignAxes: boolean;
+    // a plot for each unit, else one with all of them
+    scopeUnitLanes: boolean;
     scopeReadoutSize: number;
     scopeShowOptions: boolean;
     // the traces in the channel colors, not in the field colors
@@ -406,7 +410,10 @@ interface Settings {
     scopeMarkersY: boolean;
     scopeMarkerPositions: ScopeMarkerPositions;
     scopeMarkerTrace: string;
+    // the measurements and the spectrum are of the time between the X markers
+    scopeMeasureMarkers: boolean;
     scopeSpectrum: ScopeSpectrumSettings;
+    scopeSpectrumView: ScopeSpectrumView;
     // the history of the Scope view, undefined until something is changed
     scopeHistory: HistorySettings | undefined;
     displayFps: number;
@@ -767,6 +774,7 @@ export class BB3PlusInstrument implements LiveScopeModel {
             scopeAxes: loadAxes(saved.scopeAxes),
             scopeAxisSides: loadAxisSides(saved.scopeAxisSides),
             scopeAlignAxes: saved.scopeAlignAxes !== false,
+            scopeUnitLanes: saved.scopeUnitLanes === true,
             scopeReadoutSize: READOUT_SIZES.find(
                 size => size.value == saved.scopeReadoutSize
             )
@@ -810,7 +818,10 @@ export class BB3PlusInstrument implements LiveScopeModel {
                 typeof saved.scopeMarkerTrace == "string"
                     ? saved.scopeMarkerTrace
                     : "",
+            scopeMeasureMarkers: saved.scopeMeasureMarkers === true,
             scopeSpectrum: loadSpectrum(saved.scopeSpectrum),
+            // (of the signal then)
+            scopeSpectrumView: DEFAULT_SPECTRUM_VIEW,
             displayFps:
                 DISPLAY_FPS_CHOICES.indexOf(saved.displayFps) != -1
                     ? saved.displayFps
@@ -908,12 +919,14 @@ export class BB3PlusInstrument implements LiveScopeModel {
 
     async openRecording(id: number) {
         const { recording, columns } = await this.recordings.load(id);
+        const view = await this.recordings.loadView(id);
         this.setOpenedRecording(
             new RecordingModel(
                 this,
                 this.history.getSettings(),
                 recording,
-                columns
+                columns,
+                view
             )
         );
         this.setScopeMode("recordings");
@@ -1536,6 +1549,12 @@ export class BB3PlusInstrument implements LiveScopeModel {
         this.emit("scope");
     }
 
+    setScopeUnitLanes(unitLanes: boolean) {
+        this.settings.scopeUnitLanes = unitLanes;
+        this.settingsChanged();
+        this.emit("scope");
+    }
+
     setScopeReadoutSize(size: number) {
         this.settings.scopeReadoutSize = size;
         this.settingsChanged();
@@ -1557,6 +1576,10 @@ export class BB3PlusInstrument implements LiveScopeModel {
 
     ////////////////////////////////////////////////////////////////////////////
     // markers
+
+    get scopeMarkerTraceKey() {
+        return this.settings.scopeMarkerTrace;
+    }
 
     // the trace of the Y markers (and of the slope between the X markers):
     // of the settings, else the first analog trace
@@ -1600,8 +1623,22 @@ export class BB3PlusInstrument implements LiveScopeModel {
         this.emit("scope");
     }
 
+    setScopeMeasureMarkers(measureMarkers: boolean) {
+        this.settings.scopeMeasureMarkers = measureMarkers;
+        this.settingsChanged();
+        this.emit("scope");
+    }
+
     ////////////////////////////////////////////////////////////////////////////
     // spectrum
+
+    setScopeSpectrumView(changes: Partial<ScopeSpectrumView>) {
+        this.settings.scopeSpectrumView = {
+            ...this.settings.scopeSpectrumView,
+            ...changes
+        };
+        this.emit("scope");
+    }
 
     // the trace of the spectrum: of the settings, else the first analog
     // trace
@@ -1949,6 +1986,33 @@ export class BB3PlusInstrument implements LiveScopeModel {
         this.emit("scope");
     }
 
+    // (the first one is used where none is chosen, that stays the same)
+    moveTrace(trace: ScopeTrace, index: number) {
+        const { traces } = this;
+        const from = traces.indexOf(trace);
+        if (from == -1 || index < 0 || index >= traces.length) {
+            return;
+        }
+        const { scopeTriggerSource, scopeMarkerTrace, scopeSpectrumSource } =
+            this;
+        traces.splice(index, 0, ...traces.splice(from, 1));
+        if (scopeTriggerSource != this.scopeTriggerSource) {
+            this.settings.scopeTriggerSource = scopeTriggerSource!.key;
+        }
+        if (scopeMarkerTrace != this.scopeMarkerTrace) {
+            this.settings.scopeMarkerTrace = scopeMarkerTrace!.key;
+        }
+        if (scopeSpectrumSource != this.scopeSpectrumSource) {
+            this.settings.scopeSpectrum = {
+                ...this.settings.scopeSpectrum,
+                source: scopeSpectrumSource!.key
+            };
+        }
+        this.updateTraceLooks();
+        this.saveTraces();
+        this.emit("scope");
+    }
+
     // not drawn (the samples still come, it is shown again at once)
     setTraceHidden(trace: ScopeTrace, hidden: boolean) {
         trace.hidden = hidden;
@@ -2030,6 +2094,11 @@ export class BB3PlusInstrument implements LiveScopeModel {
 
     // the catalog of the slot of the trace and its field, undefined if the
     // module in the slot doesn't have the field (now)
+    // the times of the samples are of performance.now()
+    getUtcTime(time: number) {
+        return (Date.now() - performance.now()) / 1000 + time;
+    }
+
     getTraceCatalog(trace: ScopeTrace) {
         const slotFields = this.fields.slots[trace.slot];
         const field = this.findTraceField(trace);

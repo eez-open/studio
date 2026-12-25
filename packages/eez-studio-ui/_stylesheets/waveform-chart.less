@@ -476,6 +476,26 @@
     &.missing .title {
         opacity: 0.6;
     }
+
+    // where the card dragged goes, in the gap between the cards
+    &.drop-before::before,
+    &.drop-after::after {
+        content: "";
+        position: absolute;
+        top: 4px;
+        bottom: 4px;
+        width: 3px;
+        border-radius: 2px;
+        background-color: var(--bs-primary);
+    }
+
+    &.drop-before::before {
+        left: -7px;
+    }
+
+    &.drop-after::after {
+        right: -7px;
+    }
 }
 
 .EezStudio_Scope_AddChannel {
@@ -954,8 +974,16 @@
         );
     }
 
+    tbody tr {
+        cursor: pointer;
+    }
+
     tr.hover td {
         background-color: var(--scope-hover);
+    }
+
+    tr.selected td {
+        background-color: rgba(var(--bs-primary-rgb), 0.18);
     }
 
     tr.above td {

@@ -337,7 +337,11 @@ const VALUES: [string, string][] = [
     ],
     ["Amplitude", "Top − Base"],
     ["Overshoot", "(Max − Top) / Amplitude, in %"],
-    ["Undershoot", "(Base − Min) / Amplitude, in %"]
+    ["Undershoot", "(Base − Min) / Amplitude, in %"],
+    [
+        "Total",
+        "the values × the time, summed: the charge of a current (Ah), the energy of a power (Wh)"
+    ]
 ];
 
 const TIMES: [string, string][] = [
@@ -408,6 +412,11 @@ export function showMeasureHelp() {
             " in the measure bar or ",
             h("b", null, "Measurements"),
             " in the menu (⋯) of a channel card. To remove one, point at it in the measure bar and click its ×. They are kept with the channels of the instrument."
+        ),
+        p(
+            "With ",
+            h("b", null, "Between markers"),
+            " in the measure bar only the samples between the X markers are measured, the spectrum is of them too."
         )
     );
 

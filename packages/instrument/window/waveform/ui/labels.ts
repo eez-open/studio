@@ -76,6 +76,14 @@ function parseColor(text: string) {
     return match ? "#" + match[1].toUpperCase() : undefined;
 }
 
+// The color of the theme in a color chosen by the user: "#RRGGBB" for all the
+// themes, or a color per theme.
+export function getCustomColor(text: string | undefined, themeName: string) {
+    return (
+        (text && parseColor(text)) || getThemeColor(text, themeName)
+    )?.toLowerCase();
+}
+
 // The color of the theme in a color per theme
 // ("Dark=#F8B440;Light=#A05C00;Legacy=#F8C858"): the entry with the theme
 // name (without case), else the first entry; undefined if there is none.

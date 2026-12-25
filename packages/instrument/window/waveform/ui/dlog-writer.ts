@@ -1,23 +1,25 @@
-// DLOG file (version 2) encoder and metadata updater: supports live scope
-// recordings, converted Studio charts, bookmarks, and extended chart view /
-// analysis state.
+// DLOG file (version 2) encoder (live scope recordings, converted Studio
+// charts), and the changes of what the user edits in a file (dlog-edits.ts).
 
 import {
     DataType,
     Unit,
     Fields,
     ScaleType,
-    IDlogViewState,
-    DlogMeasurementKind,
-    measurementsToMask,
-    DLOG_AXIS_MODES,
-    DLOG_SPECTRUM_WINDOWS,
-    DLOG_SPECTRUM_METHODS,
-    DLOG_SPECTRUM_IEC_VALUES,
-    DLOG_SPECTRUM_AVERAGES,
-    DLOG_SPECTRUM_LIMIT_CLASSES,
-    decodeDlog
+    decodeDlog,
+    type IDlog
 } from "instrument/window/waveform/dlog-file";
+import {
+    type DlogBookmarkInput,
+    type DlogMeasurementKind,
+    type IDlogColumnEdits,
+    type IDlogEdits,
+    type IDlogViewState,
+    FieldWriter,
+    cutEdits,
+    encodeEditFields,
+    makeEdits
+} from "instrument/window/waveform/dlog-edits";
 import { HOST_SLOT } from "instrument/window/waveform/ui/scope-model";
 
 const MAGIC1 = 0x2d5a4545; // "EEZ-"
@@ -50,15 +52,10 @@ export interface DlogColumn {
     // theme color string: "Dark=#...;Light=#..."
     color?: string;
     channelColor?: string;
-    // extended Scope View per-column state
+    // of the edits
     hidden?: boolean;
     customColor?: string;
-    measurements?: readonly (DlogMeasurementKind | string)[];
-}
-
-export interface DlogBookmarkInput {
-    sampleIndex: number;
-    text: string;
+    measurements?: readonly DlogMeasurementKind[];
 }
 
 export interface DlogParameters {
@@ -77,167 +74,6 @@ export interface DlogParameters {
     yScaleType?: ScaleType;
     bookmarks?: DlogBookmarkInput[];
     viewState?: IDlogViewState;
-}
-
-// the meta fields, as dlog_file::Writer writes them
-class MetaWriter {
-    parts: Buffer[] = [];
-
-    field(id: number, index: number | undefined, value: Buffer) {
-        const header = Buffer.alloc(index == undefined ? 3 : 4);
-        header.writeUInt16LE(header.length + value.length, 0);
-        header.writeUInt8(id, 2);
-        if (index != undefined) {
-            header.writeUInt8(index, 3);
-        }
-        this.parts.push(header, value);
-    }
-
-    u8(id: number, value: number, index?: number) {
-        this.field(id, index, Buffer.from([value & 0xff]));
-    }
-
-    u32(id: number, value: number, index?: number) {
-        const buffer = Buffer.alloc(4);
-        buffer.writeUInt32LE(value >>> 0, 0);
-        this.field(id, index, buffer);
-    }
-
-    float(id: number, value: number, index?: number) {
-        const buffer = Buffer.alloc(4);
-        buffer.writeFloatLE(value, 0);
-        this.field(id, index, buffer);
-    }
-
-    double(id: number, value: number, index?: number) {
-        const buffer = Buffer.alloc(8);
-        buffer.writeDoubleLE(value, 0);
-        this.field(id, index, buffer);
-    }
-
-    string(id: number, value: string, index?: number) {
-        this.field(id, index, Buffer.from(value, "utf8"));
-    }
-}
-
-function writeViewStateFields(meta: MetaWriter, viewState: IDlogViewState) {
-    if (
-        viewState.xSpan != undefined &&
-        viewState.xSpan > 0 &&
-        isFinite(viewState.xSpan)
-    ) {
-        meta.double(Fields.FIELD_ID_VIEW_X_SPAN, viewState.xSpan);
-    }
-    if (viewState.xEnd != undefined && isFinite(viewState.xEnd)) {
-        meta.double(Fields.FIELD_ID_VIEW_X_END, viewState.xEnd);
-    }
-
-    if (
-        viewState.alignAxes != undefined ||
-        viewState.showOptions != undefined ||
-        viewState.channelColors != undefined ||
-        viewState.readoutSize != undefined
-    ) {
-        const flags =
-            (viewState.alignAxes ? 1 : 0) |
-            (viewState.showOptions ? 2 : 0) |
-            (viewState.channelColors ? 4 : 0);
-        const buf = Buffer.alloc(2);
-        buf.writeUInt8(flags, 0);
-        buf.writeUInt8(viewState.readoutSize ?? 15, 1);
-        meta.field(Fields.FIELD_ID_VIEW_OPTIONS, undefined, buf);
-    }
-
-    if (viewState.yAxes) {
-        for (const axis of viewState.yAxes) {
-            const modeIdx = Math.max(0, DLOG_AXIS_MODES.indexOf(axis.mode));
-            const hasEntered =
-                axis.enteredMin != undefined &&
-                axis.enteredMax != undefined &&
-                isFinite(axis.enteredMin) &&
-                isFinite(axis.enteredMax);
-            const flags =
-                (modeIdx & 3) |
-                (axis.includeZero ? 4 : 0) |
-                (axis.side == "right" ? 8 : 0) |
-                (hasEntered ? 16 : 0);
-            const buf = Buffer.alloc(hasEntered ? 34 : 18);
-            buf.writeUInt8(axis.unit & 0xff, 0);
-            buf.writeUInt8(flags, 1);
-            buf.writeDoubleLE(axis.min, 2);
-            buf.writeDoubleLE(axis.max, 10);
-            if (hasEntered) {
-                buf.writeDoubleLE(axis.enteredMin!, 18);
-                buf.writeDoubleLE(axis.enteredMax!, 26);
-            }
-            meta.field(Fields.FIELD_ID_VIEW_Y_AXIS, undefined, buf);
-        }
-    }
-
-    if (viewState.markers) {
-        const m = viewState.markers;
-        const hasX1 = isFinite(m.x1);
-        const hasX2 = isFinite(m.x2);
-        const hasY1 = isFinite(m.y1);
-        const hasY2 = isFinite(m.y2);
-        const flags =
-            (m.markersX ? 1 : 0) |
-            (m.markersY ? 2 : 0) |
-            (hasX1 ? 4 : 0) |
-            (hasX2 ? 8 : 0) |
-            (hasY1 ? 16 : 0) |
-            (hasY2 ? 32 : 0);
-        const buf = Buffer.alloc(35);
-        buf.writeUInt8(flags, 0);
-        buf.writeUInt16LE(m.markerTraceColumn & 0xffff, 1);
-        buf.writeDoubleLE(hasX1 ? m.x1 : NaN, 3);
-        buf.writeDoubleLE(hasX2 ? m.x2 : NaN, 11);
-        buf.writeDoubleLE(hasY1 ? m.y1 : NaN, 19);
-        buf.writeDoubleLE(hasY2 ? m.y2 : NaN, 27);
-        meta.field(Fields.FIELD_ID_MARKERS, undefined, buf);
-    }
-
-    if (viewState.spectrum) {
-        const s = viewState.spectrum;
-        const flags =
-            (s.shown ? 1 : 0) |
-            (s.view == "harmonics" ? 2 : 0) |
-            (s.scale == "linear" ? 4 : 0) |
-            (s.axis == "linear" ? 8 : 0) |
-            (s.range == "harmonics" ? 16 : 0) |
-            (s.iecSmoothing ? 32 : 0) |
-            (s.thdOf == "total" ? 64 : 0);
-        const buf = Buffer.alloc(40);
-        buf.writeUInt8(flags, 0);
-        buf.writeUInt8(
-            Math.max(0, DLOG_SPECTRUM_WINDOWS.indexOf(s.window)),
-            1
-        );
-        buf.writeUInt8(
-            Math.max(0, DLOG_SPECTRUM_METHODS.indexOf(s.method)),
-            2
-        );
-        buf.writeUInt8(
-            Math.max(0, DLOG_SPECTRUM_IEC_VALUES.indexOf(s.iecValue)),
-            3
-        );
-        buf.writeUInt8(
-            Math.max(0, DLOG_SPECTRUM_AVERAGES.indexOf(s.average)),
-            4
-        );
-        buf.writeUInt8(
-            Math.max(0, DLOG_SPECTRUM_LIMIT_CLASSES.indexOf(s.limitClass)),
-            5
-        );
-        buf.writeUInt16LE(s.sourceColumn & 0xffff, 6);
-        buf.writeUInt16LE(s.limitVoltageColumn & 0xffff, 8);
-        buf.writeUInt16LE(s.harmonics & 0xffff, 10);
-        buf.writeFloatLE(s.height, 12);
-        buf.writeDoubleLE(s.fundamental, 16);
-        buf.writeDoubleLE(s.limitPower, 24);
-        buf.writeDoubleLE(s.limitPowerFactor, 32);
-        meta.field(Fields.FIELD_ID_SPECTRUM, undefined, buf);
-    }
 }
 
 function encodeBookmarks(bookmarks: DlogBookmarkInput[] | undefined): Buffer {
@@ -284,7 +120,7 @@ export function encodeDlog(parameters: DlogParameters): Buffer {
     const duration = numRows * period;
     const bookmarks = parameters.bookmarks ?? [];
 
-    const meta = new MetaWriter();
+    const meta = new FieldWriter();
     meta.string(Fields.FIELD_ID_COMMENT, parameters.comment);
     meta.u32(Fields.FIELD_ID_START_TIME, parameters.startTime);
     meta.double(Fields.FIELD_ID_DURATION, duration);
@@ -348,34 +184,14 @@ export function encodeDlog(parameters: DlogParameters): Buffer {
         } else if (column.color) {
             meta.string(Fields.FIELD_ID_Y_COLOR, column.color, index);
         }
-
-        if (column.hidden) {
-            meta.u8(Fields.FIELD_ID_Y_HIDDEN, 1, index);
-        }
-        if (column.customColor) {
-            meta.string(
-                Fields.FIELD_ID_Y_CUSTOM_COLOR,
-                column.customColor,
-                index
-            );
-        }
-        const measMask = measurementsToMask(column.measurements);
-        if (measMask !== 0) {
-            meta.u32(Fields.FIELD_ID_Y_MEASUREMENTS, measMask, index);
-        }
     });
     meta.u8(
         Fields.FIELD_ID_Y_SCALE_TYPE,
         parameters.yScaleType ?? ScaleType.LINEAR
     );
 
-    if (parameters.viewState) {
-        writeViewStateFields(meta, parameters.viewState);
-    }
-
     // the end of the meta fields, the rows start at a multiple of 4
-    const metaSize = meta.parts.reduce((size, part) => size + part.length, 0);
-    const metaEnd = HEADER_SIZE + metaSize + 2;
+    const metaEnd = HEADER_SIZE + meta.size + 2;
     const dataOffset = Math.ceil(metaEnd / 4) * 4;
 
     // A row: the validity bit, the bit columns from the most significant bit
@@ -420,7 +236,7 @@ export function encodeDlog(parameters: DlogParameters): Buffer {
     file.writeUInt32LE(dataOffset, 12);
     let offset = HEADER_SIZE;
     for (const part of meta.parts) {
-        part.copy(file, offset);
+        file.set(part, offset);
         offset += part.length;
     }
     // the U16 0 and the padding are already 0
@@ -479,195 +295,140 @@ export function encodeDlog(parameters: DlogParameters): Buffer {
         bookmarkBuf.copy(file, offset);
     }
 
-    return file;
+    return addEdits(file, {
+        columns: columns.map(({ hidden, customColor, measurements }) => ({
+            hidden,
+            customColor,
+            measurements
+        })),
+        viewState: parameters.viewState,
+        unknownFields: []
+    });
 }
 
+function addEdits(file: Uint8Array, edits: IDlogEdits): Buffer {
+    const fields = encodeEditFields(edits);
+    return Buffer.concat(
+        // (a file without rows can't have edits)
+        fields.length > 0 && isFinished(file)
+            ? [file, makeEdits(fields)]
+            : [file]
+    );
+}
+
+// the value of a field of the header, undefined: it has none
+function findHeaderField(file: Uint8Array, id: number): Buffer | undefined {
+    const buffer = asBuffer(file);
+    const dataOffset = buffer.readUInt32LE(12);
+    let offset = HEADER_SIZE;
+    while (offset + 3 <= dataOffset) {
+        const end = offset + buffer.readUInt16LE(offset);
+        if (end < offset + 3 || end > dataOffset) {
+            break;
+        }
+        if (buffer[offset + 2] == id) {
+            return buffer.subarray(offset + 3, end);
+        }
+        offset = end;
+    }
+    return undefined;
+}
+
+// the number of its rows is known
+function isFinished(file: Uint8Array) {
+    return !!findHeaderField(file, Fields.FIELD_ID_DATA_SIZE)?.readUInt32LE(0);
+}
+
+function asBuffer(data: Uint8Array) {
+    return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+}
+
+// the same rows in a new file of version 2
+function encodeAgain(dlog: IDlog<Unit>, comment: string) {
+    const step = dlog.xAxis.step || 1;
+    return encodeDlog({
+        comment,
+        startTime: dlog.startTime
+            ? Math.floor(dlog.startTime.getTime() / 1000)
+            : 0,
+        period: step,
+        numRows: dlog.length,
+        columns: dlog.yAxes.map((yAxis, column) => {
+            const values = new Float32Array(dlog.length);
+            let min = Infinity;
+            let max = -Infinity;
+            for (let row = 0; row < dlog.length; row++) {
+                const value = dlog.getValue(row, column);
+                values[row] = value;
+                if (isFinite(value)) {
+                    min = Math.min(min, value);
+                    max = Math.max(max, value);
+                }
+            }
+            return {
+                values,
+                dataType:
+                    yAxis.dataType == DataType.DATA_TYPE_BIT
+                        ? DataType.DATA_TYPE_BIT
+                        : undefined,
+                unit: yAxis.dlogUnit,
+                rangeMin: yAxis.range?.min ?? (isFinite(min) ? min : 0),
+                rangeMax: yAxis.range?.max ?? (isFinite(max) ? max : 1),
+                label:
+                    yAxis.label ||
+                    (yAxis.channelIndex >= 0
+                        ? `Ch${yAxis.channelIndex + 1}`
+                        : `Y${column + 1}`),
+                color: yAxis.fieldColor
+            };
+        }),
+        xUnit: dlog.xAxis.dlogUnit,
+        xScaleType: dlog.xAxis.scaleType,
+        xLabel: dlog.xAxis.label,
+        xRangeMin: dlog.xAxis.range.min,
+        xRangeMax: dlog.xAxis.range.max,
+        yScaleType: dlog.yAxisScaleType,
+        bookmarks: dlog.bookmarks.map(({ sampleIndex, value, text }) => ({
+            sampleIndex: sampleIndex ?? Math.round(value / step),
+            text
+        }))
+    });
+}
+
+// what is there replaces what the file has
 export interface DlogMetaPatch {
     comment?: string;
-    columns?: {
-        hidden?: boolean;
-        customColor?: string;
-        measurements?: readonly (DlogMeasurementKind | string)[];
-    }[];
+    bookmarks?: DlogBookmarkInput[];
+    columns?: IDlogColumnEdits[];
     viewState?: IDlogViewState;
 }
 
-const REPLACED_GLOBAL_FIELDS = new Set<number>([
-    Fields.FIELD_ID_VIEW_X_SPAN,
-    Fields.FIELD_ID_VIEW_X_END,
-    Fields.FIELD_ID_VIEW_OPTIONS,
-    Fields.FIELD_ID_VIEW_Y_AXIS,
-    Fields.FIELD_ID_MARKERS,
-    Fields.FIELD_ID_SPECTRUM
-]);
-
-const REPLACED_Y_FIELDS = new Set<number>([
-    Fields.FIELD_ID_Y_HIDDEN,
-    Fields.FIELD_ID_Y_CUSTOM_COLOR,
-    Fields.FIELD_ID_Y_MEASUREMENTS
-]);
-
-// Fast metadata-only update for DLOG v2 files: rewrites header + meta fields
-// while copying row data and bookmarks verbatim (preserves INT16_BE, INT24_BE,
-// BIT, FLOAT, DOUBLE, and bookmarks without unpacking rows). For DLOG v1 files,
-// upgrades cleanly to DLOG v2.
+// The file with other edits, all the bytes before them stay as they are. BB3+
+// reads only the version 2 with the number of the rows, so another file
+// becomes one.
 export function updateDlogMeta(
     originalData: Uint8Array,
     patch: DlogMetaPatch
 ): Buffer {
-    const buf = Buffer.isBuffer(originalData)
-        ? originalData
-        : Buffer.from(originalData);
-
-    if (buf.length < HEADER_SIZE) {
-        return buf;
+    const dlog = decodeDlog(originalData, unit => unit);
+    if (!dlog) {
+        return asBuffer(originalData);
     }
 
-    const magic1 = buf.readUInt32LE(0);
-    const magic2 = buf.readUInt32LE(4);
-    const version = buf.readUInt16LE(8);
-    if (magic1 !== MAGIC1 || magic2 !== MAGIC2) {
-        return buf;
-    }
-
-    if (version === 1) {
-        // Upgrade v1 -> v2 via full decode + encode
-        const decoded = decodeDlog(buf, u => u);
-        if (!decoded) {
-            return buf;
+    let file = cutEdits(originalData);
+    if (!isFinished(file)) {
+        const dataSize = findHeaderField(file, Fields.FIELD_ID_DATA_SIZE);
+        if (dlog.version == VERSION && dataSize) {
+            file = Buffer.from(file);
+            findHeaderField(file, Fields.FIELD_ID_DATA_SIZE)!.writeUInt32LE(
+                dlog.length,
+                0
+            );
+        } else {
+            file = encodeAgain(dlog, dlog.comment ?? "");
         }
-        const columns: DlogColumn[] = decoded.yAxes.map((y, idx) => {
-            const values = new Float32Array(decoded.length);
-            let min = Infinity;
-            let max = -Infinity;
-            for (let r = 0; r < decoded.length; r++) {
-                const v = decoded.getValue(r, idx);
-                values[r] = v;
-                if (isFinite(v)) {
-                    if (v < min) min = v;
-                    if (v > max) max = v;
-                }
-            }
-            const colPatch = patch.columns?.[idx];
-            return {
-                values,
-                unit: y.dlogUnit,
-                rangeMin: y.range?.min ?? (isFinite(min) ? min : 0),
-                rangeMax: y.range?.max ?? (isFinite(max) ? max : 1),
-                label: y.label || (y.channelIndex >= 0 ? `Ch${y.channelIndex + 1}` : `Y${idx + 1}`),
-                color: y.fieldColor,
-                hidden: colPatch?.hidden ?? y.hidden,
-                customColor: colPatch?.customColor ?? y.customColor,
-                measurements: colPatch?.measurements ?? y.measurements
-            };
-        });
-        return encodeDlog({
-            comment: patch.comment ?? decoded.comment ?? "",
-            startTime: decoded.startTime
-                ? Math.floor(decoded.startTime.getTime() / 1000)
-                : 0,
-            period: decoded.xAxis.step || 1,
-            numRows: decoded.length,
-            columns,
-            xUnit: decoded.xAxis.dlogUnit,
-            xScaleType: decoded.xAxis.scaleType,
-            xLabel: decoded.xAxis.label,
-            xRangeMin: decoded.xAxis.range.min,
-            xRangeMax: decoded.xAxis.range.max,
-            yScaleType: decoded.yAxisScaleType,
-            bookmarks: decoded.bookmarks.map(b => ({
-                sampleIndex:
-                    b.sampleIndex ??
-                    (decoded.xAxis.step > 0
-                        ? Math.round(b.value / decoded.xAxis.step)
-                        : 0),
-                text: b.text
-            })),
-            viewState: patch.viewState ?? decoded.viewState
-        });
     }
 
-    if (version !== VERSION) {
-        return buf;
-    }
-
-    const numColumns = buf.readUInt16LE(10);
-    const oldDataOffset = buf.readUInt32LE(12);
-    if (oldDataOffset < HEADER_SIZE || oldDataOffset > buf.length) {
-        return buf;
-    }
-
-    // Copy all existing meta fields except the ones being replaced
-    const preservedParts: Buffer[] = [];
-    let offset = HEADER_SIZE;
-    while (offset + 2 <= oldDataOffset) {
-        const fieldLength = buf.readUInt16LE(offset);
-        if (fieldLength === 0) {
-            break;
-        }
-        const fieldEnd = offset + fieldLength;
-        if (fieldLength < 3 || fieldEnd > oldDataOffset) {
-            break;
-        }
-        const fieldId = buf.readUInt8(offset + 2);
-        const drop =
-            (patch.comment !== undefined &&
-                fieldId === Fields.FIELD_ID_COMMENT) ||
-            (patch.columns !== undefined && REPLACED_Y_FIELDS.has(fieldId)) ||
-            (patch.viewState !== undefined &&
-                REPLACED_GLOBAL_FIELDS.has(fieldId));
-        if (!drop) {
-            preservedParts.push(buf.subarray(offset, fieldEnd));
-        }
-        offset = fieldEnd;
-    }
-
-    const added = new MetaWriter();
-    if (patch.comment !== undefined) {
-        added.string(Fields.FIELD_ID_COMMENT, patch.comment);
-    }
-    if (patch.columns) {
-        patch.columns.forEach((col, i) => {
-            const index = i + 1;
-            if (col.hidden) {
-                added.u8(Fields.FIELD_ID_Y_HIDDEN, 1, index);
-            }
-            if (col.customColor) {
-                added.string(
-                    Fields.FIELD_ID_Y_CUSTOM_COLOR,
-                    col.customColor,
-                    index
-                );
-            }
-            const mask = measurementsToMask(col.measurements);
-            if (mask !== 0) {
-                added.u32(Fields.FIELD_ID_Y_MEASUREMENTS, mask, index);
-            }
-        });
-    }
-    if (patch.viewState) {
-        writeViewStateFields(added, patch.viewState);
-    }
-
-    const allMeta = [...preservedParts, ...added.parts];
-    const metaSize = allMeta.reduce((sum, p) => sum + p.length, 0);
-    const metaEnd = HEADER_SIZE + metaSize + 2;
-    const newDataOffset = Math.ceil(metaEnd / 4) * 4;
-
-    const headerAndMeta = Buffer.alloc(newDataOffset);
-    headerAndMeta.writeUInt32LE(MAGIC1, 0);
-    headerAndMeta.writeUInt32LE(MAGIC2, 4);
-    headerAndMeta.writeUInt16LE(VERSION, 8);
-    headerAndMeta.writeUInt16LE(numColumns, 10);
-    headerAndMeta.writeUInt32LE(newDataOffset, 12);
-
-    let writePos = HEADER_SIZE;
-    for (const part of allMeta) {
-        part.copy(headerAndMeta, writePos);
-        writePos += part.length;
-    }
-    // U16 0 terminator + padding bytes are already zeroed
-
-    const tail = buf.subarray(oldDataOffset);
-    return Buffer.concat([headerAndMeta, tail]);
+    const edits: IDlogEdits = dlog.edits ?? { columns: [], unknownFields: [] };
+    return addEdits(file, { ...edits, ...patch });
 }

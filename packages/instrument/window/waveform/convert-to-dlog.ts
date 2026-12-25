@@ -13,9 +13,9 @@ import type { IStore } from "eez-studio-shared/store";
 import {
     Unit,
     DataType,
-    IDlogViewState,
     decodeDlog
 } from "instrument/window/waveform/dlog-file";
+import type { IDlogViewState } from "instrument/window/waveform/dlog-edits";
 import { WaveformFormat } from "instrument/window/waveform/waveform-format";
 import { encodeDlog, DlogColumn } from "instrument/window/waveform/ui/dlog-writer";
 import { studioUnitToDlogUnit } from "instrument/connection/file-type-utils";

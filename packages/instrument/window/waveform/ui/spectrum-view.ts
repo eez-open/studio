@@ -8,10 +8,23 @@ import { clipboard, nativeImage } from "electron";
 
 import * as notification from "eez-studio-ui/notification";
 
+import { ScaleType, Unit } from "instrument/window/waveform/dlog-file";
+import type { DlogParameters } from "instrument/window/waveform/ui/dlog-writer";
+import { getTraceColumn } from "instrument/window/waveform/ui/dlog-view";
+import {
+    type AxisLimits,
+    type AxisRange,
+    fitRange,
+    isSameAxisRange,
+    moveRange,
+    zoomRange
+} from "instrument/window/waveform/ui/axis-range";
 import {
     ScopeModel,
+    ScopeBuffer,
     ScopeTraceModel as ScopeTrace,
     ScopeSpectrumSettings,
+    ScopeSpectrumView,
     SpectrumView,
     SpectrumScale,
     SpectrumAxis,
@@ -19,6 +32,8 @@ import {
     SpectrumThdOf,
     SPECTRUM_HARMONIC_COUNTS,
     DEFAULT_SPECTRUM_SETTINGS,
+    getMeasuredWindow,
+    getXAxis,
     isLiveScopeModel
 } from "instrument/window/waveform/ui/scope-model";
 import {
@@ -73,8 +88,11 @@ import {
 import { createSegmented } from "instrument/window/waveform/ui/scope-panels";
 import { PopupMenu } from "instrument/window/waveform/ui/popup-menu";
 import {
+    BUTTON_ZOOM,
+    getLogarithmicTicks,
     getTickStep,
     getTicksWithStep,
+    formatRate,
     withSign,
     clamp
 } from "instrument/window/waveform/ui/scope-common";
@@ -100,6 +118,17 @@ const MARKER_SMALL_ALPHA = 0.4;
 const SNAP_DISTANCE = 6;
 // the peak under the mouse: the strongest bin this near (px)
 const HOVER_DISTANCE = 3;
+
+// The closest zooms: bins, decades of a logarithmic axis, harmonics.
+const MIN_SHOWN_BINS = 8;
+const MIN_SHOWN_DECADES = 0.1;
+const MIN_SHOWN_HARMONICS = 5;
+// of 100 px of the mouse wheel
+const WHEEL_ZOOM = 1.25;
+// a shorter move of the mouse is a click (px)
+const DRAG_THRESHOLD = 4;
+// between the frequencies under the plot (px)
+const FREQUENCY_LABEL_SIZE = 52;
 
 // dB of 0 (no value); the lowest dB shown as a number
 const DB_NONE = -400;
@@ -261,6 +290,7 @@ interface SpectrumState {
     trace: ScopeTrace | undefined;
     unit: string;
     settings: ScopeSpectrumSettings;
+    view: ScopeSpectrumView;
     result: SpectrumResult | undefined;
     // without a result: why
     message: string;
@@ -300,6 +330,8 @@ export class ScopeSpectrum {
     private powerInput: HTMLInputElement;
     private powerFactorChip: HTMLSpanElement;
     private powerFactorInput: HTMLInputElement;
+    private resetZoomButton: HTMLButtonElement;
+    private saveButton: HTMLButtonElement;
     private copyButton: HTMLButtonElement;
     // the check of the result shown with the settings of its key
     private limitCheck: { key: string; check: LimitCheck | undefined } = {
@@ -311,6 +343,16 @@ export class ScopeSpectrum {
     // the newest analysis and what is shown: it averaged (the Average
     // option)
     private rawResult: SpectrumResult | undefined;
+    // the samples of it
+    private analysed:
+        | {
+              trace: ScopeTrace;
+              buffer: ScopeBuffer;
+              firstTime: number;
+              period: number;
+              count: number;
+          }
+        | undefined;
     private result: SpectrumResult | undefined;
     private averager = new SpectrumAverager();
     private averageShown: SpectrumAverage | undefined;
@@ -335,7 +377,10 @@ export class ScopeSpectrum {
         private model: ScopeModel,
         private scopeCanvas: ScopeCanvas,
         // the plot of the scope: shares the height with the spectrum
-        private scopeMain: HTMLElement
+        private scopeMain: HTMLElement,
+        // saves a DLOG file, the start time is the one of the samples then;
+        // undefined: there is no place for it
+        private saveDlog?: (parameters: DlogParameters) => void
     ) {
         const set = (changes: Partial<ScopeSpectrumSettings>) =>
             model.setScopeSpectrum(changes);
@@ -396,7 +441,10 @@ export class ScopeSpectrum {
         this.rangeChip = createChipSelect<SpectrumRange>(
             "Show",
             "Harmonics: the frequencies up to the last harmonic measured. All: up to half the sample rate.",
-            range => set({ range })
+            range => {
+                model.setScopeSpectrumView({ zoom: undefined });
+                set({ range });
+            }
         );
         this.rangeChip.setOptions(RANGES);
 
@@ -450,12 +498,6 @@ export class ScopeSpectrum {
             "Up to",
             "The harmonics measured (the fundamental is H1)",
             harmonics => set({ harmonics })
-        );
-        this.countChip.setOptions(
-            SPECTRUM_HARMONIC_COUNTS.map(count => ({
-                value: count,
-                label: `H${count}`
-            }))
         );
 
         this.fundamentalInput = h("input", {
@@ -579,6 +621,34 @@ export class ScopeSpectrum {
         this.powerFactorChip = powerFactor.chip;
         this.powerFactorInput = powerFactor.input;
 
+        this.resetZoomButton = ghostButton(
+            ICONS.zoomReset,
+            "Reset the zoom of the spectrum (double click on it)",
+            () => this.plot.resetZoom()
+        );
+        this.saveButton = ghostButton(
+            ICONS.download,
+            "Save the samples or the spectrum to the history of the instrument (a DLOG chart)",
+            () =>
+                PopupMenu.show(
+                    this.saveButton,
+                    () => [
+                        {
+                            label: "Save the samples as DLOG",
+                            description: "The ones that were analysed",
+                            disabled: !this.rawResult,
+                            onClick: () => this.saveSamples()
+                        },
+                        {
+                            label: "Save the spectrum as DLOG",
+                            description: "The RMS of each frequency",
+                            disabled: !this.result,
+                            onClick: () => this.saveSpectrum()
+                        }
+                    ],
+                    "right"
+                )
+        );
         this.copyButton = ghostButton(
             ICONS.copy,
             "Copy the harmonics (text) or the plot (image) to the clipboard",
@@ -603,9 +673,13 @@ export class ScopeSpectrum {
 
         this.plot = new SpectrumPlot(
             () => this.getState(),
-            hover => this.setHover(hover)
+            hover => this.setHover(hover),
+            changes => model.setScopeSpectrumView(changes)
         );
-        this.panel = new HarmonicsPanel(hover => this.setHover(hover));
+        this.panel = new HarmonicsPanel(
+            hover => this.setHover(hover),
+            harmonic => this.plot.selectHarmonic(harmonic)
+        );
 
         this.handle = h("div", {
             className: "EezStudio_Scope_SpectrumHandle",
@@ -652,7 +726,18 @@ export class ScopeSpectrum {
                     this.restartButton,
                     this.scaleChip.element,
                     this.axisChip.element,
-                    this.rangeChip.element
+                    this.rangeChip.element,
+                    ghostButton(
+                        ICONS.zoomIn,
+                        "Zoom in the spectrum (mouse wheel, drag a box)",
+                        () => this.plot.zoom(1 / BUTTON_ZOOM)
+                    ),
+                    ghostButton(
+                        ICONS.zoomOut,
+                        "Zoom out the spectrum (mouse wheel)",
+                        () => this.plot.zoom(BUTTON_ZOOM)
+                    ),
+                    this.resetZoomButton
                 ),
                 section(
                     groupLabel("Harmonics"),
@@ -672,6 +757,7 @@ export class ScopeSpectrum {
                 ),
                 // at the right end
                 toolbarStatusSection(
+                    saveDlog ? this.saveButton : null,
                     this.copyButton,
                     ghostButton(ICONS.close, "Close the spectrum", () =>
                         set({ shown: false })
@@ -693,8 +779,10 @@ export class ScopeSpectrum {
         this.plot.destroy();
     }
 
-    private get settings() {
-        return this.model.settings.scopeSpectrum;
+    // stored samples have one analysis, there is nothing to average
+    private get settings(): ScopeSpectrumSettings {
+        const settings = this.model.settings.scopeSpectrum;
+        return this.model.isLive ? settings : { ...settings, average: "off" };
     }
 
     private getState(): SpectrumState {
@@ -704,6 +792,7 @@ export class ScopeSpectrum {
             trace,
             unit,
             settings: this.settings,
+            view: this.model.settings.scopeSpectrumView,
             result: this.result,
             message: this.message,
             hover: this.hover,
@@ -873,11 +962,21 @@ export class ScopeSpectrum {
         this.smoothingChip.setValue(settings.iecSmoothing ? "on" : "off");
         setVisible(this.smoothingChip.element, settings.method == "iec");
         this.thdChip.setValue(settings.thdOf);
+        // a file can have any number
+        this.countChip.setOptions(
+            [...new Set([...SPECTRUM_HARMONIC_COUNTS, settings.harmonics])]
+                .sort((a, b) => a - b)
+                .map(count => ({ value: count, label: `H${count}` }))
+        );
         this.countChip.setValue(settings.harmonics);
         this.updateFundamental(false);
         // only for the spectrum
         setVisible(this.axisChip.element, settings.view == "spectrum");
         setVisible(this.rangeChip.element, settings.view == "spectrum");
+        const { zoom, harmonicsZoom } = model.settings.scopeSpectrumView;
+        this.resetZoomButton.disabled = !(settings.view == "spectrum"
+            ? zoom
+            : harmonicsZoom);
 
         // the limits: the power from a voltage trace (not the one analysed)
         // or typed in
@@ -975,7 +1074,8 @@ export class ScopeSpectrum {
         }
     }
 
-    // The analysis of the samples of the window shown, in the worker: again
+    // The analysis of the samples of the window shown, or of its part
+    // between the X markers, in the worker: again
     // only if the window, the samples or the options changed, one at a time.
     // force (the options changed): while one is in the worker, another one
     // right after it (its result is dropped).
@@ -999,7 +1099,11 @@ export class ScopeSpectrum {
         const capture = isLiveScopeModel(model)
             ? model.scopeShownCapture
             : undefined;
-        const { start, end } = this.scopeCanvas.getTimeWindow(capture);
+        const { start, end, isMarkers } = getMeasuredWindow(
+            model,
+            this.scopeCanvas.getTimeWindow(capture)
+        );
+        const place = isMarkers ? "between the X markers" : "in the time shown";
         const buffer = trace
             ? this.scopeCanvas.bufferOf(trace, capture)
             : undefined;
@@ -1035,6 +1139,14 @@ export class ScopeSpectrum {
             );
             return;
         }
+        if (!getXAxis(model).isTime) {
+            this.setResult(
+                undefined,
+                "Only values over time have a spectrum",
+                0
+            );
+            return;
+        }
         const samples =
             buffer.period > 0
                 ? buffer.getNewestSamples(start, end, MAX_SPECTRUM_SAMPLES)
@@ -1043,8 +1155,8 @@ export class ScopeSpectrum {
             this.setResult(
                 undefined,
                 buffer.isSummary?.(start, end)
-                    ? "Not every sample of the time shown is recorded or loaded: the spectrum needs them. Zoom in, or record the detail of the field."
-                    : "No samples in the time shown",
+                    ? `Not every sample ${place} is recorded or loaded: the spectrum needs them. Zoom in, or record the detail of the field.`
+                    : `No samples ${place}`,
                 0
             );
             return;
@@ -1063,6 +1175,8 @@ export class ScopeSpectrum {
                 : undefined;
 
         const optionsKey = this.optionsKey;
+        const { firstTime, period } = samples;
+        const count = samples.values.length;
         this.busy = true;
         this.analyzer
             .analyze(
@@ -1087,6 +1201,16 @@ export class ScopeSpectrum {
                     const result = analysis.result;
                     if (result) {
                         result.samplesInWindow = samples.windowCount;
+                        // the newest ones are used
+                        this.analysed = {
+                            trace,
+                            buffer,
+                            firstTime:
+                                firstTime +
+                                (count - result.samplesUsed) * period,
+                            period,
+                            count: result.samplesUsed
+                        };
                     }
                     this.setResult(
                         result,
@@ -1094,7 +1218,7 @@ export class ScopeSpectrum {
                             ? ""
                             : analysis.error
                               ? `The analysis failed: ${analysis.error}`
-                              : "Too few samples in the time shown",
+                              : `Too few samples ${place}`,
                         analysis.time
                     );
                 }
@@ -1314,6 +1438,82 @@ export class ScopeSpectrum {
         notification.success("Harmonics copied to the clipboard");
     }
 
+    private saveSamples() {
+        const { analysed } = this;
+        if (!analysed) {
+            return;
+        }
+        const { trace, buffer, firstTime, period, count } = analysed;
+        // (of a running scope they can be too old)
+        const samples = buffer.getNewestSamples(
+            firstTime - period / 2,
+            firstTime + (count - 0.5) * period,
+            count
+        );
+        if (!samples || samples.values.length < count) {
+            notification.warn("The samples are not kept any more");
+            return;
+        }
+        this.saveDlog!({
+            comment: `Samples of ${trace.name}, ${formatRate(
+                Math.max(1, Math.round(1 / period))
+            )}`,
+            startTime: firstTime,
+            period,
+            numRows: count,
+            columns: [this.getDlogColumn(trace, samples.values)]
+        });
+    }
+
+    // a row for each bin, the first one is of 0 Hz
+    private saveSpectrum() {
+        const { analysed, result, settings } = this;
+        if (!analysed || !result) {
+            return;
+        }
+        const { trace, firstTime } = analysed;
+        const { rms, binWidth } = result;
+        const comment = [
+            `Spectrum of ${trace.name}`,
+            getSpectrumWindow(settings.window).label,
+            this.getAverageText()
+        ]
+            .filter(text => text)
+            .join(", ");
+        this.saveDlog!({
+            comment,
+            startTime: firstTime,
+            period: binWidth,
+            numRows: rms.length,
+            xUnit: Unit.UNIT_HERTZ,
+            yScaleType:
+                settings.scale == "db"
+                    ? ScaleType.LOGARITHMIC
+                    : ScaleType.LINEAR,
+            columns: [this.getDlogColumn(trace, rms)]
+        });
+    }
+
+    private getDlogColumn(trace: ScopeTrace, values: Float32Array) {
+        let min = Infinity;
+        let max = -Infinity;
+        for (const value of values) {
+            if (value < min) {
+                min = value;
+            }
+            if (value > max) {
+                max = value;
+            }
+        }
+        return {
+            ...getTraceColumn(this.model, trace),
+            values,
+            unit: trace.unit == 255 ? Unit.UNIT_NONE : trace.unit,
+            rangeMin: min,
+            rangeMax: max > min ? max : min + 1
+        };
+    }
+
     private copyImage() {
         const url = this.plot.captureDataUrl();
         if (!url) {
@@ -1448,7 +1648,10 @@ class HarmonicsPanel {
     // the rows are made again when this changes
     private rowsKey = "";
 
-    constructor(private onHover: (hover: number | undefined) => void) {
+    constructor(
+        private onHover: (hover: number | undefined) => void,
+        private onSelect: (harmonic: number) => void
+    ) {
         const summary = ["Fundamental", "H1", "THD", "THD+N", "DC", "RMS"];
         this.summaryValues = summary.map(() =>
             h("span", { className: "value" })
@@ -1555,7 +1758,8 @@ class HarmonicsPanel {
                 const cell = () => h("td");
                 const row: HarmonicRow = {
                     row: h("tr", {
-                        onpointerenter: () => this.onHover(harmonic.number)
+                        onpointerenter: () => this.onHover(harmonic.number),
+                        onclick: () => this.onSelect(harmonic.number)
                     }),
                     frequency: h("td", { className: "freq" }),
                     rms: cell(),
@@ -1581,6 +1785,9 @@ class HarmonicsPanel {
             this.body.replaceChildren(...this.rows.map(row => row.row));
             this.hover = undefined;
         }
+        this.rows.forEach(({ row }, i) =>
+            setClass(row, "selected", i + 1 == state.view.selectedHarmonic)
+        );
         setText(this.valueHeader, db ? "dBc" : "% of H1");
         // the Max column, the limit columns
         setClass(this.element, "smoothed", result?.smoothed ?? false);
@@ -1850,6 +2057,16 @@ interface PlotLayout {
     bottom: number;
 }
 
+// The horizontal axis: the frequencies, of a logarithmic one their decimal
+// logarithms, or the numbers of the harmonics.
+interface PlotAxis {
+    limits: AxisLimits;
+    // shown without a zoom
+    initial: AxisRange;
+    shown: AxisRange;
+    isLogarithmic: boolean;
+}
+
 // the readout at the mouse: the lines, the harmonic under it
 interface Readout {
     x: number;
@@ -1857,9 +2074,97 @@ interface Readout {
     lines: string[];
 }
 
+interface Drawn {
+    readout: Readout | undefined;
+    // the harmonic at the mouse
+    hover: number | undefined;
+    // the frequency at the mouse
+    frequency?: number;
+}
+
+type PlotDrag =
+    | { kind: "box"; x0: number; x1: number; isMoved: boolean }
+    | { kind: "move"; x0: number; before: AxisRange; isMoved: boolean };
+
+function getSpectrumAxis(
+    { settings, view }: SpectrumState,
+    result: SpectrumResult
+): PlotAxis {
+    const { binWidth, fundamental, harmonics } = result;
+    const nyquist = result.sampleRate / 2;
+    const isLogarithmic = settings.axis == "log";
+    const toPosition = (frequency: number) =>
+        isLogarithmic ? Math.log10(Math.max(frequency, binWidth)) : frequency;
+    const limits = {
+        min: toPosition(0),
+        max: toPosition(nyquist),
+        minSpan: isLogarithmic ? MIN_SHOWN_DECADES : MIN_SHOWN_BINS * binWidth
+    };
+    const toHarmonics =
+        settings.range == "harmonics" &&
+        isFinite(fundamental) &&
+        harmonics.length > 0;
+    const initial = toHarmonics
+        ? {
+              from: isLogarithmic ? toPosition(fundamental / 2) : limits.min,
+              to: toPosition(
+                  Math.min(nyquist, (harmonics.length + 0.5) * fundamental)
+              )
+          }
+        : { from: limits.min, to: limits.max };
+    const { zoom } = view;
+    return {
+        limits,
+        initial,
+        shown: zoom
+            ? fitRange(limits, {
+                  from: toPosition(zoom.from),
+                  to: toPosition(zoom.to)
+              })
+            : initial,
+        isLogarithmic
+    };
+}
+
+// each harmonic has its place from 0.5 before its number to 0.5 after it
+function getHarmonicsAxis(
+    { view, limits: limitCheck }: SpectrumState,
+    result: SpectrumResult
+): PlotAxis {
+    const limited = limitCheck?.harmonics.filter(item => item) ?? [];
+    const [first, last] =
+        limited.length > 0
+            ? [limited[0].number, limited[limited.length - 1].number]
+            : [1, result.harmonics.length];
+    const limits = {
+        min: first - 0.5,
+        max: last + 0.5,
+        minSpan: MIN_SHOWN_HARMONICS
+    };
+    const initial = { from: limits.min, to: limits.max };
+    return {
+        limits,
+        initial,
+        shown: view.harmonicsZoom
+            ? fitRange(limits, view.harmonicsZoom)
+            : initial,
+        isLogarithmic: false
+    };
+}
+
+// it goes with the harmonic that is selected
+function getCursorFrequency(
+    { view }: SpectrumState,
+    { harmonics }: SpectrumResult
+) {
+    return harmonics[view.selectedHarmonic - 1]?.frequency ?? view.cursor;
+}
+
 // The spectrum (a line over the strongest bin of each device pixel column,
 // filled under it; the harmonics as numbered rings) or the harmonics as
-// bars, the readout at the mouse. Drawn in the next frame after a change.
+// bars, the readout at the mouse, the cursor. Drawn in the next frame after a
+// change. The mouse zooms and moves the horizontal axis, a click sets the
+// cursor or selects a harmonic.
 class SpectrumPlot {
     container: HTMLDivElement;
     private canvas = h("canvas");
@@ -1869,30 +2174,51 @@ class SpectrumPlot {
     // the scale drawn last, kept while the new one is near (no jumps)
     private dbRange: { key: string; top: number; bottom: number } | undefined;
     private linearTop: { key: string; top: number } | undefined;
+    // what was drawn last, undefined: only a message
+    private drawn: { layout: PlotLayout; axis: PlotAxis } | undefined;
+    // at the mouse
+    private pointed: Pick<Drawn, "hover" | "frequency"> | undefined;
+    private drag: PlotDrag | undefined;
+    // the click after a drag is none
+    private isClick = false;
+    // a double click is a click too
+    private beforeClick: Partial<ScopeSpectrumView> = {};
 
     constructor(
         private getState: () => SpectrumState,
-        private onHover: (hover: number | undefined) => void
+        private onHover: (hover: number | undefined) => void,
+        private onChange: (changes: Partial<ScopeSpectrumView>) => void
     ) {
         this.container = h(
             "div",
             {
                 className: "EezStudio_Scope_SpectrumCanvas",
-                onpointermove: (event: PointerEvent) => {
-                    const rect = this.container.getBoundingClientRect();
-                    this.mouse = {
-                        x: event.clientX - rect.left,
-                        y: event.clientY - rect.top
-                    };
-                    this.invalidate();
-                },
+                onpointerdown: (event: PointerEvent) =>
+                    this.onPointerDown(event),
+                onpointermove: (event: PointerEvent) =>
+                    this.onPointerMove(event),
+                onpointerup: () => this.onPointerUp(),
+                onpointercancel: () => this.endDrag(),
                 onpointerleave: () => {
                     this.mouse = undefined;
                     this.onHover(undefined);
                     this.invalidate();
-                }
+                },
+                onclick: (event: MouseEvent) => this.onClick(event),
+                ondblclick: (event: MouseEvent) => {
+                    if (this.isInPlot(this.getMousePosition(event))) {
+                        this.onChange(this.beforeClick);
+                        this.resetZoom();
+                    }
+                },
+                oncontextmenu: (event: MouseEvent) => event.preventDefault()
             },
             this.canvas
+        );
+        this.container.addEventListener(
+            "wheel",
+            event => this.onWheel(event),
+            { passive: false }
         );
         this.resizeObserver = new ResizeObserver(() => this.invalidate());
         this.resizeObserver.observe(this.container);
@@ -1904,6 +2230,215 @@ class SpectrumPlot {
             this.frame = undefined;
         }
         this.resizeObserver.disconnect();
+        this.endDrag();
+    }
+
+    private getMousePosition(event: MouseEvent) {
+        const rect = this.container.getBoundingClientRect();
+        return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    }
+
+    private isInPlot({ x, y }: { x: number; y: number }) {
+        const layout = this.drawn?.layout;
+        return (
+            layout != undefined &&
+            x >= layout.left &&
+            x <= layout.right &&
+            y >= layout.top &&
+            y <= layout.bottom
+        );
+    }
+
+    private toPosition(x: number) {
+        const { layout, axis } = this.drawn!;
+        const { from, to } = axis.shown;
+        return (
+            from + ((x - layout.left) / (layout.right - layout.left)) * (to - from)
+        );
+    }
+
+    private showRange(range: AxisRange) {
+        const { initial, isLogarithmic } = this.drawn!.axis;
+        const toValue = (position: number) =>
+            isLogarithmic ? Math.pow(10, position) : position;
+        const zoom = isSameAxisRange(initial, range)
+            ? undefined
+            : { from: toValue(range.from), to: toValue(range.to) };
+        this.onChange(
+            this.getState().settings.view == "spectrum"
+                ? { zoom }
+                : { harmonicsZoom: zoom }
+        );
+    }
+
+    resetZoom() {
+        this.onChange(
+            this.getState().settings.view == "spectrum"
+                ? { zoom: undefined }
+                : { harmonicsZoom: undefined }
+        );
+    }
+
+    // around the middle
+    zoom(factor: number) {
+        if (this.drawn) {
+            const { limits, shown } = this.drawn.axis;
+            const middle = (shown.from + shown.to) / 2;
+            this.showRange(zoomRange(limits, shown, factor, middle));
+        }
+    }
+
+    // or not any more
+    selectHarmonic(number: number) {
+        const { result, view } = this.getState();
+        const harmonic = result?.harmonics[number - 1];
+        this.onChange(
+            harmonic && view.selectedHarmonic != number
+                ? { selectedHarmonic: number, cursor: harmonic.frequency }
+                : { selectedHarmonic: 0, cursor: undefined }
+        );
+    }
+
+    private onWheel(event: WheelEvent) {
+        const mouse = this.getMousePosition(event);
+        if (!this.isInPlot(mouse)) {
+            return;
+        }
+        event.preventDefault();
+        // lines or pages to pixels
+        const delta =
+            event.deltaY *
+            (event.deltaMode == 1 ? 33 : event.deltaMode == 2 ? 300 : 1);
+        const { limits, shown } = this.drawn!.axis;
+        this.showRange(
+            zoomRange(
+                limits,
+                shown,
+                Math.pow(WHEEL_ZOOM, delta / 100),
+                this.toPosition(mouse.x)
+            )
+        );
+    }
+
+    private onPointerDown(event: PointerEvent) {
+        const mouse = this.getMousePosition(event);
+        if (this.drag || event.button > 2 || !this.isInPlot(mouse)) {
+            return;
+        }
+        event.preventDefault();
+        this.drag =
+            event.button == 0 && !event.shiftKey
+                ? { kind: "box", x0: mouse.x, x1: mouse.x, isMoved: false }
+                : {
+                      kind: "move",
+                      x0: mouse.x,
+                      before: this.drawn!.axis.shown,
+                      isMoved: false
+                  };
+        this.isClick = event.button == 0;
+        document.addEventListener("keydown", this.onKeyDown, true);
+        try {
+            this.container.setPointerCapture(event.pointerId);
+        } catch (err) {
+            // not an active pointer
+        }
+    }
+
+    private onKeyDown = (event: KeyboardEvent) => {
+        const { drag } = this;
+        if (event.key != "Escape" || !drag) {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        this.isClick = false;
+        this.endDrag();
+        if (drag.kind == "move" && drag.isMoved && this.drawn) {
+            this.showRange(drag.before);
+        }
+    };
+
+    private endDrag() {
+        this.drag = undefined;
+        document.removeEventListener("keydown", this.onKeyDown, true);
+        this.invalidate();
+    }
+
+    private onPointerMove(event: PointerEvent) {
+        const mouse = this.getMousePosition(event);
+        this.mouse = mouse;
+        this.invalidate();
+        const { drag, drawn } = this;
+        this.container.style.cursor =
+            drag?.kind == "move" && drag.isMoved
+                ? "grabbing"
+                : drag || this.isInPlot(mouse)
+                  ? "crosshair"
+                  : "";
+        if (!drag || !drawn) {
+            return;
+        }
+        if (Math.abs(mouse.x - drag.x0) > DRAG_THRESHOLD) {
+            drag.isMoved = true;
+            this.isClick = false;
+        }
+        const { left, right } = drawn.layout;
+        if (drag.kind == "box") {
+            drag.x1 = clamp(mouse.x, left, right);
+        } else if (drag.isMoved) {
+            const { from, to } = drag.before;
+            this.showRange(
+                moveRange(
+                    drawn.axis.limits,
+                    drag.before,
+                    ((drag.x0 - mouse.x) / (right - left)) * (to - from)
+                )
+            );
+        }
+    }
+
+    private onPointerUp() {
+        const { drag, drawn } = this;
+        this.endDrag();
+        if (drag?.kind != "box" || !drag.isMoved || !drawn) {
+            return;
+        }
+        let from = this.toPosition(Math.min(drag.x0, drag.x1));
+        let to = this.toPosition(Math.max(drag.x0, drag.x1));
+        if (this.getState().settings.view == "harmonics") {
+            // whole bars
+            from = Math.round(from) - 0.5;
+            to = Math.round(to) + 0.5;
+        }
+        this.showRange(fitRange(drawn.axis.limits, { from, to }));
+    }
+
+    private onClick(event: MouseEvent) {
+        if (
+            !this.isClick ||
+            event.detail > 1 ||
+            !this.isInPlot(this.getMousePosition(event))
+        ) {
+            return;
+        }
+        const { settings, view, result } = this.getState();
+        const { cursor, selectedHarmonic } = view;
+        this.beforeClick = { cursor, selectedHarmonic };
+        // what is here, not at the last frame drawn
+        this.mouse = this.getMousePosition(event);
+        this.draw(true);
+        const { hover, frequency } = this.pointed ?? {};
+        if (hover != undefined) {
+            this.selectHarmonic(hover);
+        } else if (settings.view == "spectrum" && frequency != undefined) {
+            const isHere =
+                cursor != undefined &&
+                Math.abs(cursor - frequency) < result!.binWidth / 2;
+            this.onChange({
+                cursor: isHere ? undefined : frequency,
+                selectedHarmonic: 0
+            });
+        }
     }
 
     invalidate() {
@@ -1981,8 +2516,10 @@ class SpectrumPlot {
             top: TOP_MARGIN,
             bottom: height - BOTTOM_HEIGHT
         };
+        const drag = withReadout && this.drag?.isMoved ? this.drag : undefined;
         const mouse =
             withReadout &&
+            !drag &&
             this.mouse &&
             this.mouse.x >= layout.left &&
             this.mouse.x <= layout.right &&
@@ -1993,6 +2530,8 @@ class SpectrumPlot {
 
         const result = state.result;
         let message = state.message;
+        this.drawn = undefined;
+        this.pointed = undefined;
         if (
             result &&
             state.settings.view == "harmonics" &&
@@ -2016,14 +2555,17 @@ class SpectrumPlot {
 
         // the harmonic under the mouse in the table (the mouse isn't here)
         const tableHover = this.mouse ? undefined : state.hover;
-        const draw =
-            state.settings.view == "spectrum"
-                ? this.drawSpectrum
-                : this.drawHarmonics;
-        const { readout, hover } = draw.call(
+        const isSpectrum = state.settings.view == "spectrum";
+        const axis = isSpectrum
+            ? getSpectrumAxis(state, result)
+            : getHarmonicsAxis(state, result);
+        this.drawn = { layout, axis };
+        const draw = isSpectrum ? this.drawSpectrum : this.drawHarmonics;
+        const { readout, hover, frequency } = draw.call(
             this,
             ctx,
             layout,
+            axis.shown,
             state,
             result,
             state.trace,
@@ -2031,6 +2573,22 @@ class SpectrumPlot {
             mouse,
             tableHover
         );
+        if (mouse) {
+            this.pointed = { hover, frequency };
+        }
+        if (drag?.kind == "box") {
+            const x = Math.min(drag.x0, drag.x1);
+            const boxWidth = Math.abs(drag.x1 - drag.x0);
+            const boxHeight = layout.bottom - layout.top;
+            ctx.globalAlpha = 0.12;
+            ctx.fillStyle = colors.text;
+            ctx.fillRect(x, layout.top, boxWidth, boxHeight);
+            ctx.globalAlpha = 0.6;
+            ctx.strokeStyle = colors.text;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x, layout.top + 0.5, boxWidth, boxHeight - 1);
+            ctx.globalAlpha = 1;
+        }
         if (withReadout && this.mouse) {
             // the harmonic under the mouse here, none outside the plot
             this.onHover(hover);
@@ -2083,9 +2641,32 @@ class SpectrumPlot {
         ctx.font = FONT;
     }
 
+    // of the cursor or the harmonic selected, at the top of the plot next to x
+    private drawCursorLabel(
+        ctx: CanvasRenderingContext2D,
+        { left, right, top }: PlotLayout,
+        x: number,
+        text: string,
+        colors: { text: string; background: string }
+    ) {
+        ctx.font = FONT;
+        const width = ctx.measureText(text).width + 8;
+        const textLeft = x + 3 + width > right ? x - 3 - width : x + 3;
+        const start = Math.max(left + 1, textLeft);
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = colors.background;
+        ctx.fillRect(start, top + 2, width, 16);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = colors.text;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, start + 4, top + 10.5);
+    }
+
     private drawSpectrum(
         ctx: CanvasRenderingContext2D,
         layout: PlotLayout,
+        shown: AxisRange,
         state: SpectrumState,
         result: SpectrumResult,
         trace: ScopeTrace,
@@ -2097,37 +2678,26 @@ class SpectrumPlot {
         },
         mouse: { x: number; y: number } | undefined,
         tableHover: number | undefined
-    ): { readout: Readout | undefined; hover: number | undefined } {
+    ): Drawn {
         const { settings, unit } = state;
         const { left, right, top, bottom } = layout;
         const plotWidth = right - left;
         const plotHeight = bottom - top;
         const rms = result.rms;
         const binWidth = result.binWidth;
-        const nyquist = result.sampleRate / 2;
         const fundamental = result.fundamental;
 
         // the frequencies shown
-        const toHarmonics =
-            settings.range == "harmonics" &&
-            isFinite(fundamental) &&
-            result.harmonics.length > 0;
-        const fMax = toHarmonics
-            ? Math.min(nyquist, (result.harmonics.length + 0.5) * fundamental)
-            : nyquist;
-        const log = settings.axis == "log";
-        const fMin = log
-            ? toHarmonics
-                ? Math.max(binWidth, fundamental / 2)
-                : binWidth
-            : 0;
-        const logSpan = Math.log(fMax / fMin);
-        const fToX = log
-            ? (f: number) => left + (Math.log(f / fMin) / logSpan) * plotWidth
-            : (f: number) => left + ((f - fMin) / (fMax - fMin)) * plotWidth;
-        const xToF = log
-            ? (x: number) => fMin * Math.exp(((x - left) / plotWidth) * logSpan)
-            : (x: number) => fMin + ((x - left) / plotWidth) * (fMax - fMin);
+        const isLogarithmic = settings.axis == "log";
+        const pixels = plotWidth / (shown.to - shown.from);
+        const fToX = (f: number) =>
+            left + ((isLogarithmic ? Math.log10(f) : f) - shown.from) * pixels;
+        const xToF = (x: number) => {
+            const position = shown.from + (x - left) / pixels;
+            return isLogarithmic ? Math.pow(10, position) : position;
+        };
+        const fMin = xToF(left);
+        const fMax = xToF(right);
 
         const db = settings.scale == "db";
         const toValue = (value: number) => (db ? dB(value) : value);
@@ -2143,7 +2713,11 @@ class SpectrumPlot {
             }
         }
         for (const harmonic of result.harmonics) {
-            if (harmonic.frequency <= fMax && harmonic.rms > highest) {
+            if (
+                harmonic.frequency >= fMin &&
+                harmonic.frequency <= fMax &&
+                harmonic.rms > highest
+            ) {
                 highest = harmonic.rms;
             }
         }
@@ -2204,7 +2778,7 @@ class SpectrumPlot {
                 getAverageTitle(settings, true),
             trace.color
         );
-        this.drawFrequencyAxis(ctx, layout, colors, fMin, fMax, log, fToX);
+        this.drawFrequencyAxis(ctx, layout, colors, shown, isLogarithmic);
 
         ctx.save();
         ctx.beginPath();
@@ -2281,6 +2855,7 @@ class SpectrumPlot {
         // the mouse: snaps to a ring near it, else the strongest bin near it
         let readout: Readout | undefined;
         let hover: number | undefined;
+        let frequency: number | undefined;
         if (mouse) {
             let nearest: (typeof markers)[number] | undefined;
             for (const marker of markers) {
@@ -2337,7 +2912,8 @@ class SpectrumPlot {
                         bin = k;
                     }
                 }
-                x = fToX(bin * binWidth);
+                frequency = bin * binWidth;
+                x = fToX(frequency);
                 y = yOf(toValue(rms[bin]));
                 lines.push(
                     formatFrequency(bin * binWidth),
@@ -2361,6 +2937,34 @@ class SpectrumPlot {
             readout = { x, y, lines };
         } else {
             hover = tableHover;
+        }
+        const highlighted = hover ?? state.view.selectedHarmonic;
+
+        // the cursor and what is there
+        const cursor = getCursorFrequency(state, result);
+        if (cursor != undefined && cursor >= fMin && cursor <= fMax) {
+            const harmonic = result.harmonics[state.view.selectedHarmonic - 1];
+            const value =
+                harmonic?.rms ??
+                rms[clamp(Math.round(cursor / binWidth), 0, rms.length - 1)];
+            const x = Math.round(fToX(cursor)) + 0.5;
+            ctx.strokeStyle = colors.text;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x, top);
+            ctx.lineTo(x, bottom);
+            ctx.stroke();
+            this.drawCursorLabel(
+                ctx,
+                layout,
+                x,
+                [
+                    ...(harmonic ? [`H${harmonic.number}`] : []),
+                    formatFrequency(cursor),
+                    db ? formatDb(dB(value)) : formatValue(value, unit)
+                ].join(" · "),
+                colors
+            );
         }
 
         // the IEC 61000-3-2 limits: a tick at each harmonic with one (in the
@@ -2403,7 +3007,7 @@ class SpectrumPlot {
         ctx.textBaseline = "alphabetic";
         let lastLabelX = -Infinity;
         for (const marker of markers) {
-            const hovered = marker.harmonic.number == hover;
+            const hovered = marker.harmonic.number == highlighted;
             // a small harmonic (in the noise) faint, without its number
             const small =
                 !hovered && !(marker.harmonic.percent >= MARKER_LABEL_PERCENT);
@@ -2440,7 +3044,7 @@ class SpectrumPlot {
         ctx.font = FONT;
         ctx.restore();
 
-        return { readout, hover };
+        return { readout, hover, frequency };
     }
 
     // the frequency labels under the plot and the grid lines: 1, 2, 5 steps
@@ -2449,51 +3053,27 @@ class SpectrumPlot {
         ctx: CanvasRenderingContext2D,
         layout: PlotLayout,
         colors: { text: string; muted: string; grid: string },
-        fMin: number,
-        fMax: number,
-        log: boolean,
-        fToX: (f: number) => number
+        { from, to }: AxisRange,
+        isLogarithmic: boolean
     ) {
         const { left, right, top, bottom } = layout;
-        const unit = getFrequencyUnit(fMax);
-        const lines: { f: number; label: boolean }[] = [];
-        if (log) {
-            const decadeWidth =
-                ((right - left) * Math.LN10) / Math.log(fMax / fMin);
-            const labelled =
-                decadeWidth >= 300
-                    ? [1, 2, 3, 4, 5, 6, 7, 8, 9]
-                    : decadeWidth >= 110
-                      ? [1, 2, 5]
-                      : [1];
-            for (
-                let decade = Math.floor(Math.log10(fMin));
-                decade <= Math.ceil(Math.log10(fMax));
-                decade++
-            ) {
-                for (let m = 1; m <= 9; m++) {
-                    const f = m * Math.pow(10, decade);
-                    if (f >= fMin * (1 - 1e-9) && f <= fMax * (1 + 1e-9)) {
-                        lines.push({ f, label: labelled.includes(m) });
-                    }
-                }
-            }
-        } else {
-            const step = getTickStep(
-                fMin,
-                fMax,
-                Math.max(2, (right - left) / 90)
-            );
-            for (const f of getTicksWithStep(fMin, fMax, step)) {
-                lines.push({ f, label: true });
-            }
-        }
+        const width = right - left;
+        const unit = getFrequencyUnit(isLogarithmic ? Math.pow(10, to) : to);
+        const lines = isLogarithmic
+            ? getLogarithmicTicks(from, to, width, FREQUENCY_LABEL_SIZE)
+            : getTicksWithStep(
+                  from,
+                  to,
+                  getTickStep(from, to, Math.max(2, width / 90))
+              ).map(value => ({ position: value, value, hasLabel: true }));
+        const toX = (position: number) =>
+            left + ((position - from) / (to - from)) * width;
 
         ctx.strokeStyle = colors.grid;
         ctx.lineWidth = 1;
         ctx.beginPath();
         for (const line of lines) {
-            const x = Math.round(fToX(line.f)) + 0.5;
+            const x = Math.round(toX(line.position)) + 0.5;
             ctx.moveTo(x, top);
             ctx.lineTo(x, bottom);
         }
@@ -2504,15 +3084,17 @@ class SpectrumPlot {
         ctx.textBaseline = "top";
         let lastRight = -Infinity;
         for (const line of lines) {
-            if (!line.label) {
+            if (!line.hasLabel) {
                 continue;
             }
             // log: decades apart, each label with its unit ("10 Hz", "1 kHz")
-            const labelUnit = log ? getFrequencyUnit(line.f * 2) : unit;
+            const labelUnit = isLogarithmic
+                ? getFrequencyUnit(line.value * 2)
+                : unit;
             const text =
-                formatNumber(line.f / labelUnit.scale, 4) +
-                (log ? " " + labelUnit.name : "");
-            const x = fToX(line.f);
+                formatNumber(line.value / labelUnit.scale, 7) +
+                (isLogarithmic ? " " + labelUnit.name : "");
+            const x = toX(line.position);
             const half = ctx.measureText(text).width / 2;
             if (x - half > lastRight + 4) {
                 ctx.fillText(text, x, bottom + 5);
@@ -2520,7 +3102,7 @@ class SpectrumPlot {
             }
         }
         ctx.fillText(
-            log ? "Frequency" : `Frequency · ${unit.name}`,
+            isLogarithmic ? "Frequency" : `Frequency · ${unit.name}`,
             (left + right) / 2,
             bottom + 19
         );
@@ -2529,6 +3111,7 @@ class SpectrumPlot {
     private drawHarmonics(
         ctx: CanvasRenderingContext2D,
         layout: PlotLayout,
+        shown: AxisRange,
         state: SpectrumState,
         result: SpectrumResult,
         trace: ScopeTrace,
@@ -2540,11 +3123,12 @@ class SpectrumPlot {
         },
         mouse: { x: number; y: number } | undefined,
         tableHover: number | undefined
-    ): { readout: Readout | undefined; hover: number | undefined } {
+    ): Drawn {
         if (state.limits && state.limits.harmonics.length > 0) {
             return this.drawLimitBars(
                 ctx,
                 layout,
+                shown,
                 state,
                 state.limits,
                 result,
@@ -2558,9 +3142,12 @@ class SpectrumPlot {
         const { left, right, top, bottom } = layout;
         const plotWidth = right - left;
         const plotHeight = bottom - top;
-        const harmonics = result.harmonics;
-        const count = harmonics.length;
-        const band = plotWidth / count;
+        const count = result.harmonics.length;
+        const harmonics = result.harmonics.filter(
+            ({ number }) => number + 0.5 > shown.from && number - 0.5 < shown.to
+        );
+        const band = plotWidth / (shown.to - shown.from);
+        const xOf = (number: number) => left + (number - shown.from) * band;
         const barWidth = clamp(band * BAR_PART, 1, BAR_MAX_WIDTH);
         const db = settings.scale == "db";
         const valueOf = (harmonic: Harmonic) =>
@@ -2572,8 +3159,7 @@ class SpectrumPlot {
         let yTop: number;
         let yBottom: number;
         const others = harmonics
-            .slice(1)
-            .filter(harmonic => harmonic.rms > 0)
+            .filter(harmonic => harmonic.number > 1 && harmonic.rms > 0)
             .map(valueOf);
         if (db) {
             const lowest = others.length > 0 ? Math.min(...others) : -40;
@@ -2615,11 +3201,16 @@ class SpectrumPlot {
 
         let hover: number | undefined;
         if (mouse) {
-            const index = Math.floor((mouse.x - left) / band);
-            hover = index >= 0 && index < count ? index + 1 : undefined;
+            hover = clamp(
+                Math.round(shown.from + (mouse.x - left) / band),
+                1,
+                count
+            );
         } else {
             hover = tableHover;
         }
+        const selected = state.view.selectedHarmonic;
+        const highlighted = hover ?? selected;
 
         // the numbers under the bars: every 1, 2, 5, 10, ... with room
         let labelStep = 1;
@@ -2632,23 +3223,25 @@ class SpectrumPlot {
         ctx.fillStyle = colors.muted;
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
-        harmonics.forEach((harmonic, i) => {
-            if (i == 0 || harmonic.number % labelStep == 0) {
-                ctx.fillText(
-                    String(harmonic.number),
-                    left + (i + 0.5) * band,
-                    bottom + 5
-                );
+        for (const { number } of harmonics) {
+            const x = xOf(number);
+            if (
+                (number == 1 || number % labelStep == 0) &&
+                x >= left &&
+                x <= right
+            ) {
+                ctx.fillText(String(number), x, bottom + 5);
             }
-        });
+        }
         ctx.fillText("Harmonic", (left + right) / 2, bottom + 19);
 
         ctx.save();
         ctx.beginPath();
         ctx.rect(left, top, plotWidth, plotHeight);
         ctx.clip();
-        harmonics.forEach((harmonic, i) => {
-            const x = left + (i + 0.5) * band;
+        this.drawSelectedBand(ctx, layout, xOf(selected), band, colors);
+        for (const harmonic of harmonics) {
+            const x = xOf(harmonic.number);
             if (!isFinite(harmonic.rms)) {
                 // not in the samples
                 ctx.strokeStyle = colors.muted;
@@ -2659,12 +3252,12 @@ class SpectrumPlot {
                 ctx.moveTo(x + 3, bottom - 9);
                 ctx.lineTo(x - 3, bottom - 3);
                 ctx.stroke();
-                return;
+                continue;
             }
             const value = valueOf(harmonic);
             const y = yOf(value);
-            const hovered = harmonic.number == hover;
-            ctx.globalAlpha = hovered || hover == undefined ? 1 : 0.75;
+            ctx.globalAlpha =
+                harmonic.number == highlighted || !highlighted ? 1 : 0.75;
             ctx.fillStyle = trace.color;
             ctx.fillRect(x - barWidth / 2, y, barWidth, bottom - y);
             ctx.globalAlpha = 1;
@@ -2690,11 +3283,30 @@ class SpectrumPlot {
                 );
                 ctx.font = FONT;
             }
-        });
+        }
+        const selectedHarmonic = harmonics.find(
+            ({ number }) => number == selected
+        );
+        if (selectedHarmonic) {
+            this.drawCursorLabel(
+                ctx,
+                layout,
+                xOf(selected) + barWidth / 2,
+                [
+                    `H${selected}`,
+                    formatFrequency(selectedHarmonic.frequency),
+                    db
+                        ? formatDb(dB(selectedHarmonic.percent / 100), "dBc")
+                        : formatPercent(selectedHarmonic.percent)
+                ].join(" · "),
+                colors
+            );
+        }
         ctx.restore();
 
         let readout: Readout | undefined;
-        const harmonic = mouse && hover ? harmonics[hover - 1] : undefined;
+        const harmonic =
+            mouse && hover ? result.harmonics[hover - 1] : undefined;
         if (mouse && harmonic) {
             const lines = [
                 `H${harmonic.number} · ${formatFrequency(harmonic.frequency)}`
@@ -2717,12 +3329,26 @@ class SpectrumPlot {
                 lines.push("Above half the sample rate");
             }
             readout = {
-                x: left + (hover! - 0.5) * band,
+                x: xOf(hover!),
                 y: isFinite(harmonic.rms) ? yOf(valueOf(harmonic)) : bottom - 6,
                 lines
             };
         }
         return { readout, hover };
+    }
+
+    // behind the bar of the harmonic selected
+    private drawSelectedBand(
+        ctx: CanvasRenderingContext2D,
+        { top, bottom }: PlotLayout,
+        x: number,
+        band: number,
+        colors: { text: string }
+    ) {
+        ctx.globalAlpha = 0.1;
+        ctx.fillStyle = colors.text;
+        ctx.fillRect(x - band / 2, top, band, bottom - top);
+        ctx.globalAlpha = 1;
     }
 
     // The harmonics H2 to H40 with the IEC 61000-3-2 limits: bars of the
@@ -2732,6 +3358,7 @@ class SpectrumPlot {
     private drawLimitBars(
         ctx: CanvasRenderingContext2D,
         layout: PlotLayout,
+        shown: AxisRange,
         state: SpectrumState,
         limits: LimitCheck,
         result: SpectrumResult,
@@ -2744,13 +3371,18 @@ class SpectrumPlot {
         },
         mouse: { x: number; y: number } | undefined,
         tableHover: number | undefined
-    ): { readout: Readout | undefined; hover: number | undefined } {
+    ): Drawn {
         const { left, right, top, bottom } = layout;
         const plotWidth = right - left;
         const plotHeight = bottom - top;
-        const items = limits.harmonics.filter(item => item);
-        const count = items.length;
-        const band = plotWidth / count;
+        const items = limits.harmonics.filter(
+            item =>
+                item &&
+                item.number + 0.5 > shown.from &&
+                item.number - 0.5 < shown.to
+        );
+        const band = plotWidth / (shown.to - shown.from);
+        const xOf = (number: number) => left + (number - shown.from) * band;
         const barWidth = clamp(band * BAR_PART, 1, BAR_MAX_WIDTH);
         const limitColor = state.dark ? LIMIT_COLOR_DARK : LIMIT_COLOR_LIGHT;
         const smoothed = items.some(item => item.max != undefined);
@@ -2795,12 +3427,13 @@ class SpectrumPlot {
 
         let hover: number | undefined;
         if (mouse) {
-            const index = Math.floor((mouse.x - left) / band);
-            hover =
-                index >= 0 && index < count ? items[index].number : undefined;
+            const number = Math.round(shown.from + (mouse.x - left) / band);
+            hover = limits.harmonics[number]?.number;
         } else {
             hover = tableHover;
         }
+        const selected = state.view.selectedHarmonic;
+        const highlighted = hover ?? selected;
 
         // the numbers under the bars: every 1, 2, 5, 10 with room
         let labelStep = 1;
@@ -2813,21 +3446,24 @@ class SpectrumPlot {
         ctx.fillStyle = colors.muted;
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
-        items.forEach((item, i) => {
-            if (i == 0 || item.number % labelStep == 0) {
-                ctx.fillText(
-                    String(item.number),
-                    left + (i + 0.5) * band,
-                    bottom + 5
-                );
+        for (const { number } of items) {
+            const x = xOf(number);
+            if (
+                (number == 2 || number % labelStep == 0) &&
+                x >= left &&
+                x <= right
+            ) {
+                ctx.fillText(String(number), x, bottom + 5);
             }
-        });
+        }
         ctx.fillText("Harmonic", (left + right) / 2, bottom + 19);
 
         ctx.save();
         ctx.beginPath();
         ctx.rect(left, top, plotWidth, plotHeight);
         ctx.clip();
+
+        this.drawSelectedBand(ctx, layout, xOf(selected), band, colors);
 
         // the limit and the limit of the highest smoothed value (in the
         // color of the text)
@@ -2847,10 +3483,10 @@ class SpectrumPlot {
             ctx.setLineDash([]);
         }
 
-        items.forEach((item, i) => {
-            const x = left + (i + 0.5) * band;
+        for (const item of items) {
+            const x = xOf(item.number);
             if (item.status == "none") {
-                return;
+                continue;
             }
             if (item.status == "unmeasured") {
                 ctx.strokeStyle = colors.muted;
@@ -2861,14 +3497,13 @@ class SpectrumPlot {
                 ctx.moveTo(x + 3, bottom - 9);
                 ctx.lineTo(x - 3, bottom - 3);
                 ctx.stroke();
-                return;
+                continue;
             }
-            const hovered = item.number == hover;
             const y = yOf(item.percent);
             ctx.globalAlpha =
                 item.status == "ignored"
                     ? 0.3
-                    : hovered || hover == undefined
+                    : item.number == highlighted || !highlighted
                       ? 1
                       : 0.8;
             ctx.fillStyle =
@@ -2894,7 +3529,22 @@ class SpectrumPlot {
                 ctx.lineTo(x + barWidth / 2 + 2, yMax);
                 ctx.stroke();
             }
-        });
+        }
+        const selectedItem = items.find(({ number }) => number == selected);
+        if (selectedItem) {
+            this.drawCursorLabel(
+                ctx,
+                layout,
+                xOf(selected) + barWidth / 2,
+                [
+                    `H${selected}`,
+                    isFinite(selectedItem.percent)
+                        ? `${formatPercent(selectedItem.percent)} of the limit`
+                        : LIMIT_STATUSES_SHORT[selectedItem.status]
+                ].join(" · "),
+                colors
+            );
+        }
         ctx.restore();
 
         let readout: Readout | undefined;
@@ -2931,7 +3581,7 @@ class SpectrumPlot {
             }
             lines.push(LIMIT_STATUSES_SHORT[item.status]);
             readout = {
-                x: left + (items.indexOf(item) + 0.5) * band,
+                x: xOf(item.number),
                 y: isFinite(item.percent) ? yOf(item.percent) : bottom - 6,
                 lines
             };
