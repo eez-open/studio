@@ -43,6 +43,10 @@ const MAX_NEXT_TIMES = 16;
 const TIMES_MIN_SPAN = 0.05;
 const TIMES_PERIOD_TOLERANCE = 0.01;
 
+// of a sample number from a time: a time at a sample is that sample, also with
+// a rounding error
+const NUMBER_TOLERANCE = 1e-6;
+
 // samples per block of the block levels, a pixel column takes at most 7
 // blocks of a level at each end
 const BLOCK_SIZES = [8, 64, 512, 4096, 32768];
@@ -70,10 +74,12 @@ const STATS_EDGE_LOW = 0.1;
 const STATS_EDGE_MIDDLE = 0.5;
 const STATS_EDGE_HIGH = 0.9;
 
-// What getStats measures besides the count, the mean, the RMS, the AC RMS,
-// the minimum and the maximum: the top and the base (and what comes from
-// them), the edges (they need the top and the base).
+// What getStats measures besides the count, the mean, the minimum and the
+// maximum: the RMS and the AC RMS (SampleBuffer has them always), the top and
+// the base (and what comes from them), the edges (they need the top and the
+// base).
 export interface StatsOptions {
+    rms?: boolean;
     levels?: boolean;
     edges?: boolean;
 }
@@ -111,7 +117,19 @@ export interface SampleStats {
     negativeDuty: number;
 }
 
-// The passes of getStats over a part of the samples, each a small loop (the
+// Samples without a gap, for a spectrum: the newest ones of the longest part of
+// a time window.
+export interface LongestSamples {
+    values: Float32Array;
+    firstTime: number;
+    // seconds between two of them
+    period: number;
+    // all the samples of the part, all the samples of the window
+    partCount: number;
+    windowCount: number;
+}
+
+// The passes of measureParts over a part of the samples, each a small loop (the
 // JIT makes them fast): the count and the sums of the values minus shift
 // (fewer digits lost for the AC RMS of a small ripple on a large value), the
 // histogram, the edges. A check for NaN (a gap) in a loop makes it several
@@ -211,7 +229,18 @@ class Histogram {
         this.previous = previous;
     }
 
-    // after the last add
+    // of another part of the signal with the same minimum and maximum, where
+    // the time of a sample is weight times as long
+    join(other: Histogram, weight: number) {
+        for (let i = 0; i < STATS_BINS; i++) {
+            this.counts[i] += other.counts[i] * weight;
+            this.sums[i] += other.sums[i] * weight;
+            this.times[i] += other.times[i] * weight;
+            this.crossed[i] += other.crossed[i] * weight;
+        }
+    }
+
+    // after the last add and join
     finish() {
         let time = 0;
         for (let i = 0; i < STATS_BINS; i++) {
@@ -414,6 +443,175 @@ class EdgeScanner {
     }
 }
 
+// Samples to measure: the ones of the ranges ([begin, end) each) of data one
+// after another, NaN for a gap.
+export interface MeasuredPart {
+    data: Float32Array;
+    ranges: [number, number][];
+    // seconds of a sample
+    period: number;
+    // of the samples
+    min: number;
+    max: number;
+}
+
+// The measurements of all the samples of the parts (a NaN sample, a gap, is
+// skipped), undefined without a part; see SampleStats and StatsOptions. A
+// sample of a part with a longer period counts more: it is as much of the time.
+// The times of the edges are where the samples cross the levels (linear between
+// the two samples around it), the times measured are the averages of all the
+// edges, but not across a gap or from a part to the next one.
+export function measureParts(
+    parts: MeasuredPart[],
+    options: StatsOptions = {}
+): SampleStats | undefined {
+    if (parts.length == 0) {
+        return undefined;
+    }
+    const min = Math.min(...parts.map(part => part.min));
+    const max = Math.max(...parts.map(part => part.max));
+    // the times are in the ones of a sample of the first part
+    const period = parts[0].period;
+    const weights = parts.map(part => part.period / period);
+
+    const shift = (min + max) / 2;
+    let count = 0;
+    let time = 0;
+    let sum = 0;
+    let sumOfSquares = 0;
+    const gaps = parts.map(({ data, ranges }, i) => {
+        const sums = new StatsSums();
+        for (const [begin, end] of ranges) {
+            sums.add(data, begin, end, shift);
+        }
+        count += sums.count;
+        time += sums.count * weights[i];
+        sum += sums.sum * weights[i];
+        sumOfSquares += sums.sumOfSquares * weights[i];
+        return sums.gaps;
+    });
+    const meanOfShifted = sum / time;
+    const meanOfSquaresOfShifted = sumOfSquares / time;
+    const stats: SampleStats = {
+        count,
+        mean: shift + meanOfShifted,
+        integral: (sum + shift * time) * period,
+        rms: Math.sqrt(
+            Math.max(
+                0,
+                meanOfSquaresOfShifted +
+                    2 * shift * meanOfShifted +
+                    shift * shift
+            )
+        ),
+        acRms: Math.sqrt(
+            Math.max(0, meanOfSquaresOfShifted - meanOfShifted * meanOfShifted)
+        ),
+        min,
+        max,
+        top: NaN,
+        base: NaN,
+        amplitude: NaN,
+        overshoot: NaN,
+        undershoot: NaN,
+        period: NaN,
+        frequency: NaN,
+        riseTime: NaN,
+        fallTime: NaN,
+        positiveWidth: NaN,
+        negativeWidth: NaN,
+        positiveDuty: NaN,
+        negativeDuty: NaN
+    };
+    if (!options.levels && !options.edges) {
+        return stats;
+    }
+
+    // top and base: of a constant value the value, without edges
+    if (!(max > min)) {
+        stats.top = max;
+        stats.base = min;
+        stats.amplitude = 0;
+        return stats;
+    }
+    const histogram = new Histogram(min, max);
+    parts.forEach(({ data, ranges }, i) => {
+        const partHistogram = new Histogram(min, max);
+        for (const [begin, end] of ranges) {
+            partHistogram.add(data, begin, end, gaps[i]);
+        }
+        histogram.join(partHistogram, weights[i]);
+    });
+    histogram.finish();
+    const half = STATS_BINS / 2;
+    let top = histogram.getLevel(half, STATS_BINS, STATS_BINS - 1, max);
+    let base = histogram.getLevel(0, half, 0, min);
+    if (top - base < STATS_MIN_AMPLITUDE * (max - min)) {
+        top = max;
+        base = min;
+    }
+    const amplitude = top - base;
+    stats.top = top;
+    stats.base = base;
+    stats.amplitude = amplitude;
+    stats.overshoot = ((max - top) / amplitude) * 100;
+    stats.undershoot = ((base - min) / amplitude) * 100;
+    if (!options.edges) {
+        return stats;
+    }
+
+    const scanners = parts.map(({ data, ranges }, i) => {
+        const scanner = new EdgeScanner(
+            base + amplitude * STATS_EDGE_LOW,
+            base + amplitude * STATS_EDGE_MIDDLE,
+            base + amplitude * STATS_EDGE_HIGH
+        );
+        let number = 0;
+        for (const [begin, end] of ranges) {
+            scanner.scan(data, begin, end, number, gaps[i]);
+            number += end - begin;
+        }
+        return scanner;
+    });
+    // NaN without any
+    const getMean = (
+        getSum: (scanner: EdgeScanner) => number,
+        getCount: (scanner: EdgeScanner) => number
+    ) => {
+        let sum = 0;
+        let count = 0;
+        scanners.forEach((scanner, i) => {
+            sum += getSum(scanner) * parts[i].period;
+            count += getCount(scanner);
+        });
+        return sum / count;
+    };
+    stats.period = getMean(
+        scanner => scanner.periodSum,
+        scanner => scanner.periods
+    );
+    stats.frequency = 1 / stats.period;
+    stats.riseTime = getMean(
+        scanner => scanner.riseSum,
+        scanner => scanner.rises
+    );
+    stats.fallTime = getMean(
+        scanner => scanner.fallSum,
+        scanner => scanner.falls
+    );
+    stats.positiveWidth = getMean(
+        scanner => scanner.positiveSum,
+        scanner => scanner.positives
+    );
+    stats.negativeWidth = getMean(
+        scanner => scanner.negativeSum,
+        scanner => scanner.negatives
+    );
+    stats.positiveDuty = (stats.positiveWidth / stats.period) * 100;
+    stats.negativeDuty = (stats.negativeWidth / stats.period) * 100;
+    return stats;
+}
+
 // The device time on the time axis of the traces of a connection: axis time =
 // device time + offset. As t0 of a buffer: a sample can't arrive before it was
 // taken, so each chunk of a buffer with times gives an upper bound of the
@@ -550,7 +748,9 @@ class BlockLevel {
 // The points of the pins of a bit field from getWindowBits: the samples
 // (envelope false: times and values, as getWindowPoints), or of each pixel
 // column the time of its boundary, the bits that are 1 in all its samples
-// (ands) and in any of them (ors), NaN for a gap (envelope true).
+// (ands) and in any of them (ors), NaN for a gap (envelope true). A sample
+// holds its state from its time to the next one, a NaN is at the end of the
+// newest sample.
 export interface BitPoints {
     times: number[];
     values: number[];
@@ -623,6 +823,8 @@ export class SampleBuffer {
             return;
         }
         this.bitField = bitField;
+        // (see getTime)
+        this.t0 += (bitField ? -0.5 : 0.5) * this._period;
         // the levels of the samples kept
         this.levels = createLevels(this.data.length, bitField);
         this.columnStep = 0;
@@ -651,7 +853,7 @@ export class SampleBuffer {
     }
 
     // Bulk-load a complete static waveform (e.g. from a DLOG file) with uniform
-    // sample period starting at t0.
+    // sample period, t0 is the time (see getTime) of the first sample.
     load(
         values: Float32Array,
         period: number,
@@ -699,11 +901,16 @@ export class SampleBuffer {
         );
     }
 
-    // the number (with a fraction) of the sample whose middle is at the time
-    // of the time axis
+    // where the time of a sample is in it, in samples: see getTime
+    private get timeOffset() {
+        return this.bitField ? 0 : 0.5;
+    }
+
+    // the number (with a fraction) of the sample whose time (see getTime) it
+    // is
     private getNumberOf(time: number) {
         return this.timed
-            ? this.getTimePosition(time - this.clock!.offset) - 0.5
+            ? this.getTimePosition(time - this.clock!.offset) - this.timeOffset
             : (time - this.t0) / this._period;
     }
 
@@ -901,8 +1108,10 @@ export class SampleBuffer {
         this.pushValues(values);
         this.nextSeq = (seq + values.length) >>> 0;
 
-        // the newest sample was taken before it arrived
-        const bound = arrivalTime - (this.nextNumber - 1) * this._period;
+        // the newest sample was taken before it arrived (its middle)
+        const bound =
+            arrivalTime -
+            (this.nextNumber - 0.5 - this.timeOffset) * this._period;
         if (newGeneration) {
             this.t0 = bound;
             this.updateTimes();
@@ -1024,11 +1233,13 @@ export class SampleBuffer {
         return this.data[(this.start + (number - oldest)) % this.data.length];
     }
 
-    // the time of the middle of sample number on the time axis (number can
-    // have a fraction)
+    // The time of sample number (it can have a fraction) on the time axis: the
+    // middle of the sample, of a bit field its start, the pins have their
+    // state from there to the next sample.
     getTime(number: number) {
         return this.timed
-            ? this.clock!.offset + this.getPositionTime(number + 0.5)
+            ? this.clock!.offset +
+                  this.getPositionTime(number + this.timeOffset)
             : this.t0 + number * this._period;
     }
 
@@ -1049,10 +1260,13 @@ export class SampleBuffer {
             return undefined;
         }
         const oldest = this.nextNumber - this._size;
-        const first = Math.max(oldest, Math.ceil(this.getNumberOf(tFrom)));
+        const first = Math.max(
+            oldest,
+            Math.ceil(this.getNumberOf(tFrom) - NUMBER_TOLERANCE)
+        );
         const last = Math.min(
             this.nextNumber - 1,
-            Math.floor(this.getNumberOf(tTo))
+            Math.floor(this.getNumberOf(tTo) + NUMBER_TOLERANCE)
         );
         return last < first ? undefined : { first, last };
     }
@@ -1166,6 +1380,14 @@ export class SampleBuffer {
                 }
             }
         );
+        if (
+            !envelope &&
+            times.length > 0 &&
+            times[times.length - 1] == this.getNewestTime()
+        ) {
+            times.push(this.getTime(this.nextNumber));
+            values.push(NaN);
+        }
         return { times, values, ands, ors, envelope };
     }
 
@@ -1259,14 +1481,15 @@ export class SampleBuffer {
         const oldest = this.nextNumber - this._size;
         const newest = this.nextNumber - 1;
         if (steps) {
-            // a time at a sample is that sample, also with a rounding error
-            const number = Math.floor(position + 1e-6);
+            const number = Math.floor(position + NUMBER_TOLERANCE);
             return number >= oldest && number <= newest ? number : NaN;
         }
-        if (position < oldest - 0.5 || position > newest + 0.5) {
+        // the same for a time halfway between two samples, it is the later one
+        const number = Math.floor(position + 0.5 + NUMBER_TOLERANCE);
+        if (number < oldest || position > newest + 0.5 + NUMBER_TOLERANCE) {
             return NaN;
         }
-        return Math.min(Math.max(Math.round(position), oldest), newest);
+        return Math.min(number, newest);
     }
 
     // the sample shown at the time (see getNumberAt), undefined outside the
@@ -1315,7 +1538,10 @@ export class SampleBuffer {
                     ? previous < level && current >= level
                     : previous > level && current <= level
             ) {
-                const fraction = (level - previous) / (current - previous);
+                // (a pin changes where the sample starts)
+                const fraction = this.bitField
+                    ? 1
+                    : (level - previous) / (current - previous);
                 return {
                     time: this.getTime(number - 1 + fraction),
                     next: number + 1
@@ -1391,137 +1617,36 @@ export class SampleBuffer {
               ];
     }
 
-    // The measurements of the samples kept from tFrom to tTo (a NaN sample,
-    // a gap, is skipped), undefined if there are none; see SampleStats and
-    // StatsOptions. The times of the edges are where the samples cross the
-    // levels (linear between the two samples around it), the times measured
-    // are the averages of the edges in the window (not across a gap).
-    getStats(
-        tFrom: number,
-        tTo: number,
-        options: StatsOptions = {}
-    ): SampleStats | undefined {
+    // the samples kept from tFrom to tTo for measureParts, undefined if there
+    // are none
+    getMeasuredPart(tFrom: number, tTo: number): MeasuredPart | undefined {
         const window = this.getWindow(tFrom, tTo);
         if (!window) {
             return undefined;
         }
         const { first, last } = window;
         this.getMinMax(first, last + 1);
-        const min = this.resultMin;
-        const max = this.resultMax;
-        if (min > max) {
+        if (this.resultMin > this.resultMax) {
             return undefined;
         }
-        const data = this.data;
-        const parts = this.getDataParts(first, last);
-
-        const shift = (min + max) / 2;
-        const sums = new StatsSums();
-        for (const [begin, end] of parts) {
-            sums.add(data, begin, end, shift);
-        }
-        const count = sums.count;
-        const meanOfShifted = sums.sum / count;
-        const meanOfSquaresOfShifted = sums.sumOfSquares / count;
-        const stats: SampleStats = {
-            count,
-            mean: shift + meanOfShifted,
-            integral: (sums.sum + shift * count) * this.period,
-            rms: Math.sqrt(
-                Math.max(
-                    0,
-                    meanOfSquaresOfShifted +
-                        2 * shift * meanOfShifted +
-                        shift * shift
-                )
-            ),
-            acRms: Math.sqrt(
-                Math.max(
-                    0,
-                    meanOfSquaresOfShifted - meanOfShifted * meanOfShifted
-                )
-            ),
-            min,
-            max,
-            top: NaN,
-            base: NaN,
-            amplitude: NaN,
-            overshoot: NaN,
-            undershoot: NaN,
-            period: NaN,
-            frequency: NaN,
-            riseTime: NaN,
-            fallTime: NaN,
-            positiveWidth: NaN,
-            negativeWidth: NaN,
-            positiveDuty: NaN,
-            negativeDuty: NaN
+        return {
+            data: this.data,
+            ranges: this.getDataParts(first, last),
+            period: this._period,
+            min: this.resultMin,
+            max: this.resultMax
         };
-        if (!options.levels && !options.edges) {
-            return stats;
-        }
+    }
 
-        // top and base: of a constant value the value, without edges
-        if (!(max > min)) {
-            stats.top = max;
-            stats.base = min;
-            stats.amplitude = 0;
-            return stats;
-        }
-        const histogram = new Histogram(min, max);
-        for (const [begin, end] of parts) {
-            histogram.add(data, begin, end, sums.gaps);
-        }
-        histogram.finish();
-        const half = STATS_BINS / 2;
-        let top = histogram.getLevel(half, STATS_BINS, STATS_BINS - 1, max);
-        let base = histogram.getLevel(0, half, 0, min);
-        if (top - base < STATS_MIN_AMPLITUDE * (max - min)) {
-            top = max;
-            base = min;
-        }
-        const amplitude = top - base;
-        stats.top = top;
-        stats.base = base;
-        stats.amplitude = amplitude;
-        stats.overshoot = ((max - top) / amplitude) * 100;
-        stats.undershoot = ((base - min) / amplitude) * 100;
-        if (!options.edges) {
-            return stats;
-        }
-
-        const scanner = new EdgeScanner(
-            base + amplitude * STATS_EDGE_LOW,
-            base + amplitude * STATS_EDGE_MIDDLE,
-            base + amplitude * STATS_EDGE_HIGH
-        );
-        let number = first;
-        for (const [begin, end] of parts) {
-            scanner.scan(data, begin, end, number, sums.gaps);
-            number += end - begin;
-        }
-        const period = this._period;
-        if (scanner.periods > 0) {
-            stats.period = (scanner.periodSum / scanner.periods) * period;
-            stats.frequency = 1 / stats.period;
-        }
-        if (scanner.rises > 0) {
-            stats.riseTime = (scanner.riseSum / scanner.rises) * period;
-        }
-        if (scanner.falls > 0) {
-            stats.fallTime = (scanner.fallSum / scanner.falls) * period;
-        }
-        if (scanner.positives > 0) {
-            stats.positiveWidth =
-                (scanner.positiveSum / scanner.positives) * period;
-            stats.positiveDuty = (stats.positiveWidth / stats.period) * 100;
-        }
-        if (scanner.negatives > 0) {
-            stats.negativeWidth =
-                (scanner.negativeSum / scanner.negatives) * period;
-            stats.negativeDuty = (stats.negativeWidth / stats.period) * 100;
-        }
-        return stats;
+    // The measurements of the samples kept from tFrom to tTo, undefined if
+    // there are none.
+    getStats(
+        tFrom: number,
+        tTo: number,
+        options: StatsOptions = {}
+    ): SampleStats | undefined {
+        const part = this.getMeasuredPart(tFrom, tTo);
+        return part && measureParts([part], options);
     }
 
     // the samples kept with a time from tFrom to tTo: the number of the
@@ -1548,18 +1673,76 @@ export class SampleBuffer {
             return undefined;
         }
         const first = Math.max(window.first, window.last - maxCount + 1);
-        const values = new Float32Array(window.last - first + 1);
-        let offset = 0;
-        for (const [begin, end] of this.getDataParts(first, window.last)) {
-            values.set(this.data.subarray(begin, end), offset);
-            offset += end - begin;
-        }
         return {
-            values,
+            values: this.copyValues(first, window.last),
             firstTime: this.getTime(first),
             period: this.period,
             windowCount: window.last - window.first + 1
         };
+    }
+
+    // The longest part without a gap of the samples kept with a time from
+    // tFrom to tTo, the first one if two are as long; undefined if there is no
+    // sample. See LongestSamples.
+    getLongestSamples(
+        tFrom: number,
+        tTo: number,
+        maxCount: number
+    ): LongestSamples | undefined {
+        const window = this.getWindow(tFrom, tTo);
+        if (!window) {
+            return undefined;
+        }
+        let windowCount = 0;
+        let partCount = 0;
+        let partEnd = 0;
+        // the number of the first sample after the last gap, of a sample
+        let runStart = window.first;
+        let number = window.first;
+        const endRun = () => {
+            const count = number - runStart;
+            windowCount += count;
+            if (count > partCount) {
+                partCount = count;
+                partEnd = number;
+            }
+        };
+        const data = this.data;
+        for (const [begin, end] of this.getDataParts(
+            window.first,
+            window.last
+        )) {
+            for (let index = begin; index < end; index++, number++) {
+                const value = data[index];
+                if (value != value) {
+                    endRun();
+                    runStart = number + 1;
+                }
+            }
+        }
+        endRun();
+        if (partCount == 0) {
+            return undefined;
+        }
+        const first = partEnd - Math.min(partCount, maxCount);
+        return {
+            values: this.copyValues(first, partEnd - 1),
+            firstTime: this.getTime(first),
+            period: this.period,
+            partCount,
+            windowCount
+        };
+    }
+
+    // the values of the samples kept from number first to last
+    private copyValues(first: number, last: number) {
+        const values = new Float32Array(last - first + 1);
+        let offset = 0;
+        for (const [begin, end] of this.getDataParts(first, last)) {
+            values.set(this.data.subarray(begin, end), offset);
+            offset += end - begin;
+        }
+        return values;
     }
 
     // the values of the samples shown at the times start + i * step, i from

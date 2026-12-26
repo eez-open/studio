@@ -1,11 +1,15 @@
 // The part of the BB3+ field history a trace has loaded
 // (FRAME_HISTORY_DATA): segments one after another, of the samples
 // themselves or of records (the minimum, the maximum and the average of
-// longer times). It is made again for each part loaded.
+// longer times). It is made again for each part loaded. The measurements and
+// the value at a time are the ones of BB3+ (HistoryValueReader): what is
+// loaded can be less than there is.
 
 import {
     SampleBuffer,
+    measureParts,
     type BitPoints,
+    type LongestSamples,
     type SampleStats,
     type StatsOptions
 } from "instrument/window/waveform/ui/sample-buffer";
@@ -27,6 +31,30 @@ export interface HistorySegment {
     // values each)
     samples: boolean;
     values: Float32Array;
+}
+
+// undefined: nothing is there to measure
+export interface HistoryStats {
+    stats: SampleStats | undefined;
+}
+
+// What BB3+ reads, also of what is not loaded (HistoryReader of
+// bb3plus/history-reader.ts). It is not there at once.
+export interface HistoryValueReader {
+    // another number: getStats has other ones
+    readonly statsRevision: number;
+    // undefined: there is nothing at the time, "failed": it can't be read now
+    getSampleAt(time: number): ScopeSample | "loading" | "failed" | undefined;
+    // The last ones until the ones of the time range come, undefined if there
+    // are none or they can't be read now. needsSamples: also the ones that
+    // are only of samples (the RMS, the levels, the edges); revision: of the
+    // values.
+    getStats(
+        tFrom: number,
+        tTo: number,
+        needsSamples: boolean,
+        revision: number
+    ): HistoryStats | undefined;
 }
 
 // Two segments follow each other if the time between them is at most this
@@ -139,8 +167,14 @@ function createPart(run: HistorySegment[], bitField: boolean): Part {
         }
     }
     const samples = new SampleBuffer();
-    // a sample is at the middle of its time
-    samples.load(values, period, first.time + period / 2, bitField);
+    // a sample is at the middle of its time, a bit holds its value from the
+    // start of it to the next one
+    samples.load(
+        values,
+        period,
+        bitField ? first.time : first.time + period / 2,
+        bitField
+    );
     return {
         time: first.time,
         end: first.time + count * period,
@@ -160,8 +194,15 @@ export class HistoryBuffer implements ScopeBuffer {
     readonly period: number;
     private readonly bitField: boolean;
     private readonly parts: Part[];
+    private readonly reader: HistoryValueReader | undefined;
 
-    constructor(segments: HistorySegment[] = [], bitField = false) {
+    // without a reader only of what is loaded
+    constructor(
+        segments: HistorySegment[] = [],
+        bitField = false,
+        reader?: HistoryValueReader
+    ) {
+        this.reader = reader;
         this.segments = segments.filter(
             segment => segment.count > 0 && segment.period > 0
         );
@@ -173,6 +214,10 @@ export class HistoryBuffer implements ScopeBuffer {
         this.period = this.parts.length
             ? Math.min(...this.parts.map(part => part.period))
             : 0;
+    }
+
+    get statsRevision() {
+        return this.reader?.statsRevision;
     }
 
     getOldestTime() {
@@ -239,11 +284,15 @@ export class HistoryBuffer implements ScopeBuffer {
         const times: number[] = [];
         const values: number[] = [];
         parts.forEach((part, i) => {
-            if (i > 0) {
+            // (the pins have it already, at the end of the newest sample)
+            if (i > 0 && !this.bitField) {
                 times.push(parts[i - 1].end);
                 values.push(NaN);
             }
-            const points = part.samples!.getWindowPoints(tFrom, tTo, Infinity);
+            const samples = part.samples!;
+            const points = this.bitField
+                ? samples.getWindowBits(tFrom, tTo, Infinity)
+                : samples.getWindowPoints(tFrom, tTo, Infinity);
             for (let j = 0; j < points.times.length; j++) {
                 times.push(points.times[j]);
                 values.push(points.values[j]);
@@ -288,16 +337,16 @@ export class HistoryBuffer implements ScopeBuffer {
         onColumn: (time: number, min: number, max: number) => void
     ) {
         const samples = part.samples!;
-        const half = part.period / 2;
         if (this.bitField) {
             const points = samples.getWindowBits(tFrom, tTo, pixels);
             points.times.forEach((time, i) =>
                 points.envelope
                     ? onColumn(time, points.ands[i], points.ors[i])
-                    : onColumn(time - half, points.values[i], points.values[i])
+                    : onColumn(time, points.values[i], points.values[i])
             );
             return;
         }
+        const half = part.period / 2;
         const { times, values, envelope } = samples.getWindowPoints(
             tFrom,
             tTo,
@@ -405,7 +454,27 @@ export class HistoryBuffer implements ScopeBuffer {
         return { times, values: [], ands, ors, envelope: true };
     }
 
+    // One sample, also where records are loaded: then it is read by BB3+. If
+    // there is no detail it is the record of the second.
     getSampleAt(time: number, steps: boolean): ScopeSample | undefined {
+        const loaded = this.getLoadedSampleAt(time, steps);
+        if (loaded?.min == undefined || !this.reader) {
+            return loaded;
+        }
+        const sample = this.reader.getSampleAt(time);
+        if (sample == "failed") {
+            return loaded;
+        }
+        if (sample == "loading") {
+            return this.bitField ? loaded : { time, value: loaded.value };
+        }
+        return sample;
+    }
+
+    private getLoadedSampleAt(
+        time: number,
+        steps: boolean
+    ): ScopeSample | undefined {
         const part = this.parts.find(
             part => time >= part.time && time < part.end
         );
@@ -453,22 +522,45 @@ export class HistoryBuffer implements ScopeBuffer {
         return min <= max ? { min, max } : undefined;
     }
 
-    // The minimum, the maximum and the mean are right on records too. The
-    // RMS needs samples, the levels and the edges samples without a gap: NaN
-    // if there are none.
     getStats(
         tFrom: number,
         tTo: number,
         options: StatsOptions = {}
     ): SampleStats | undefined {
         const parts = this.getParts(tFrom, tTo);
-        if (parts.length == 1 && parts[0].samples) {
-            return parts[0].samples.getStats(tFrom, tTo, options);
+        const read =
+            parts.length > 0
+                ? this.reader?.getStats(
+                      tFrom,
+                      tTo,
+                      !!(options.rms || options.levels || options.edges),
+                      this.revision
+                  )
+                : undefined;
+        return read
+            ? read.stats
+            : this.getLoadedStats(parts, tFrom, tTo, options);
+    }
+
+    // The minimum, the maximum and the mean are right on records too. The
+    // RMS, the levels and the edges need samples: NaN if there are records.
+    private getLoadedStats(
+        parts: Part[],
+        tFrom: number,
+        tTo: number,
+        options: StatsOptions
+    ): SampleStats | undefined {
+        if (parts.every(part => part.samples)) {
+            return measureParts(
+                parts.flatMap(
+                    part => part.samples!.getMeasuredPart(tFrom, tTo) ?? []
+                ),
+                options
+            );
         }
         let count = 0;
         let time = 0;
         let sum = 0;
-        let sumOfSquares = 0;
         for (const part of parts) {
             if (part.samples) {
                 const stats = part.samples.getStats(tFrom, tTo);
@@ -477,7 +569,6 @@ export class HistoryBuffer implements ScopeBuffer {
                     count += stats.count;
                     time += partTime;
                     sum += stats.mean * partTime;
-                    sumOfSquares += stats.rms * stats.rms * partTime;
                 }
                 continue;
             }
@@ -491,20 +582,17 @@ export class HistoryBuffer implements ScopeBuffer {
                     sum += average * validTime;
                 }
             }
-            sumOfSquares = NaN;
         }
         const range = this.getRange(tFrom, tTo);
         if (!range || !(time > 0)) {
             return undefined;
         }
-        const mean = sum / time;
-        const meanOfSquares = sumOfSquares / time;
         return {
             count,
-            mean,
+            mean: sum / time,
             integral: sum,
-            rms: Math.sqrt(meanOfSquares),
-            acRms: Math.sqrt(Math.max(0, meanOfSquares - mean * mean)),
+            rms: NaN,
+            acRms: NaN,
             min: range.min,
             max: range.max,
             top: NaN,
@@ -523,25 +611,38 @@ export class HistoryBuffer implements ScopeBuffer {
         };
     }
 
-    // of the last samples without a gap, none if there are records in the
-    // time range
-    getNewestSamples(tFrom: number, tTo: number, maxCount: number) {
-        const parts = this.getParts(tFrom, tTo);
-        if (parts.some(part => !part.samples)) {
-            return undefined;
+    // none if there are records in the time range
+    getLongestSamples(
+        tFrom: number,
+        tTo: number,
+        maxCount: number
+    ): LongestSamples | undefined {
+        let longest: LongestSamples | undefined;
+        let windowCount = 0;
+        for (const part of this.getParts(tFrom, tTo)) {
+            if (!part.samples) {
+                return undefined;
+            }
+            const samples = part.samples.getLongestSamples(
+                tFrom,
+                tTo,
+                maxCount
+            );
+            if (samples) {
+                windowCount += samples.windowCount;
+                if (!longest || samples.partCount > longest.partCount) {
+                    longest = samples;
+                }
+            }
         }
-        return parts[parts.length - 1]?.samples?.getNewestSamples(
-            tFrom,
-            tTo,
-            maxCount
-        );
+        return longest && { ...longest, windowCount };
     }
 
     // NaN where there are no samples
     getValuesAt(start: number, step: number, count: number, steps: boolean) {
         const values = new Float32Array(count);
         for (let i = 0; i < count; i++) {
-            const sample = this.getSampleAt(start + i * step, steps);
+            const sample = this.getLoadedSampleAt(start + i * step, steps);
             values[i] = sample && sample.min == undefined ? sample.value : NaN;
         }
         return values;

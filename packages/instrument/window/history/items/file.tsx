@@ -34,6 +34,11 @@ import { FileState } from "instrument/connection/file-state";
 import type { IAppStore } from "instrument/window/history/history";
 import { HistoryItem } from "instrument/window/history/item";
 import { HistoryItemPreview } from "instrument/window/history/item-preview";
+import {
+    RowType,
+    getRowType,
+    type IDlogXAxis
+} from "instrument/window/waveform/dlog-file";
 
 import {
     AttachmentCard,
@@ -620,7 +625,7 @@ function getFileCardInfo(historyItem: FileHistoryItem): {
     // a DLOG recording (duck typed, see waveform/dlog.tsx)
     const dlog = (historyItem as any).dlog as
         | {
-              xAxis: { step: number; unit: any };
+              xAxis: IDlogXAxis<any>;
               yAxes: {
                   label?: string;
                   unit: any;
@@ -648,7 +653,9 @@ function getFileCardInfo(historyItem: FileHistoryItem): {
             }
             tags.push({
                 label: dlog.xAxis.unit.formatValue(
-                    (dlog.length - 1) * dlog.xAxis.step,
+                    (getRowType(dlog.xAxis) == RowType.INTERVAL
+                        ? dlog.length
+                        : dlog.length - 1) * dlog.xAxis.step,
                     3
                 ),
                 title: "Duration"

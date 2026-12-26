@@ -2,13 +2,11 @@
 // recorded fields as traces, over the push port. Only the time shown (and
 // some more on both sides) is loaded, at the points that fit in the plot. A
 // longer or another time is loaded when it is drawn, the values before stay
-// until it comes.
+// until it comes. The measurements and the values at the cursors are read by
+// BB3+ (HistoryReader).
 
 import type { MeasurementKind } from "instrument/window/waveform/ui/scope-measurements";
-import {
-    getMeasurement,
-    isMeasurementKind
-} from "instrument/window/waveform/ui/scope-measurements";
+import { isMeasurementKind } from "instrument/window/waveform/ui/scope-measurements";
 import type {
     HistoryDlog,
     HistoryScopeModel,
@@ -23,6 +21,7 @@ import type {
     ScopeTraceColumn,
     ScopeTraceModel
 } from "instrument/window/waveform/ui/scope-model";
+import { isMeasuringMarkers } from "instrument/window/waveform/ui/scope-model";
 import {
     StoredScopeModel,
     getPaletteColor,
@@ -55,8 +54,10 @@ import {
     parseProtectedRanges,
     type HistoryData,
     type HistoryEvent,
-    type HistoryField
+    type HistoryField,
+    type HistoryStatistics
 } from "instrument/bb3plus/history-data";
+import { HistoryReader } from "instrument/bb3plus/history-reader";
 import { quoteParameter } from "instrument/bb3plus/files-model";
 import { getSlotName, formatScpiErrors } from "instrument/bb3plus/push-protocol";
 import type { ModuleFields } from "instrument/bb3plus/fields-model";
@@ -86,7 +87,7 @@ const MAX_COARSER = 1.6;
 // than the second one left on a side it is loaded again.
 const MARGIN = 1;
 const MIN_MARGIN = 0.3;
-// the same when all the samples are wanted (the spectrum, the edges)
+// the same when all the samples are wanted (the spectrum)
 const SAMPLES_MARGIN = 0.25;
 const SAMPLES_MIN_MARGIN = 0;
 // the newest values are added to the loaded ones this many times, then all
@@ -274,12 +275,18 @@ export class HistoryTrace implements StoredTrace {
     channelColorSpec = "";
     paletteIndex: number;
 
+    readonly reader: HistoryReader;
     loaded: Loaded | undefined;
     loading = false;
     // performance.now() before which it is not loaded again
     retryTime = 0;
 
-    constructor(settings: HistoryTraceSettings, paletteIndex: number) {
+    constructor(
+        settings: HistoryTraceSettings,
+        paletteIndex: number,
+        reader: HistoryReader
+    ) {
+        this.reader = reader;
         this.source = settings.source;
         this.fieldName = settings.name;
         this.key = getFieldKey(settings.source, settings.name);
@@ -471,6 +478,9 @@ export class HistoryModel
     // the state of the connection changed
     onHostStatusChange() {
         if (this.host.isPushConnected && !this.wasConnected) {
+            for (const trace of this.traces) {
+                trace.reader.onConnected();
+            }
             this.refresh();
         }
         this.wasConnected = this.host.isPushConnected;
@@ -499,6 +509,10 @@ export class HistoryModel
         this.refreshTimer = undefined;
         if (shown) {
             this.refresh();
+        } else {
+            for (const trace of this.traces) {
+                trace.reader.abortRequest();
+            }
         }
     }
 
@@ -762,7 +776,15 @@ export class HistoryModel
         while (used.has(paletteIndex)) {
             paletteIndex++;
         }
-        const trace = new HistoryTrace(settings, paletteIndex);
+        const field = `${quoteParameter(settings.source)},${quoteParameter(settings.name)}`;
+        const reader = new HistoryReader(this.host, {
+            getSampleCommand: () => this.getSampleCommand() + field,
+            getStatisticsCommand: id => this.getStatisticsCommand(id) + field,
+            getNewestTime: () => this.newest,
+            isFollowing: () => this.isFollowing && !isMeasuringMarkers(this),
+            onSample: () => this.emit(false)
+        });
+        const trace = new HistoryTrace(settings, paletteIndex, reader);
         this.traces.push(trace);
         return trace;
     }
@@ -833,6 +855,7 @@ export class HistoryModel
         if (index != -1) {
             this.useLiveTraces = false;
             this.traces.splice(index, 1);
+            (trace as HistoryTrace).reader.abortRequest();
             this.updateTraceLooks();
             this.emit(true);
         }
@@ -946,15 +969,9 @@ export class HistoryModel
     private wantsSamples(trace: HistoryTrace) {
         const spectrum = this.settings.scopeSpectrum;
         return (
-            trace.measurements.some(
-                kind =>
-                    kind == "rms" ||
-                    kind == "acrms" ||
-                    getMeasurement(kind).needs != "basic"
-            ) ||
-            (spectrum.shown &&
-                (trace == this.scopeSpectrumSource ||
-                    trace.key == spectrum.limitVoltage))
+            spectrum.shown &&
+            (trace == this.scopeSpectrumSource ||
+                trace.key == spectrum.limitVoltage)
         );
     }
 
@@ -1078,8 +1095,10 @@ export class HistoryModel
                       )
                   ]
                 : data.segments,
-            trace.bits
+            trace.bits,
+            trace.reader
         );
+        trace.reader.onNewValues();
         // drawn now, the draw loads what is missing of the window it draws
         this.emit(false);
     }
@@ -1087,6 +1106,16 @@ export class HistoryModel
     // the command that asks for values, before the source
     protected getRequestCommand(id: number) {
         return `SENSe:HISTory:REQuest ${id}`;
+    }
+
+    // the command that reads the value at a time, before the source
+    protected getSampleCommand() {
+        return "SENSe:HISTory:SAMPle? ";
+    }
+
+    // the command that asks for the measurements, before the source
+    protected getStatisticsCommand(id: number) {
+        return `SENSe:HISTory:REQuest:STATistics ${id},`;
     }
 
     // undefined if there is no connection (any more)
@@ -1113,6 +1142,13 @@ export class HistoryModel
         const resolve = this.requests.get(data.id);
         this.requests.delete(data.id);
         resolve?.(data);
+    }
+
+    // FRAME_HISTORY_STATISTICS
+    onHistoryStatistics(statistics: HistoryStatistics) {
+        for (const trace of this.traces) {
+            trace.reader.onStatistics(statistics);
+        }
     }
 
     ////////////////////////////////////////////////////////////////////////////
@@ -1396,6 +1432,7 @@ export class HistoryModel
         for (const trace of this.traces) {
             trace.loaded = undefined;
             trace.buffer = new HistoryBuffer();
+            trace.reader.clear();
         }
         this.selectedEvent = undefined;
         this.reloadEvents();

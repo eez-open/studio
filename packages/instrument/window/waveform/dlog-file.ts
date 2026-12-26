@@ -105,6 +105,7 @@ export enum Fields {
     FIELD_ID_X_RANGE_MAX = 13,
     FIELD_ID_X_LABEL = 14,
     FIELD_ID_X_SCALE_TYPE = 15, // 0 - linear, 1 - logarithmic
+    FIELD_ID_X_ROW_TYPE = 16, // RowType, not in the files made before it was added
 
     FIELD_ID_Y_UNIT = 30,
     FIELD_ID_Y_DATA_TYPE = 31, // default is DATA_TYPE_FLOAT
@@ -134,16 +135,45 @@ export enum ScaleType {
     LOGARITHMIC
 }
 
+// where row n is on the horizontal axis, from range.min
+export enum RowType {
+    // not in the file, see getRowType
+    UNKNOWN,
+    // at n * step
+    POINT,
+    // from n * step to (n + 1) * step: an average, or a reading over that time
+    INTERVAL
+}
+
 export interface IDlogXAxis<UnitType> {
     dlogUnit: Unit;
     unit: UnitType;
     step: number;
     scaleType: ScaleType;
+    rowType: RowType;
     range: {
         min: number;
         max: number;
     };
     label: string;
+}
+
+// RowType.POINT or RowType.INTERVAL, also of a file that doesn't say it: with
+// the time on the axis it is most often a recording, its rows are intervals,
+// else they are points. The same in BB3+ (dlog_file.h).
+export function getRowType(
+    xAxis: Pick<IDlogXAxis<unknown>, "dlogUnit" | "scaleType" | "rowType">
+) {
+    if (
+        xAxis.rowType == RowType.POINT ||
+        xAxis.rowType == RowType.INTERVAL
+    ) {
+        return xAxis.rowType;
+    }
+    return xAxis.dlogUnit == Unit.UNIT_SECOND &&
+        xAxis.scaleType == ScaleType.LINEAR
+        ? RowType.INTERVAL
+        : RowType.POINT;
 }
 
 export interface IDlogYAxis<UnitType> {
@@ -380,6 +410,8 @@ export function decodeDlog<UnitType>(
                 xAxis.step = readFloat(offset);
             } else if (fieldId === Fields.FIELD_ID_X_SCALE_TYPE) {
                 xAxis.scaleType = readUInt8(offset);
+            } else if (fieldId === Fields.FIELD_ID_X_ROW_TYPE) {
+                xAxis.rowType = readUInt8(offset);
             } else if (fieldId === Fields.FIELD_ID_X_RANGE_MIN) {
                 xAxis.range.min = readFloat(offset);
             } else if (fieldId === Fields.FIELD_ID_X_RANGE_MAX) {
@@ -521,7 +553,8 @@ export function decodeDlog<UnitType>(
             max: 1
         },
         label: "",
-        scaleType: ScaleType.LINEAR
+        scaleType: ScaleType.LINEAR,
+        rowType: RowType.UNKNOWN
     };
 
     let yAxisDefined = false;
@@ -789,6 +822,7 @@ export const EMPTY_DLOG: IDlog<IUnit> = {
         unit: TIME_UNIT,
         step: 1,
         scaleType: ScaleType.LINEAR,
+        rowType: RowType.UNKNOWN,
         range: {
             min: 0,
             max: 1

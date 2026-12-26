@@ -8,7 +8,11 @@ import { clipboard, nativeImage } from "electron";
 
 import * as notification from "eez-studio-ui/notification";
 
-import { ScaleType, Unit } from "instrument/window/waveform/dlog-file";
+import {
+    RowType,
+    ScaleType,
+    Unit
+} from "instrument/window/waveform/dlog-file";
 import type { DlogParameters } from "instrument/window/waveform/ui/dlog-writer";
 import { getTraceColumn } from "instrument/window/waveform/ui/dlog-view";
 import {
@@ -36,6 +40,7 @@ import {
     getXAxis,
     isLiveScopeModel
 } from "instrument/window/waveform/ui/scope-model";
+import type { LongestSamples } from "instrument/window/waveform/ui/sample-buffer";
 import {
     SpectrumResult,
     SpectrumWindow,
@@ -1149,7 +1154,7 @@ export class ScopeSpectrum {
         }
         const samples =
             buffer.period > 0
-                ? buffer.getNewestSamples(start, end, MAX_SPECTRUM_SAMPLES)
+                ? this.getSamples(buffer, start, end, MAX_SPECTRUM_SAMPLES)
                 : undefined;
         if (!samples) {
             this.setResult(
@@ -1201,6 +1206,7 @@ export class ScopeSpectrum {
                     const result = analysis.result;
                     if (result) {
                         result.samplesInWindow = samples.windowCount;
+                        result.samplesInPart = samples.partCount;
                         // the newest ones are used
                         this.analysed = {
                             trace,
@@ -1232,6 +1238,20 @@ export class ScopeSpectrum {
                     this.updateAnalysis(true);
                 }
             });
+    }
+
+    // Of a live trace the newest samples (the analysis takes the ones after the
+    // last gap), so that a gap leaves the window as the scope runs on, else of
+    // the longest part without a gap, as BB3+ does.
+    private getSamples(
+        buffer: ScopeBuffer,
+        start: number,
+        end: number,
+        maxCount: number
+    ): (Omit<LongestSamples, "partCount"> & { partCount?: number }) | undefined {
+        return this.model.isLive
+            ? buffer.getNewestSamples?.(start, end, maxCount)
+            : buffer.getLongestSamples(start, end, maxCount);
     }
 
     private setResult(
@@ -1445,7 +1465,8 @@ export class ScopeSpectrum {
         }
         const { trace, buffer, firstTime, period, count } = analysed;
         // (of a running scope they can be too old)
-        const samples = buffer.getNewestSamples(
+        const samples = this.getSamples(
+            buffer,
             firstTime - period / 2,
             firstTime + (count - 0.5) * period,
             count
@@ -1458,8 +1479,9 @@ export class ScopeSpectrum {
             comment: `Samples of ${trace.name}, ${formatRate(
                 Math.max(1, Math.round(1 / period))
             )}`,
-            startTime: firstTime,
+            startTime: this.getStartTime(firstTime, period),
             period,
+            rowType: this.model.rowType ?? RowType.INTERVAL,
             numRows: count,
             columns: [this.getDlogColumn(trace, samples.values)]
         });
@@ -1471,7 +1493,7 @@ export class ScopeSpectrum {
         if (!analysed || !result) {
             return;
         }
-        const { trace, firstTime } = analysed;
+        const { trace, firstTime, period } = analysed;
         const { rms, binWidth } = result;
         const comment = [
             `Spectrum of ${trace.name}`,
@@ -1482,8 +1504,9 @@ export class ScopeSpectrum {
             .join(", ");
         this.saveDlog!({
             comment,
-            startTime: firstTime,
+            startTime: this.getStartTime(firstTime, period),
             period: binWidth,
+            rowType: RowType.POINT,
             numRows: rms.length,
             xUnit: Unit.UNIT_HERTZ,
             yScaleType:
@@ -1492,6 +1515,12 @@ export class ScopeSpectrum {
                     : ScaleType.LINEAR,
             columns: [this.getDlogColumn(trace, rms)]
         });
+    }
+
+    // of the first sample
+    private getStartTime(firstTime: number, period: number) {
+        const { rowType = RowType.INTERVAL } = this.model;
+        return rowType == RowType.INTERVAL ? firstTime - period / 2 : firstTime;
     }
 
     private getDlogColumn(trace: ScopeTrace, values: Float32Array) {
@@ -2017,12 +2046,20 @@ function getNotes(state: SpectrumState) {
     if (result.warning) {
         notes.push(result.warning + ".");
     }
+    const { samplesInWindow, samplesInPart = samplesInWindow } = result;
     if (result.gap) {
         notes.push("A gap in the samples: only the samples after it.");
-    } else if (result.samplesUsed < result.samplesInWindow) {
+    } else if (samplesInPart < samplesInWindow) {
+        notes.push(
+            `Only the longest part without a gap: ${groupDigits(
+                samplesInPart
+            )} of ${groupDigits(samplesInWindow)} samples.`
+        );
+    }
+    if (!result.gap && result.samplesUsed < samplesInPart) {
         notes.push(
             `The newest ${groupDigits(result.samplesUsed)} of ${groupDigits(
-                result.samplesInWindow
+                samplesInPart
             )} samples.`
         );
     }

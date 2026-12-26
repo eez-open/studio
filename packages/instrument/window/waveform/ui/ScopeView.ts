@@ -8,6 +8,7 @@ import {
     log
 } from "instrument/window/history/activity-log";
 import {
+    RowType,
     Unit as DlogUnit,
     decodeDlog
 } from "instrument/window/waveform/dlog-file";
@@ -473,7 +474,6 @@ function drawPinSamples(
                 runStart = times[i];
             }
         } else if (!isNaN(runStart)) {
-            // (the last sample has no width)
             const x0 = timeToX(runStart);
             const x1 = timeToX(times[Math.min(i, n - 1)]);
             ctx.fillRect(x0, high, x1 - x0, low - high);
@@ -4510,6 +4510,7 @@ export class ScopeView {
                 this.scopeCanvas.bufferOf(trace, capture).getNewestTime(),
                 this.scopeCanvas.bufferOf(trace, capture).size,
                 this.scopeCanvas.bufferOf(trace, capture).revision,
+                this.scopeCanvas.bufferOf(trace, capture).statsRevision,
                 getStatsOptions(trace.measurements)
             ])
         ]);
@@ -4574,7 +4575,11 @@ export class ScopeView {
 
         const period = referenceBuffer.period;
         const count = samples.values.length;
-        const firstTime = referenceBuffer.getTime(samples.first);
+        // the middle of the first sample (the time of a sample of a bit field
+        // is its start)
+        const firstTime =
+            referenceBuffer.getTime(samples.first) +
+            (reference.bits ? period / 2 : 0);
         const channels = traces.map(trace =>
             trace == reference
                 ? samples.values
@@ -4602,6 +4607,7 @@ export class ScopeView {
             return;
         }
         const { traces, period, count, firstTime, channels } = samples;
+        const startTime = firstTime - period / 2;
 
         const columns: DlogColumn[] = [];
         const viewColumns: DlogViewColumn[] = [];
@@ -4643,7 +4649,7 @@ export class ScopeView {
 
         const view = getDlogView(model, viewColumns, {
             window: this.scopeCanvas.getTimeWindow(model.scopeShownCapture),
-            toPosition: time => time - firstTime
+            toPosition: time => time - startTime
         });
 
         const comment = `Scope, ${formatRate(
@@ -4651,8 +4657,9 @@ export class ScopeView {
         )}, ${formatTime(count * period)}`;
         this.saveDlog({
             comment,
-            startTime: firstTime,
+            startTime,
             period,
+            rowType: RowType.INTERVAL,
             numRows: count,
             columns: columns.map((column, i) => ({
                 ...column,

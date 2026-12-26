@@ -247,3 +247,41 @@ test("sample times: cleared, the samples are placed by their arrival again", () 
     const newest = a.getNewestTime();
     assert.ok(Number.isFinite(newest));
 });
+
+// The numbers of source A as the pins (pin 9: high for 256 samples, low for 256), beside the same samples as values.
+test("sample times: a pin has the state of a sample from its start to its end", () => {
+    for (const withTimes of [true, false]) {
+        const clock = new SampleClock();
+        const a = makeBuffer(clock);
+        const pins = makeBuffer(clock);
+        pins.setBitField(true);
+        for (const buffer of [a, pins]) {
+            feed(buffer, A, { sample: 0, time: 0 }, 2.5, { withTimes });
+            assert.equal(buffer.timed, withTimes);
+        }
+        const isNear = (time, expected) => assert.ok(Math.abs(time - expected) < 1e-9, `${time} ${expected}`);
+        const n = 1280; // the pin rises
+        isNear(pins.getTime(n), (a.getTime(n - 1) + a.getTime(n)) / 2);
+
+        // where the pin changes a marker reads the new state, as the nearest value does
+        const valueAt = (buffer, time, steps) => buffer.getSampleAt(time, steps).value;
+        for (const [part, sample] of [[0.01, n], [0.49, n], [0.99, n], [-0.01, n - 1], [-0.99, n - 1]]) {
+            const time = pins.getTime(n) + part * A.period;
+            assert.deepEqual([valueAt(pins, time, true), valueAt(a, time, false)], [sample, sample], `${part}`);
+        }
+
+        // the line of a trigger on the pin is on its edge, on the values it is between the two samples
+        const edge = pins.findCrossing(n - 100, true, 0.5, 8);
+        isNear(edge.time, pins.getTime(n));
+        assert.equal(edge.next, n + 1);
+        isNear(a.findCrossing(n - 100, true, n - 0.5, -1).time, edge.time);
+        const { times, values } = pins.getWindowBits(edge.time - 0.005, edge.time + 0.005, 1000);
+        isNear(times[values.indexOf(n)], edge.time);
+
+        // the newest sample goes on to its end
+        const newest = pins.getNewestTime();
+        const last = pins.getWindowBits(newest - 0.005, newest + 1, 1000);
+        isNear(last.times.at(-1), newest + A.period);
+        assert.ok(isNaN(last.values.at(-1)) && !isNaN(last.values.at(-2)));
+    }
+});

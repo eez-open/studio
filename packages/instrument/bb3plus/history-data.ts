@@ -4,8 +4,10 @@
 
 import {
     RECORD_VALUES,
-    type HistorySegment
+    type HistorySegment,
+    type HistoryStats
 } from "instrument/window/waveform/ui/history-buffer";
+import type { ScopeSample } from "instrument/window/waveform/ui/scope-model";
 
 // SENSe:HISTory:REQuest: the most points
 export const MAX_HISTORY_POINTS = 1000000;
@@ -273,4 +275,101 @@ export function parseRecordingColumns(text: string): RecordingColumn[] {
 // a time parameter: microseconds, as BB3+ keeps them
 export function formatHistoryTime(time: number) {
     return Math.max(0, time).toFixed(6);
+}
+
+// as exact as the times of the samples are
+export function formatExactHistoryTime(time: number) {
+    return Math.max(0, time).toFixed(7);
+}
+
+// SENSe:HISTory:SAMPle?: one point or none
+export function parseHistorySample(text: string): ScopeSample | undefined {
+    const [count, time, length, min, max, avg] =
+        parseScpiValues(text).map(parseFloat);
+    if (!(count > 0)) {
+        return undefined;
+    }
+    const sample = {
+        time: time + length / 2,
+        // (a bit field has no average)
+        value: isNaN(avg) ? max : avg
+    };
+    return min == max ? sample : { ...sample, min, max };
+}
+
+// the values of SENSe:HISTory:STATistics?, NaN for one that is not there
+const NUM_STATISTICS = 21;
+const STATISTICS_HEADER_SIZE = 7;
+
+export interface HistoryStatistics extends HistoryStats {
+    // of the request
+    id: number;
+    // the SCPI error, 0 if none
+    error: number;
+    // the ones that are only of samples (from the RMS on) come later
+    isPartial: boolean;
+}
+
+// payload of FRAME_HISTORY_STATISTICS, undefined if it is not valid
+export function parseHistoryStatistics(
+    payload: Buffer
+): HistoryStatistics | undefined {
+    if (payload.length != STATISTICS_HEADER_SIZE + NUM_STATISTICS * 8) {
+        return undefined;
+    }
+    const [
+        mean,
+        min,
+        max,
+        integral,
+        time,
+        count,
+        rms,
+        acRms,
+        top,
+        base,
+        amplitude,
+        overshoot,
+        undershoot,
+        frequency,
+        period,
+        riseTime,
+        fallTime,
+        positiveWidth,
+        negativeWidth,
+        positiveDuty,
+        negativeDuty
+    ] = Array.from({ length: NUM_STATISTICS }, (_, i) =>
+        payload.readDoubleLE(STATISTICS_HEADER_SIZE + i * 8)
+    );
+    return {
+        id: payload.readUInt32LE(0),
+        error: payload.readInt16LE(4),
+        isPartial: payload[6] != 0,
+        stats:
+            time > 0
+                ? {
+                      count,
+                      mean,
+                      integral,
+                      rms,
+                      acRms,
+                      min,
+                      max,
+                      top,
+                      base,
+                      amplitude,
+                      overshoot,
+                      undershoot,
+                      period,
+                      frequency,
+                      riseTime,
+                      fallTime,
+                      positiveWidth,
+                      negativeWidth,
+                      positiveDuty,
+                      negativeDuty
+                  }
+                : undefined
+    };
 }

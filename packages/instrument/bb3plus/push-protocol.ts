@@ -20,6 +20,7 @@ export const FRAME_SAMPLES_RANGE = 8;
 export const FRAME_DISPLAY = 9;
 export const FRAME_SAMPLES_TIME = 10;
 export const FRAME_HISTORY_DATA = 11;
+export const FRAME_HISTORY_STATISTICS = 12;
 
 // SUBScribe:FIELds interval limits, milliseconds
 export const MIN_FIELDS_INTERVAL = 10;

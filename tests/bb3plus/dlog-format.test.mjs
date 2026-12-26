@@ -389,7 +389,7 @@ test("the times of a chart with samples before its trigger are from the trigger,
     const model = new DlogChartModel(dlogBuf, true);
     const { start, end, ref } = model.getFullTimeWindow();
     assert.equal(start, -2);
-    assert.ok(Math.abs(end - 3.9) < 1e-5);
+    assert.ok(Math.abs(end - 4) < 1e-5);
     assert.equal(ref, 0);
     assert.equal(model.settings.scopeMarkerPositions.x1, -0.5);
     assert.equal(model.settings.scopeMarkerPositions.x2, 1);

@@ -193,7 +193,7 @@ export function showSpectrumHelp() {
         p(
             "The spectrum analyses one channel: the samples of the time window shown (the whole span, the part zoomed in to, or the window of the trigger shown), the newest ",
             MAX_SPECTRUM_SAMPLES.toLocaleString("en-US"),
-            " of them at most, the ones after the last gap. While the scope runs it is made again a few times a second, in the background (the scope draws on meanwhile), while it is stopped it stays."
+            " of them at most, without a gap: of the scope the ones after the last gap, of a DLOG file, a recording or the history the ones of the longest part without a gap (the measurements of the channel cards are of all the samples). While the scope runs it is made again a few times a second, in the background (the scope draws on meanwhile), while it is stopped it stays."
         ),
         p(
             "Open it with ",

@@ -13,7 +13,9 @@ import type { IStore } from "eez-studio-shared/store";
 import {
     Unit,
     DataType,
-    decodeDlog
+    RowType,
+    decodeDlog,
+    getRowType
 } from "instrument/window/waveform/dlog-file";
 import type { IDlogViewState } from "instrument/window/waveform/dlog-edits";
 import { WaveformFormat } from "instrument/window/waveform/waveform-format";
@@ -326,6 +328,7 @@ export function convertWaveformToDlog(
         comment: messageObj?.description || "",
         startTime,
         period,
+        rowType: RowType.POINT,
         numRows: values.length,
         columns: [column],
         viewState: rulersToViewState(messageObj?.rulers)
@@ -349,6 +352,7 @@ export function convertMultiWaveformToDlog(
         values: Float32Array | Float64Array;
         dataType: DataType;
         samplingRate: number;
+        rowType: RowType;
         unit: Unit;
         label: string;
         color?: string;
@@ -389,6 +393,7 @@ export function convertMultiWaveformToDlog(
                         values: vals,
                         dataType: DataType.DATA_TYPE_FLOAT,
                         samplingRate,
+                        rowType: getRowType(decoded.xAxis),
                         unit: yAxis.dlogUnit,
                         label:
                             link.label ||
@@ -428,6 +433,7 @@ export function convertMultiWaveformToDlog(
             values,
             dataType,
             samplingRate,
+            rowType: RowType.POINT,
             unit: studioUnitToDlogUnit(unitName),
             label: link.label || wfDef.label || capitalize(studioUnit.name),
             color: formatThemeColor(
@@ -489,6 +495,10 @@ export function convertMultiWaveformToDlog(
         comment: "",
         startTime,
         period,
+        // of the one with the longest rows
+        rowType: channels.reduce((slowest, channel) =>
+            channel.samplingRate < slowest.samplingRate ? channel : slowest
+        ).rowType,
         numRows,
         columns,
         viewState: !Array.isArray(messageObj)
@@ -567,6 +577,7 @@ export function convertPlotterToDlog(
         comment: "",
         startTime,
         period,
+        rowType: RowType.POINT,
         numRows,
         columns,
         viewState: rulersToViewState(messageObj?.rulers)

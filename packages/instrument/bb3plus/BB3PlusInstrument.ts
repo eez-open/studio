@@ -31,6 +31,7 @@ import {
     FRAME_DISPLAY,
     FRAME_SAMPLES_TIME,
     FRAME_HISTORY_DATA,
+    FRAME_HISTORY_STATISTICS,
     parseScpiDone,
     parseDropped,
     parseSamples,
@@ -91,7 +92,10 @@ import {
 } from "instrument/bb3plus/HistoryModel";
 import { RecordingModel } from "instrument/bb3plus/RecordingModel";
 import { RecordingsModel } from "instrument/bb3plus/RecordingsModel";
-import { parseHistoryData } from "instrument/bb3plus/history-data";
+import {
+    parseHistoryData,
+    parseHistoryStatistics
+} from "instrument/bb3plus/history-data";
 import { FileSortColumn, countLineFeeds } from "instrument/bb3plus/files-model";
 
 const DEFAULT_RATE = 10000;
@@ -1256,6 +1260,13 @@ export class BB3PlusInstrument implements LiveScopeModel {
             const data = parseHistoryData(payload);
             if (data) {
                 this.forEachHistory(model => model.onHistoryData(data));
+            }
+        } else if (type == FRAME_HISTORY_STATISTICS) {
+            const statistics = parseHistoryStatistics(payload);
+            if (statistics) {
+                this.forEachHistory(model =>
+                    model.onHistoryStatistics(statistics)
+                );
             }
         } else if (type == FRAME_DISPLAY) {
             this.display.apply(payload);

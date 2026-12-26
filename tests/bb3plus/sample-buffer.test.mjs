@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { SampleBuffer } from "../../packages/instrument/window/waveform/ui/sample-buffer.ts";
+import { SampleBuffer, measureParts } from "../../packages/instrument/window/waveform/ui/sample-buffer.ts";
 
 const PERIOD = 1e-3;
 
@@ -180,7 +180,11 @@ test("bit field: set after the samples came, the same columns", () => {
     after.setBitField(true);
     const tFrom = before.getOldestTime();
     const tTo = before.getNewestTime();
-    assert.deepEqual(after.getWindowBits(tFrom, tTo, 900), before.getWindowBits(tFrom, tTo, 900));
+    const { times, ...columns } = after.getWindowBits(tFrom, tTo, 900);
+    const { times: expectedTimes, ...expected } = before.getWindowBits(tFrom, tTo, 900);
+    assert.deepEqual(columns, expected);
+    assert.equal(times.length, expectedTimes.length);
+    assert.ok(times.every((time, i) => Math.abs(time - expectedTimes[i]) < 1e-9));
     assertColumns(after, tFrom, tTo, 900);
 });
 
@@ -290,4 +294,84 @@ test("measurements: a sine with a few samples in each period has no flat top", (
         assert.ok(stats.max - stats.top < 0.06 && stats.base - stats.min < 0.06, text);
         assert.ok(Math.abs(stats.positiveDuty - 50) < 1.5, text);
     }
+});
+
+// 50 samples each, from the first sample of high on
+const makeSquare = (count, low, high) => Float32Array.from({ length: count }, (_, i) => (Math.floor(i / 50) % 2 ? low : high));
+
+function assertNear(value, expected, tolerance = 1e-9) {
+    assert.ok(Math.abs(value - expected) <= tolerance, `${value} instead of ${expected}`);
+}
+
+test("measurements: of all parts, also over gaps and with other periods", () => {
+    const load = (values, period) => {
+        const buffer = new SampleBuffer();
+        buffer.load(values, period, 0, false);
+        return buffer.getMeasuredPart(-1, 1e9);
+    };
+    const options = { levels: true, edges: true };
+
+    // The second part is as long, but has only a tenth of the samples (as in analysis_test.cpp of BB3+).
+    let stats = measureParts([load(makeSquare(1000, 1, 3), 1e-4), load(new Float32Array(100).fill(5), 1e-3)], options);
+    assert.deepEqual([stats.count, stats.min, stats.max, stats.top], [1100, 1, 5, 5]);
+    assertNear(stats.mean, 3.5);
+    assertNear(stats.integral, 3.5 * 0.2);
+    assertNear(stats.rms, Math.sqrt((1 + 9 + 25 + 25) / 4));
+    assertNear(stats.acRms, Math.sqrt((1 + 9 + 25 + 25) / 4 - 3.5 * 3.5));
+    assertNear(stats.base, 1, 1e-2);
+
+    // the edges of all the parts, but not over a gap
+    const square = makeSquare(1000, 1, 3);
+    stats = measureParts([load(square, 1e-4), load(square, 1e-4), load(Float32Array.from([1, 1, 3, 3, 1, 1]), 1e-4)], options);
+    assert.equal(stats.count, 2006);
+    assertNear(stats.period, 100e-4);
+    assertNear(stats.positiveWidth, ((2 * 9 * 50 + 2) / 19) * 1e-4);
+    square[525] = NaN;
+    stats = measureParts([load(square, 1e-4)], options);
+    assert.equal(stats.count, 999);
+    assertNear(stats.period, 100e-4);
+    assertNear(stats.positiveWidth, 50e-4);
+
+    assert.equal(measureParts([], options), undefined);
+    assert.equal(load(new Float32Array(10).fill(NaN), 1), undefined);
+});
+
+test("the longest part without a gap", () => {
+    // 0 - 99, a gap of 10, 110 - 359, a gap of 40, 400 - 599 and 3 more parts as long as the longest one
+    const values = Float32Array.from({ length: 1700 }, (_, i) => i);
+    for (const [from, to] of [[100, 110], [360, 400], [600, 601], [851, 860], [1110, 1111], [1361, 1362]]) {
+        values.fill(NaN, from, to);
+    }
+    const check = (buffer, tFrom, tTo, maxCount, first, count, partCount, windowCount) => {
+        const samples = buffer.getLongestSamples(tFrom, tTo, maxCount);
+        assert.deepEqual([samples.values[0], samples.values.length, samples.partCount, samples.windowCount], [first, count, partCount, windowCount]);
+        assert.ok(samples.values.every((value, i) => value == first + i));
+        assert.equal(samples.period, 0.5);
+        assertNear(samples.firstTime, buffer.getOldestTime() + (first - firstKept) * 0.5, 1e-6);
+    };
+    let firstKept = 0;
+    const buffer = new SampleBuffer();
+    buffer.load(values, 0.5, 100, false);
+    const at = number => 100 + number * 0.5;
+    check(buffer, 0, at(598), 1000, 110, 250, 250, 100 + 250 + 199);
+    check(buffer, 0, at(598), 100, 260, 100, 250, 549);
+    // the first one of the same length
+    check(buffer, 0, at(850), 1000, 110, 250, 250, 100 + 250 + 200 + 250);
+    check(buffer, at(400), at(1360), 1000, 601, 250, 250, 200 + 3 * 250);
+    // the window ends in a part
+    check(buffer, at(50), at(150), 1000, 50, 50, 50, 50 + 41);
+    check(buffer, at(1300), at(1699), 1000, 1362, 338, 338, 61 + 338);
+    assert.equal(buffer.getLongestSamples(at(100), at(109), 10), undefined);
+    assert.equal(buffer.getLongestSamples(0, at(-1), 10), undefined);
+
+    // of a running scope: the ring of the samples has started again
+    const ring = new SampleBuffer();
+    ring.setSpan(400);
+    for (let i = 0; i < 1700; i += 100) {
+        ring.add(1, i, 0.5, values.subarray(i, i + 100), 100 + i * 0.5);
+    }
+    assert.ok(ring.size < 1000 && ring.size > 700, `${ring.size}`);
+    firstKept = 1700 - ring.size;
+    check(ring, -1e9, 1e9, 1000, 1362, 338, 338, values.slice(firstKept).filter(value => !isNaN(value)).length);
+    check(ring, -1e9, 1e9, 10, 1690, 10, 338, values.slice(firstKept).filter(value => !isNaN(value)).length);
 });

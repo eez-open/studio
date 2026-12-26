@@ -39,7 +39,7 @@ interface Measurement {
     label: string;
     title: string;
     group: "values" | "time";
-    needs: "basic" | "levels" | "edges";
+    needs: "basic" | "rms" | "levels" | "edges";
     unit: "trace" | "percent" | "time" | "frequency" | "integral";
     value: (stats: SampleStats) => number;
 }
@@ -70,7 +70,7 @@ export const MEASUREMENTS: Measurement[] = [
         label: "RMS",
         title: "The root mean square of the samples shown",
         group: "values",
-        needs: "basic",
+        needs: "rms",
         unit: "trace",
         value: stats => stats.rms
     },
@@ -79,7 +79,7 @@ export const MEASUREMENTS: Measurement[] = [
         label: "AC RMS",
         title: "The RMS of the samples shown minus their mean (the standard deviation): the ripple and the noise",
         group: "values",
-        needs: "basic",
+        needs: "rms",
         unit: "trace",
         value: stats => stats.acRms
     },
@@ -250,6 +250,7 @@ export function getMeasurement(kind: MeasurementKind) {
 export function getStatsOptions(kinds: MeasurementKind[]): StatsOptions {
     const needs = kinds.map(kind => getMeasurement(kind).needs);
     return {
+        rms: needs.includes("rms"),
         levels: needs.includes("levels"),
         edges: needs.includes("edges")
     };

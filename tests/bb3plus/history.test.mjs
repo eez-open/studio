@@ -1,6 +1,7 @@
 // Tests of the field history of BB3+ in the Scope view: what BB3+ answers
 // (packages/instrument/bb3plus/history-data.ts), the values of a trace
-// (packages/instrument/window/waveform/ui/history-buffer.ts), the date axis
+// (packages/instrument/window/waveform/ui/history-buffer.ts), what BB3+ reads
+// for it (packages/instrument/bb3plus/history-reader.ts), the date axis
 // (date-axis.ts) and the model with a BB3+ made here (HistoryModel.ts), run
 // as TypeScript by Node 23.6+:
 //     node --test "tests/bb3plus/*.test.mjs"
@@ -27,15 +28,18 @@ registerHooks({
 const UI = "../../packages/instrument/window/waveform/ui/";
 const { HistoryBuffer, cutSegments } = await import(UI + "history-buffer.ts");
 const { getDateTicks, formatDateTime, formatDuration } = await import(UI + "date-axis.ts");
-const { parseHistoryData, parseHistoryCatalog, parseHistoryEvents, parseRecordingColumns, parseRecordings, parseScpiValues } = await import(
+const { parseHistoryData, parseHistoryStatistics, parseHistoryCatalog, parseHistoryEvents, parseRecordingColumns, parseRecordings, parseScpiValues } = await import(
     "../../packages/instrument/bb3plus/history-data.ts"
 );
 const { HistoryModel } = await import("../../packages/instrument/bb3plus/HistoryModel.ts");
+const { HistoryReader } = await import("../../packages/instrument/bb3plus/history-reader.ts");
 const { RecordingModel } = await import("../../packages/instrument/bb3plus/RecordingModel.ts");
 const { RecordingsModel, canOpen, canSave } = await import("../../packages/instrument/bb3plus/RecordingsModel.ts");
 const { encodeEditFields } = await import("../../packages/instrument/window/waveform/dlog-edits.ts");
 
 const T0 = 1790000000;
+
+const wait = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
 
 function samples(time, period, values) {
     return { time, period, count: values.length, samples: true, values: Float32Array.from(values) };
@@ -72,6 +76,33 @@ test("history data: the frame", () => {
     });
     for (let length = 0; length < frame.length; length++) {
         assert.equal(parseHistoryData(frame.subarray(0, length)), undefined);
+    }
+});
+
+test("history data: the frame of the measurements", () => {
+    const makeFrame = (error, isPartial, values) => {
+        const frame = Buffer.alloc(7 + 21 * 8);
+        frame.writeUInt32LE(4000000000, 0);
+        frame.writeInt16LE(error, 4);
+        frame[6] = isPartial;
+        values.forEach((value, i) => frame.writeDoubleLE(value, 7 + i * 8));
+        return frame;
+    };
+    const values = Array.from({ length: 21 }, (_, i) => i + 0.5);
+    const frame = makeFrame(0, 0, values);
+    const { stats, ...rest } = parseHistoryStatistics(frame);
+    assert.deepEqual(rest, { id: 4000000000, error: 0, isPartial: false });
+    assert.deepEqual(
+        ["mean", "min", "max", "integral", "count", "rms", "acRms", "top", "base", "amplitude", "overshoot", "undershoot", "frequency", "period", "riseTime",
+            "fallTime", "positiveWidth", "negativeWidth", "positiveDuty", "negativeDuty"].map(name => stats[name]),
+        [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map(i => values[i])
+    );
+    assert.equal(parseHistoryStatistics(makeFrame(0, 1, values)).isPartial, true);
+    // the time without values
+    values[4] = 0;
+    assert.deepEqual(parseHistoryStatistics(makeFrame(-250, 0, values)), { id: 4000000000, error: -250, isPartial: false, stats: undefined });
+    for (let length = 0; length < frame.length; length++) {
+        assert.equal(parseHistoryStatistics(frame.subarray(0, length)), undefined);
     }
 });
 
@@ -117,13 +148,13 @@ test("history buffer: segments of samples without a gap are one", () => {
     assert.ok(Math.abs(stats.frequency - 10) < 0.01, `${stats.frequency}`);
     assert.ok(Math.abs(stats.rms - Math.SQRT1_2) < 1e-3);
     assert.equal(buffer.isSummary(T0, T0 + 3), false);
-    assert.equal(buffer.getNewestSamples(T0, T0 + 4, 1e6).values.length, 3000);
+    assert.equal(buffer.getLongestSamples(T0, T0 + 4, 1e6).values.length, 3000);
 
-    // with a gap: no edges, the rest is right
+    // with a gap: the edges of both parts
     const gap = new HistoryBuffer([samples(T0, 1e-3, sine(0, 1000)), samples(T0 + 2, 1e-3, sine(0, 1000))]);
     const gapStats = gap.getStats(T0, T0 + 4, { levels: true, edges: true });
     assert.equal(gapStats.count, 2000);
-    assert.ok(isNaN(gapStats.frequency));
+    assert.ok(Math.abs(gapStats.frequency - 10) < 0.01, `${gapStats.frequency}`);
     assert.ok(Math.abs(gapStats.rms - Math.SQRT1_2) < 1e-3);
     const line = gap.getWindowPoints(T0, T0 + 4, 5000);
     assert.equal(line.envelope, false);
@@ -131,12 +162,29 @@ test("history buffer: segments of samples without a gap are one", () => {
     assert.equal(line.values.length, 2001);
 });
 
-test("history buffer: the period of the newest samples, with another rate before them", () => {
-    const buffer = new HistoryBuffer([samples(T0, 1e-3, new Array(1000).fill(1)), samples(T0 + 1, 1e-2, new Array(50).fill(2))]);
+test("history buffer: the longest part without a gap, another rate is another part", () => {
+    const buffer = new HistoryBuffer([
+        samples(T0, 1e-3, new Array(1000).fill(1)),
+        samples(T0 + 1, 1e-2, [...new Array(50).fill(2), NaN, ...new Array(149).fill(3)])
+    ]);
     assert.equal(buffer.period, 1e-3);
-    const newest = buffer.getNewestSamples(T0, T0 + 2, 1e6);
-    assert.deepEqual([newest.values.length, newest.firstTime, newest.period], [50, T0 + 1.005, 1e-2]);
-    assert.equal(buffer.getNewestSamples(T0, T0 + 0.5, 1e6).period, 1e-3);
+    const get = (from, to, maxCount = 1e6) => {
+        const { values, firstTime, period, partCount, windowCount } = buffer.getLongestSamples(T0 + from, T0 + to, maxCount);
+        assert.ok(values.every(value => value == values[0]));
+        return [values[0], values.length, +(firstTime - T0).toFixed(6), period, partCount, windowCount];
+    };
+    assert.deepEqual(get(0, 3), [1, 1000, 0.0005, 1e-3, 1000, 1199]);
+    assert.deepEqual(get(0, 3, 10), [1, 10, 0.9905, 1e-3, 1000, 1199]);
+    assert.deepEqual(get(0.9, 3), [3, 149, 1.515, 1e-2, 149, 100 + 199]);
+    assert.deepEqual(get(0.99, 1.7), [2, 50, 1.005, 1e-2, 50, 10 + 69]);
+    assert.equal(buffer.getLongestSamples(T0 + 1.501, T0 + 1.509, 10), undefined);
+    assert.equal(buffer.getLongestSamples(T0 + 5, T0 + 6, 10), undefined);
+
+    // A sample counts as long as it is.
+    const stats = buffer.getStats(T0, T0 + 3, { rms: true });
+    assert.equal(stats.count, 1199);
+    assert.ok(Math.abs(stats.mean - (1 + 0.5 * 2 + 1.49 * 3) / 2.99) < 1e-6, `${stats.mean}`);
+    assert.ok(Math.abs(stats.rms - Math.sqrt((1 + 0.5 * 4 + 1.49 * 9) / 2.99)) < 1e-6, `${stats.rms}`);
 });
 
 test("history buffer: records", () => {
@@ -158,7 +206,7 @@ test("history buffer: records", () => {
     assert.deepEqual(buffer.getSampleAt(T0 + 1.2, false), { time: T0 + 1.5, value: 5, min: 0, max: 8 });
     assert.equal(buffer.getSampleAt(T0 + 2.5, false), undefined);
     assert.equal(buffer.isSummary(T0, T0 + 4), true);
-    assert.equal(buffer.getNewestSamples(T0, T0 + 4, 100), undefined);
+    assert.equal(buffer.getLongestSamples(T0, T0 + 4, 100), undefined);
     assert.deepEqual(buffer.getResolution(T0, T0 + 4), { period: 1, shortest: 1, samples: false });
 });
 
@@ -204,6 +252,264 @@ test("history buffer: cut", () => {
     assert.deepEqual(cutSegments(segments, T0 + 3), [segments[0], records(T0 + 2, 1, [[1, 1, 1, 1]])]);
     assert.deepEqual(cutSegments(segments, T0 + 1), [samples(T0, 0.5, [1, 2])]);
     assert.deepEqual(cutSegments(segments, T0), []);
+});
+
+////////////////////////////////////////////////////////////////////////////////
+
+// of FRAME_HISTORY_STATISTICS
+const statsValues = (mean, { rms = NaN, time = 10 } = {}) => [mean, mean - 1, mean + 1, mean * 10, time, isNaN(rms) ? NaN : 100, rms, ...new Array(14).fill(NaN)];
+
+function makeStatistics(id, values, { error = 0, isPartial = false } = {}) {
+    const frame = Buffer.alloc(7 + 21 * 8);
+    frame.writeUInt32LE(id, 0);
+    frame.writeInt16LE(error, 4);
+    frame[6] = isPartial;
+    values.forEach((value, i) => frame.writeDoubleLE(value, 7 + i * 8));
+    return parseHistoryStatistics(frame);
+}
+
+function createReader(answers = {}) {
+    const bb3 = {
+        isPushConnected: true,
+        newest: T0 + 1000,
+        commands: [],
+        errors: [],
+        drawn: 0,
+        // of the measurements
+        isFollowing: false,
+        requests: [],
+        aborted: [],
+        getAnswer: values => makeStatistics(bb3.requests.at(-1).id, values),
+        // to the newest request
+        answer: (values, options, id = bb3.requests.at(-1).id) => reader.onStatistics(makeStatistics(id, values, options)),
+        async sendCommand(command) {
+            const [, number, name, parameters] = command.match(/^(\d+) (\S+) (.*)$/) ?? [];
+            if (number) {
+                this.requests.push({ id: Number(number), command: `${name} ${parameters}` });
+                return { output: "", errors: this.errors };
+            }
+            if (command.startsWith("SENSe:HISTory:REQuest:STATistics:ABORt ")) {
+                this.aborted.push(Number(command.split(" ")[1]));
+                return { output: "", errors: [] };
+            }
+            this.commands.push(command);
+            await wait(5);
+            const query = command.split(" ")[0];
+            return { output: this.errors.length ? "" : answers[query](command.split(",").map(Number)), errors: this.errors };
+        }
+    };
+    const reader = new HistoryReader(bb3, {
+        getSampleCommand: () => 'SAMPle "a","u"',
+        getStatisticsCommand: id => `${id} STATistics "a","u"`,
+        getNewestTime: () => bb3.newest,
+        isFollowing: () => bb3.isFollowing,
+        onSample: () => bb3.drawn++
+    });
+    return { bb3, reader };
+}
+
+test("history reader: the sample at a time", async () => {
+    // a sample of 10 ms each second, nothing before T0
+    const { bb3, reader } = createReader({
+        SAMPle: ([, , time]) => (time < T0 ? "0\n" : `1,${Math.floor(time)},0.01,${time - T0},${time - T0},${time - T0},0.01\n`)
+    });
+    const buffer = new HistoryBuffer([records(T0 - 100, 10, new Array(110).fill([1, 3, 2, 10])), samples(T0 + 1000, 0.5, [4, 5])], false, reader);
+
+    // until it comes: the average there
+    assert.deepEqual(buffer.getSampleAt(T0 + 5.25, false), { time: T0 + 5.25, value: 2 });
+    assert.deepEqual(buffer.getSampleAt(T0 + 7.25, false), { time: T0 + 7.25, value: 2 });
+    await wait();
+    // one at a time, the other one when it is drawn again
+    assert.deepEqual(bb3.commands, [`SAMPle "a","u",${T0 + 5}.2500000`]);
+    assert.equal(bb3.drawn, 1);
+    assert.deepEqual(buffer.getSampleAt(T0 + 5.25, false), { time: T0 + 5.005, value: 5.25 });
+    buffer.getSampleAt(T0 + 7.25, false);
+    buffer.getSampleAt(T0 - 20, false);
+    await wait();
+    buffer.getSampleAt(T0 - 20, false);
+    await wait();
+    assert.equal(buffer.getSampleAt(T0 + 7.25, false).value, 7.25);
+    assert.equal(buffer.getSampleAt(T0 - 20, false), undefined);
+    assert.equal(bb3.commands.length, 3);
+
+    // a sample that is loaded, the values of the spectrum, and where nothing is recorded: not asked for
+    assert.deepEqual(buffer.getSampleAt(T0 + 1000.6, false), { time: T0 + 1000.75, value: 5 });
+    assert.ok(isNaN(buffer.getValuesAt(T0 + 300, 1, 1, false)[0]));
+    assert.equal(buffer.getSampleAt(T0 - 200, false), undefined);
+    assert.equal(bb3.commands.length, 3);
+
+    // only the ones of the last minute can change, they are shown until they are read again
+    buffer.getSampleAt(T0 + 990, false);
+    await wait();
+    reader.onNewValues();
+    assert.equal(buffer.getSampleAt(T0 + 5.25, false).value, 5.25);
+    assert.equal(bb3.commands.length, 4);
+    assert.equal(buffer.getSampleAt(T0 + 990, false).value, 990);
+    assert.equal(bb3.commands.length, 5);
+    await wait();
+    buffer.getSampleAt(T0 + 990, false);
+    assert.equal(bb3.commands.length, 5);
+
+    // the last 16 are kept
+    for (let i = 0; i < 20; i++) {
+        buffer.getSampleAt(T0 + 100 + i, false);
+        await wait(10);
+    }
+    assert.equal(bb3.commands.length, 25);
+    buffer.getSampleAt(T0 + 119, false);
+    assert.equal(bb3.commands.length, 25);
+    assert.deepEqual(buffer.getSampleAt(T0 + 5.25, false), { time: T0 + 5.25, value: 2 });
+    await wait();
+
+    // not connected, or an error: the record
+    bb3.isPushConnected = false;
+    assert.deepEqual(buffer.getSampleAt(T0 + 200, false), { time: T0 + 205, value: 2, min: 1, max: 3 });
+    bb3.isPushConnected = true;
+    bb3.errors = [-250];
+    const { length } = bb3.commands;
+    buffer.getSampleAt(T0 + 200, false);
+    await wait();
+    assert.deepEqual(buffer.getSampleAt(T0 + 200, false), { time: T0 + 205, value: 2, min: 1, max: 3 });
+    assert.equal(bb3.commands.length, length + 1);
+});
+
+test("history reader: a second without detail, a bit field", async () => {
+    const { reader } = createReader({ SAMPle: ([, , time]) => `1,${Math.floor(time)},1,1,7,4,1\n` });
+    const buffer = new HistoryBuffer([records(T0, 10, [[0, 9, 4, 10]])], false, reader);
+    buffer.getSampleAt(T0 + 2.25, false);
+    await wait();
+    assert.deepEqual(buffer.getSampleAt(T0 + 2.25, false), { time: T0 + 2.5, value: 4, min: 1, max: 7 });
+
+    const { reader: bitReader } = createReader({ SAMPle: ([, , time]) => (time < T0 + 5 ? `1,${time},0.01,2,2,nan,0.01\n` : `1,${Math.floor(time)},1,2,3,nan,1\n`) });
+    const bits = new HistoryBuffer([records(T0, 10, [[2, 3, NaN, 10]])], true, bitReader);
+    // the pin 1 changes somewhere in the record
+    assert.deepEqual(bits.getSampleAt(T0 + 2, true), { time: T0 + 5, value: 3, min: 2, max: 3 });
+    await wait();
+    assert.deepEqual(bits.getSampleAt(T0 + 2, true), { time: T0 + 2.005, value: 2 });
+    bits.getSampleAt(T0 + 6, true);
+    await wait();
+    assert.deepEqual(bits.getSampleAt(T0 + 6, true), { time: T0 + 6.5, value: 3, min: 2, max: 3 });
+});
+
+test("history reader: the measurements", async () => {
+    const { bb3, reader } = createReader();
+    const buffer = new HistoryBuffer([records(T0 - 100, 10, new Array(110).fill([1, 3, 2, 10]))], false, reader);
+
+    // what is loaded, until they come
+    assert.equal(buffer.getStats(T0 + 10, T0 + 20.5).mean, 2);
+    assert.equal(buffer.statsRevision, 0);
+    // the last one of the ones asked for meanwhile, when the first answer is there
+    buffer.getStats(T0 + 11, T0 + 20.5);
+    buffer.getStats(T0 + 12, T0 + 20.5, { edges: true });
+    assert.equal(bb3.requests.length, 1);
+    bb3.answer(statsValues(10));
+    assert.equal(buffer.statsRevision, 1);
+    assert.equal(buffer.getStats(T0 + 12, T0 + 20.5, { edges: true }).mean, 10, "the ones before");
+    // not of this reader
+    reader.onStatistics({ ...bb3.getAnswer(statsValues(99)), id: 0 });
+    bb3.answer(statsValues(12, { rms: 12.5 }));
+    assert.equal(buffer.statsRevision, 2);
+    const stats = buffer.getStats(T0 + 12, T0 + 20.5, { edges: true });
+    assert.deepEqual([stats.mean, stats.min, stats.max, stats.integral, stats.count, stats.rms, stats.frequency], [12, 11, 13, 120, 100, 12.5, NaN]);
+    assert.deepEqual(bb3.requests.map(({ command }) => command), [
+        `STATistics "a","u",${T0 + 10}.0000000,${T0 + 20}.5000000,OFF`,
+        `STATistics "a","u",${T0 + 12}.0000000,${T0 + 20}.5000000,ON`
+    ]);
+    // nothing is there
+    buffer.getStats(T0 - 50, T0 + 1);
+    bb3.answer(statsValues(NaN, { time: 0 }));
+    assert.equal(buffer.getStats(T0 - 50, T0 + 1), undefined);
+    assert.equal(bb3.requests.length, 3);
+    // another part of it is loaded, or nothing
+    const loaded = new HistoryBuffer(buffer.segments, false, reader);
+    loaded.getStats(T0 - 50, T0 + 1);
+    new HistoryBuffer([], false, reader).getStats(T0 - 50, T0 + 1);
+    await wait();
+    assert.equal(bb3.requests.length, 4);
+    bb3.answer(statsValues(1));
+
+    // an error: what is loaded, not asked for again at once
+    loaded.getStats(T0 + 30, T0 + 40);
+    loaded.getStats(T0 + 31, T0 + 40);
+    bb3.answer(statsValues(NaN), { error: -250 });
+    assert.equal(loaded.getStats(T0 + 30, T0 + 40).mean, 2);
+    assert.equal(bb3.requests.length, 5);
+    // connected again
+    const { statsRevision } = loaded;
+    reader.onConnected();
+    assert.ok(loaded.statsRevision > statsRevision);
+    // an error of the command
+    bb3.errors = [-113];
+    loaded.getStats(T0 + 30, T0 + 40);
+    await wait();
+    bb3.errors = [];
+    assert.equal(loaded.getStats(T0 + 30, T0 + 40).mean, 2);
+    assert.equal(bb3.requests.length, 6);
+    // the connection is lost before the answer
+    reader.onConnected();
+    loaded.getStats(T0 + 31, T0 + 40);
+    reader.onConnected();
+    loaded.getStats(T0 + 30, T0 + 40);
+    bb3.answer(statsValues(30));
+    assert.equal(loaded.getStats(T0 + 30, T0 + 40).mean, 30);
+    assert.deepEqual(bb3.aborted, []);
+});
+
+test("history reader: the measurements of a lot of samples come in two parts", async () => {
+    const { bb3, reader } = createReader();
+    const load = () => new HistoryBuffer([records(T0, 10, new Array(110).fill([1, 3, 2, 10]))], false, reader);
+    let buffer = load();
+    const getStats = (from, to) => {
+        const { mean, rms } = buffer.getStats(T0 + from, T0 + to, { rms: true });
+        return [mean, rms];
+    };
+
+    getStats(10, 20);
+    bb3.answer(statsValues(10), { isPartial: true });
+    assert.deepEqual(getStats(10, 20), [10, NaN]);
+    // the same time with newer values: when it is finished
+    buffer = load();
+    assert.deepEqual(getStats(10, 20), [10, NaN]);
+    assert.equal(bb3.requests.length, 1);
+    await wait();
+    bb3.answer(statsValues(10, { rms: 11 }));
+    assert.deepEqual(getStats(10, 20), [10, 11]);
+    // (BB3+ has as much time for the rest)
+    assert.equal(bb3.requests.length, 1);
+    await wait(60);
+    assert.equal(bb3.requests.length, 2);
+    assert.deepEqual(bb3.aborted, []);
+
+    // until the RMS comes it is the one before; another time: the one before is not finished
+    bb3.answer(statsValues(12), { isPartial: true });
+    assert.deepEqual(getStats(10, 20), [12, 11]);
+    getStats(10, 30);
+    assert.deepEqual([bb3.requests.length, bb3.aborted], [3, [bb3.requests[1].id]]);
+    // too late
+    bb3.answer(statsValues(99), {}, bb3.requests[1].id);
+    assert.deepEqual(getStats(10, 30), [12, 11]);
+    bb3.answer(statsValues(20), { isPartial: true });
+    assert.deepEqual(getStats(10, 30), [20, NaN]);
+    bb3.answer(statsValues(20, { rms: 21 }));
+    assert.deepEqual(getStats(10, 30), [20, 21]);
+
+    // the time shown moves: each one is finished, until then the RMS is the one before
+    bb3.isFollowing = true;
+    getStats(11, 31);
+    await wait(60);
+    bb3.answer(statsValues(21), { isPartial: true });
+    assert.deepEqual(getStats(11, 31), [21, 21]);
+    assert.deepEqual(getStats(12, 32), [21, 21]);
+    assert.equal(bb3.requests.length, 4);
+    bb3.answer(statsValues(21, { rms: 22 }));
+    assert.deepEqual(getStats(12, 32), [21, 22]);
+
+    // not needed any more
+    await wait(60);
+    assert.equal(bb3.requests.length, 5);
+    reader.abortRequest();
+    reader.abortRequest();
+    assert.deepEqual(bb3.aborted, [bb3.requests[1].id, bb3.requests[4].id]);
 });
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -262,6 +568,8 @@ class FakeBB3Plus {
     events = [];
     protectedRanges = [];
     commands = [];
+    // SAMPle?, REQuest:STATistics without its id
+    queries = [];
     exports = [];
     files = {
         exportHistory: (request, onProgress) => {
@@ -327,6 +635,26 @@ class FakeBB3Plus {
         if (name == "SENSe:HISTory:RECording:FIELds?") {
             return { output: [this.columns.length, ...this.columns].join(","), errors: [] };
         }
+        const isRecording = name.startsWith("SENSe:HISTory:RECording:");
+        const query = name.split(":").at(-1);
+        if (query == "SAMPle?" || query == "STATistics") {
+            const id = query == "STATistics" ? Number(params.shift()) : undefined;
+            this.queries.push(command.replace(/STATistics \d+,/, "STATistics "));
+            const times = params.slice(isRecording ? 3 : 2).map(Number);
+            if (query == "SAMPle?") {
+                const second = Math.floor(times[0]);
+                const value = second - T0;
+                return { output: `1,${second},1,${value},${value},${value},1`, errors: [] };
+            }
+            // the seconds with their middle in the time range
+            const first = Math.max(Math.ceil(times[0] - 0.5), T0);
+            const last = Math.min(Math.floor(times[1] - 0.5), this.newest - 1);
+            const mean = (first + last) / 2 - T0;
+            const count = last - first + 1;
+            const values = [mean, first - T0, last - T0, mean * count, count, count, ...new Array(15).fill(NaN)];
+            setTimeout(() => this.model.onHistoryStatistics(makeStatistics(id, values)));
+            return { output: "", errors: [] };
+        }
         if (name == "SENSe:HISTory:RECording:REQuest") {
             // the id of the recording
             params.splice(1, 1);
@@ -371,7 +699,12 @@ class FakeBB3Plus {
     }
 }
 
-const wait = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
+// what BB3+ measured
+async function getStats(buffer, start, end, options) {
+    buffer.getStats(start, end, options);
+    await wait();
+    return buffer.getStats(start, end, options);
+}
 
 test("history model: the fields of the live view, loaded once per window", async () => {
     const bb3 = new FakeBB3Plus();
@@ -392,13 +725,19 @@ test("history model: the fields of the live view, loaded once per window", async
     await wait();
     assert.equal(bb3.requests.length, 2);
     assert.deepEqual(model.getTimeWindow(), { start: T0 + 5000, end: T0 + 5600 });
-    const stats = model.traces[0].buffer.getStats(T0 + 5000, T0 + 5599.5);
+    const stats = await getStats(model.traces[0].buffer, T0 + 5000, T0 + 5599.5);
     assert.deepEqual([stats.min, stats.max], [5000, 5599]);
+    assert.deepEqual(bb3.queries, [`SENSe:HISTory:REQuest:STATistics "DCP405+-1","u.mon",${T0 + 5000}.0000000,${T0 + 5599}.5000000,OFF`]);
 
     // all of the history, then zoomed in: finer
     model.setRange(undefined);
     await wait();
     assert.ok(model.getResolution().period > 1);
+    // the second at a cursor, not a record of more of them
+    assert.notEqual(model.traces[0].buffer.getSampleAt(T0 + 4321.25, false).value, 4321);
+    await wait();
+    assert.deepEqual(model.traces[0].buffer.getSampleAt(T0 + 4321.25, false), { time: T0 + 4321.5, value: 4321 });
+    assert.equal(bb3.queries.at(-1), `SENSe:HISTory:SAMPle? "DCP405+-1","u.mon",${T0 + 4321}.2500000`);
     model.setScopeView(1000, T0 + 50000);
     await wait();
     assert.deepEqual(model.getResolution(), { period: 1, shortest: 1, samples: false });
@@ -418,7 +757,7 @@ test("history model: follows the newest values, only they are loaded", async () 
     const { start, end } = model.getTimeWindow();
     assert.equal(end, T0 + 100005);
     const buffer = model.traces[0].buffer;
-    const stats = buffer.getStats(start, end);
+    const stats = await getStats(buffer, start, end);
     assert.deepEqual([stats.count, stats.min, stats.max], [100, 99905, 100004]);
     model.setShown(false);
 });
@@ -585,6 +924,13 @@ test("recording model: its time and its fields", async () => {
         // each field once, with its own command, not more than there is
         assert.equal(bb3.requests.length, 2);
         assert.match(bb3.requests[0].command, /^SENSe:HISTory:RECording:REQuest \d+,7,"DCP405\+-1","u\.mon",1790001000\.000000,1790001100\.000000,/);
+        const { buffer } = model.traces[0];
+        await getStats(buffer, T0 + 1010, T0 + 1020, { rms: true });
+        assert.equal(bb3.queries.at(-1), `SENSe:HISTory:RECording:REQuest:STATistics 7,"DCP405+-1","u.mon",${T0 + 1010}.0000000,${T0 + 1020}.0000000,ON`);
+        buffer.getSampleAt(T0 + 1010.5, false);
+        assert.equal(bb3.queries.at(-1), `SENSe:HISTory:RECording:SAMPle? 7,"DCP405+-1","u.mon",${T0 + 1010}.5000000`);
+        await wait();
+        assert.deepEqual(buffer.getSampleAt(T0 + 1010.5, false), { time: T0 + 1010.5, value: 1010 });
         assert.deepEqual(model.events.map(event => event.time - T0), [1000, 1050]);
         assert.ok(bb3.eventQueries.every(([from, to]) => from >= T0 + 1000 && to <= T0 + 1100));
         // not to the events around it

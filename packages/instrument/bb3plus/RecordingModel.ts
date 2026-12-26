@@ -164,6 +164,14 @@ export class RecordingModel extends HistoryModel {
         return `SENSe:HISTory:RECording:REQuest ${id},${this.id}`;
     }
 
+    protected getSampleCommand() {
+        return `SENSe:HISTory:RECording:SAMPle? ${this.id},`;
+    }
+
+    protected getStatisticsCommand(id: number) {
+        return `SENSe:HISTory:RECording:REQuest:STATistics ${id},${this.id},`;
+    }
+
     getFullTimeWindow(): ScopeFullTimeWindow {
         const start = this.oldest;
         return {

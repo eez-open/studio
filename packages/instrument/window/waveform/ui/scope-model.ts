@@ -2,8 +2,10 @@
 // implemented by live instrument scope models (LiveScopeModel), DLOG
 // recordings (DlogChartModel) and the history of BB3+ (HistoryModel).
 
+import type { RowType } from "instrument/window/waveform/dlog-file";
 import type {
     BitPoints,
+    LongestSamples,
     SampleStats,
     StatsOptions
 } from "instrument/window/waveform/ui/sample-buffer";
@@ -191,6 +193,8 @@ export interface ScopeBuffer {
     readonly period: number;
     // another number: other values, also with the same times
     readonly revision?: number;
+    // another number: other measurements (getStats) of the same values
+    readonly statsRevision?: number;
     getOldestTime(): number;
     getNewestTime(): number;
     getWindowPoints(
@@ -209,7 +213,14 @@ export interface ScopeBuffer {
         tTo: number,
         options?: StatsOptions
     ): SampleStats | undefined;
-    getNewestSamples(
+    // for the spectrum
+    getLongestSamples(
+        tFrom: number,
+        tTo: number,
+        maxCount: number
+    ): LongestSamples | undefined;
+    // of a live trace: they can have a gap (NaN)
+    getNewestSamples?(
         tFrom: number,
         tTo: number,
         maxCount: number
@@ -320,6 +331,9 @@ export interface ScopeModel {
     readonly xAxis?: ScopeXAxis;
     // the scales of the values are logarithmic
     readonly isLogarithmicY?: boolean;
+    // Of a DLOG file, else a sample is over its period (RowType.INTERVAL): its
+    // value is at the middle of it, a bit from its start to its end.
+    readonly rowType?: RowType;
     // what is saved goes to its history
     readonly instrument?: { id: string };
 
@@ -571,20 +585,26 @@ export function getXAxis(model: ScopeModel): ScopeXAxis {
     return model.xAxis ?? { unit: "s", isTime: true, isLogarithmic: false };
 }
 
+// the time between the X markers is measured
+export function isMeasuringMarkers({ settings }: ScopeModel) {
+    const { x1, x2 } = settings.scopeMarkerPositions;
+    return (
+        settings.scopeMeasureMarkers &&
+        settings.scopeMarkersX &&
+        isFinite(x1) &&
+        isFinite(x2) &&
+        x1 != x2
+    );
+}
+
 // The part of the time window (its times are of the samples, ref is the 0 of the
 // markers) that is measured and analysed.
 export function getMeasuredWindow(
     model: ScopeModel,
     window: { start: number; end: number; ref: number }
 ) {
-    const { scopeMeasureMarkers, scopeMarkersX, scopeMarkerPositions } =
-        model.settings;
-    const { x1, x2 } = scopeMarkerPositions;
-    return scopeMeasureMarkers &&
-        scopeMarkersX &&
-        isFinite(x1) &&
-        isFinite(x2) &&
-        x1 != x2
+    const { x1, x2 } = model.settings.scopeMarkerPositions;
+    return isMeasuringMarkers(model)
         ? {
               start: window.ref + Math.min(x1, x2),
               end: window.ref + Math.max(x1, x2),

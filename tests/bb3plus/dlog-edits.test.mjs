@@ -12,10 +12,11 @@ import zlib from "node:zlib";
 const require = createRequire(import.meta.url);
 require("app-module-path").addPath(path.resolve(import.meta.dirname, "../../build"));
 
-const { ScaleType, Unit, decodeDlog } = require("instrument/window/waveform/dlog-file");
+const { RowType, ScaleType, Unit, decodeDlog, getRowType } = require("instrument/window/waveform/dlog-file");
 const { DLOG_MEASUREMENT_KINDS, cutEdits, decodeEditFields, encodeEditFields, readEditFields } = require("instrument/window/waveform/dlog-edits");
 const { encodeDlog, updateDlogMeta } = require("instrument/window/waveform/ui/dlog-writer");
 const { DlogChartModel } = require("instrument/window/waveform/ui/dlog-chart-model");
+const { HistoryBuffer } = require("instrument/window/waveform/ui/history-buffer");
 const { formatMeasurement, isMeasurable } = require("instrument/window/waveform/ui/scope-measurements");
 const { getMeasuredWindow, getXAxis } = require("instrument/window/waveform/ui/scope-model");
 const { getLogarithmicTicks } = require("instrument/window/waveform/ui/scope-common");
@@ -382,13 +383,146 @@ test("the total is of the time, in hours of a current and a power", () => {
         return { xAxis: getXAxis(model), traces: model.traces };
     })();
     // 1, 2, .. 101 at 0.1 s
-    const stats = traces[0].buffer.getStats(0, 10.05);
+    const stats = traces[0].buffer.getStats(0, 10.1);
     assert.ok(Math.abs(stats.integral - 515.1) < 1e-3, stats.integral);
     assert.match(formatMeasurement({ integral: 3600 }, "integral", "A"), /^1(\.0+)? Ah$/);
     assert.match(formatMeasurement({ integral: 1.8 }, "integral", "W"), /^500(\.0+)? uWh$/);
     assert.equal(isMeasurable("integral", time), true);
     const frequency = { unit: "Hz", isTime: false, isLogarithmic: false };
     assert.deepEqual(["mean", "integral", "freq"].map(kind => isMeasurable(kind, frequency)), [true, false, false]);
+});
+
+test("what a row is: a point, or all of the step", () => {
+    const rowTypeField = rowType => field(16, u8(rowType));
+    const files = {};
+    for (const rowType of [undefined, RowType.UNKNOWN, RowType.POINT, RowType.INTERVAL]) {
+        const file = makeFile({ rowType });
+        assert.equal(decode(file).xAxis.rowType, rowType ?? RowType.UNKNOWN);
+        assert.equal(file.includes(rowTypeField(RowType.POINT)), rowType == RowType.POINT);
+        assert.equal(file.includes(rowTypeField(RowType.INTERVAL)), rowType == RowType.INTERVAL);
+        files[rowType] = file;
+    }
+    assert.deepEqual(files[undefined], files[RowType.UNKNOWN]);
+    // it stays when all of the file is written again: without the number of its rows it can't have the edits
+    const file = makeFile({ rowType: RowType.INTERVAL, bookmarks: [] });
+    const size = field(5, u32(100));
+    file[file.indexOf(size) + 2] = 200;
+    const again = updateDlogMeta(file, { comment: "new" });
+    assert.ok(again.includes(size));
+    assert.deepEqual([decode(again).comment, decode(again).length, decode(again).xAxis.rowType], ["new", 100, RowType.INTERVAL]);
+});
+
+// the same cases as in tests/unit/recording_test.cpp of BB3+
+test("what a row is of a file that doesn't say it: an interval if the axis is the time", () => {
+    const { UNIT_SECOND, UNIT_HERTZ } = Unit;
+    const { LINEAR, LOGARITHMIC } = ScaleType;
+    const { UNKNOWN, POINT, INTERVAL } = RowType;
+    for (const [rowType, xUnit, xScaleType, expected] of [
+        [UNKNOWN, UNIT_SECOND, LINEAR, INTERVAL],
+        [UNKNOWN, UNIT_SECOND, LOGARITHMIC, POINT],
+        [UNKNOWN, UNIT_HERTZ, LINEAR, POINT],
+        [POINT, UNIT_SECOND, LINEAR, POINT],
+        [INTERVAL, UNIT_HERTZ, LINEAR, INTERVAL],
+        [7, UNIT_SECOND, LINEAR, INTERVAL]
+    ]) {
+        const file = makeFile({ rowType, xUnit, xScaleType });
+        assert.equal(getRowType(decode(file).xAxis), expected);
+        const model = open(file);
+        assert.equal(model.rowType, expected);
+        const { start, end } = model.getFullTimeWindow();
+        assert.ok(Math.abs(end - start - (expected == POINT ? 9.9 : 10)) < 1e-5);
+    }
+});
+
+// the same positions as in tests/unit/recording_test.cpp of BB3+
+test("the rows that are measured: the points in the range, the intervals with their middle in it", () => {
+    const step = Math.fround(0.02);
+    const count = (rowType, from, to) => {
+        const { buffer } = open(makeFile({ rowType, period: 0.02, xRangeMin: -2 })).traces[0];
+        // (the values are the numbers of the rows from 1)
+        const stats = buffer.getStats(-2 + from * step, -2 + to * step);
+        return stats && [stats.min - 1, stats.max];
+    };
+    assert.deepEqual(count(RowType.INTERVAL, 0, 100), [0, 100]);
+    assert.deepEqual(count(RowType.INTERVAL, 10.3, 20.3), [10, 20]);
+    assert.deepEqual(count(RowType.INTERVAL, 10.6, 20.6), [11, 21]);
+    assert.deepEqual(count(RowType.INTERVAL, 10.5, 20.5), [10, 21]);
+    assert.equal(count(RowType.INTERVAL, 10.6, 11.4), undefined);
+    assert.deepEqual(count(RowType.POINT, 0, 99), [0, 100]);
+    assert.deepEqual(count(RowType.POINT, 10.3, 20.3), [11, 21]);
+    assert.deepEqual(count(RowType.POINT, 10, 20), [10, 21]);
+});
+
+test("the rows of points are at their positions", () => {
+    for (const xUnit of [Unit.UNIT_SECOND, Unit.UNIT_HERTZ]) {
+        const model = open(makeFile({ rowType: RowType.POINT, xUnit, xRangeMin: -2 }));
+        const { start, end } = model.getFullTimeWindow();
+        assert.ok(Math.abs(start + 2) < 1e-9 && Math.abs(end - 7.9) < 1e-5);
+        const { buffer } = model.traces[0];
+        // the nearest one
+        assert.deepEqual([-2, -1.96, -1.94, 7.9].map(time => buffer.getSampleAt(time, false).value), [1, 1, 2, 100]);
+        assert.ok(Math.abs(buffer.getSampleAt(-1.94, false).time + 1.9) < 1e-6);
+        model.setBookmarks([{ value: -1.96, text: "a" }, { value: -1.94, text: "b" }]);
+        assert.deepEqual(decode(model.toDlogBuffer()).bookmarks.map(({ sampleIndex }) => sampleIndex), [0, 1]);
+    }
+});
+
+test("the rows of intervals are where the recording has them", () => {
+    const numRows = 100;
+    const step = Math.fround(0.02);
+    // an edge between the rows 49 and 50, and a bit with the same one
+    const values = Float32Array.from({ length: numRows }, (_, row) => (row < 50 ? 1 : 5));
+    const bits = values.map(value => (value > 1 ? 1 : 0));
+    const model = open(encodeDlog({
+        comment: "",
+        startTime: 1700000000,
+        period: 0.02,
+        rowType: RowType.INTERVAL,
+        numRows,
+        columns: [
+            { values, unit: Unit.UNIT_VOLT, rangeMin: 0, rangeMax: 10, label: "U" },
+            { values: bits, bitIndex: 0, unit: Unit.UNIT_NONE, rangeMin: 0, rangeMax: 1, label: "DIN1" }
+        ]
+    }));
+    const end = numRows * step;
+    assert.deepEqual(model.getFullTimeWindow(), { start: 0, end, ref: 0, oldest: 0 });
+
+    const segment = values => ({ time: 0, period: step, count: numRows, samples: true, values });
+    const recording = new HistoryBuffer([segment(values)]);
+    const recordedBits = new HistoryBuffer([segment(Float32Array.from(bits))], true);
+    const voltage = model.traces.find(trace => !trace.bits).buffer;
+    const pins = model.traces.find(trace => trace.bits).buffer;
+    for (const [from, to] of [[0, end], [0.5, 1.25], [0.93, 1.07]]) {
+        assert.deepEqual(voltage.getWindowPoints(from, to, 1000), recording.getWindowPoints(from, to, 1000));
+        assert.deepEqual(pins.getWindowBits(from, to, 1000), recordedBits.getWindowBits(from, to, 1000));
+        assert.deepEqual(voltage.getStats(from, to, { edges: true }), recording.getStats(from, to, { edges: true }));
+    }
+    // the edge of the line is halfway between the middles of its rows, the bit changes there too
+    const points = voltage.getWindowPoints(0, end, 1000);
+    assert.ok(Math.abs((points.times[49] + points.times[50]) / 2 - 50 * step) < 1e-9);
+    assert.equal(points.values[50], 5);
+    assert.ok(Math.abs(pins.getWindowBits(0, end, 1000).times[50] - 50 * step) < 1e-9);
+
+    // the last row goes on to the end of the axis
+    assert.deepEqual(pins.getWindowBits(0, end, 1000).values.slice(-2), [1, NaN]);
+    assert.ok(Math.abs(pins.getWindowBits(0, end, 1000).times.at(-1) - end) < 1e-9);
+
+    // a marker reads the row it is in, as on BB3+: also at its ends and at the ends of the file
+    const at = (buffer, row, steps) => buffer.getSampleAt(row * step, steps)?.value;
+    for (const [buffer, steps, low, high] of [[voltage, false, 1, 5], [pins, true, 0, 1], [recording, false, 1, 5], [recordedBits, true, 0, 1]]) {
+        assert.deepEqual([0, 49, 49.4, 49.6, 49.99, 50, 50.4, 99.9].map(row => at(buffer, row, steps)), [low, low, low, low, low, high, high, high]);
+    }
+    assert.equal(at(voltage, numRows, false), 5);
+    assert.equal(at(voltage, -0.1, false), undefined);
+    assert.equal(at(voltage, numRows + 0.1, false), undefined);
+
+    // a bookmark goes to the row it is in and stays there
+    model.setBookmarks([0, 49.5, 50, 99.7, numRows].map(row => ({ value: row * step, text: `${row}` })));
+    const getRows = model => decode(model.toDlogBuffer()).bookmarks.map(({ sampleIndex }) => sampleIndex);
+    assert.deepEqual(getRows(model), [0, 49, 50, 99, 99]);
+    const again = open(model.toDlogBuffer());
+    again.setBookmarks(again.bookmarks);
+    assert.deepEqual(getRows(again), [0, 49, 50, 99, 99]);
 });
 
 test("the start time of the samples", () => {

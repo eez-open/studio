@@ -189,6 +189,9 @@ export interface SpectrumResult {
     samplesInWindow: number;
     samplesUsed: number;
     gap: boolean;
+    // If they are not of a running scope: the samples of the longest part of
+    // the window without a gap, the ones analysed are the newest of them.
+    samplesInPart?: number;
     fftSize: number;
     // Hz of a bin of the FFT, of a bin of the samples used (the resolution,
     // without the zero padding)

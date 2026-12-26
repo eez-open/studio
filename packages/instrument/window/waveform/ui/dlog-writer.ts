@@ -5,6 +5,7 @@ import {
     DataType,
     Unit,
     Fields,
+    RowType,
     ScaleType,
     decodeDlog,
     type IDlog
@@ -60,10 +61,11 @@ export interface DlogColumn {
 
 export interface DlogParameters {
     comment: string;
-    // UTC, seconds since 1970
+    // UTC, seconds since 1970, of the start of the first row
     startTime: number;
     // seconds per row
     period: number;
+    rowType: RowType;
     numRows: number;
     columns: DlogColumn[];
     xUnit?: Unit;
@@ -136,6 +138,9 @@ export function encodeDlog(parameters: DlogParameters): Buffer {
         Fields.FIELD_ID_X_SCALE_TYPE,
         parameters.xScaleType ?? ScaleType.LINEAR
     );
+    if (parameters.rowType) {
+        meta.u8(Fields.FIELD_ID_X_ROW_TYPE, parameters.rowType);
+    }
     meta.float(Fields.FIELD_ID_X_RANGE_MIN, parameters.xRangeMin ?? 0);
     meta.float(Fields.FIELD_ID_X_RANGE_MAX, parameters.xRangeMax ?? duration);
     meta.string(Fields.FIELD_ID_X_LABEL, parameters.xLabel ?? "");
@@ -352,6 +357,7 @@ function encodeAgain(dlog: IDlog<Unit>, comment: string) {
             ? Math.floor(dlog.startTime.getTime() / 1000)
             : 0,
         period: step,
+        rowType: dlog.xAxis.rowType,
         numRows: dlog.length,
         columns: dlog.yAxes.map((yAxis, column) => {
             const values = new Float32Array(dlog.length);

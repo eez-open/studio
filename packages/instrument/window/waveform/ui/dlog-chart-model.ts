@@ -4,8 +4,10 @@
 
 import {
     DataType,
+    RowType,
     ScaleType,
     Unit,
+    getRowType,
     type IDlog,
     decodeDlog
 } from "instrument/window/waveform/dlog-file";
@@ -133,6 +135,7 @@ export class DlogChartModel extends StoredScopeModel<DlogTrace> {
     readonly supportsChannelColors: boolean;
     readonly xAxis: ScopeXAxis;
     readonly isLogarithmicY: boolean;
+    readonly rowType: RowType;
     readonly instrument: { id: string } | undefined;
 
     // of the file, or as they were changed
@@ -179,9 +182,11 @@ export class DlogChartModel extends StoredScopeModel<DlogTrace> {
         const step = dlog.xAxis.step > 0 && isFinite(dlog.xAxis.step)
             ? dlog.xAxis.step
             : 1;
+        this.rowType = getRowType(dlog.xAxis);
+        const isInterval = this.rowType == RowType.INTERVAL;
         const computedDuration =
             dlog.length > 1
-                ? (dlog.length - 1) * step
+                ? (isInterval ? dlog.length : dlog.length - 1) * step
                 : dlog.duration > 0 && isFinite(dlog.duration)
                   ? dlog.duration
                   : step;
@@ -301,7 +306,14 @@ export class DlogChartModel extends StoredScopeModel<DlogTrace> {
                     channelColorSpec: yAxis.channelColor,
                     paletteIndex: paletteIndex++
                 });
-                trace.buffer.load(samples, step, this.xStart, false);
+                // the value of an interval is at its middle, as in the
+                // recordings (HistoryBuffer)
+                trace.buffer.load(
+                    samples,
+                    step,
+                    isInterval ? this.xStart + step / 2 : this.xStart,
+                    false
+                );
                 this.traces.push(trace);
             }
         }
@@ -363,6 +375,7 @@ export class DlogChartModel extends StoredScopeModel<DlogTrace> {
                 channelColorSpec: first.channelColor,
                 paletteIndex: paletteIndex++
             });
+            // (a bit holds its value from the start of the row to the next one)
             trace.buffer.load(packed, step, this.xStart, true);
             this.traces[group.traceIndex] = trace;
         }
@@ -411,11 +424,19 @@ export class DlogChartModel extends StoredScopeModel<DlogTrace> {
 
     setBookmarks(bookmarks: ScopeBookmark[]) {
         const lastRow = Math.max(0, this.dlog.length - 1);
-        const getRow = (value: number) =>
-            Math.max(
+        // the row whose values a marker there shows
+        const getRow = (value: number) => {
+            const row = (value - this.xStart) / this.xStep;
+            return Math.max(
                 0,
-                Math.min(Math.round((value - this.xStart) / this.xStep), lastRow)
+                Math.min(
+                    this.rowType == RowType.INTERVAL
+                        ? Math.floor(row + 1e-6)
+                        : Math.floor(row + 0.5 + 1e-6),
+                    lastRow
+                )
             );
+        };
         const inFile = bookmarks
             .map(({ value, text }) => ({ sampleIndex: getRow(value), text }))
             .sort((a, b) => a.sampleIndex - b.sampleIndex);
