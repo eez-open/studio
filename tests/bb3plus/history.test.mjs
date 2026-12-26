@@ -825,9 +825,9 @@ test("history model: bookmarks, protected ranges, deleting", async () => {
     assert.deepEqual(model.protectedRanges, [range]);
     const count = bb3.commands.length;
     await assert.rejects(model.deleteRange(time, time + 10), /protected/);
-    // whole seconds are deleted
-    await assert.rejects(model.deleteRange(time + 0.5, time + 10), /protected/);
     assert.equal(bb3.commands.length, count);
+    // next to it
+    await model.deleteRange(time + 0.25, time + 0.75);
     await model.unprotect(range);
     assert.deepEqual(model.protectedRanges, []);
 

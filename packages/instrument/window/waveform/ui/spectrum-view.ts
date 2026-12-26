@@ -1160,7 +1160,7 @@ export class ScopeSpectrum {
             this.setResult(
                 undefined,
                 buffer.isSummary?.(start, end)
-                    ? `Not every sample ${place} is recorded or loaded: the spectrum needs them. Zoom in, or record the detail of the field.`
+                    ? `Not every sample ${place} is recorded or loaded: the spectrum needs them. Zoom in, or record the field with a rule with a sample period shorter than 0.1 s.`
                     : `No samples ${place}`,
                 0
             );

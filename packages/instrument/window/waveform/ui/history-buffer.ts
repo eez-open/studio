@@ -1,7 +1,7 @@
 // The part of the BB3+ field history a trace has loaded
 // (FRAME_HISTORY_DATA): segments one after another, of the samples
 // themselves or of records (the minimum, the maximum and the average of
-// longer times). It is made again for each part loaded. The measurements and
+// longer times, or of the readings of each sample of a slow rule). It is made again for each part loaded. The measurements and
 // the value at a time are the ones of BB3+ (HistoryValueReader): what is
 // loaded can be less than there is.
 

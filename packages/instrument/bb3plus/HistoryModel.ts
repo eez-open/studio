@@ -1418,10 +1418,7 @@ export class HistoryModel
     async deleteRange(start: number, end: number) {
         if (
             this.protectedRanges.some(
-                // whole seconds are deleted
-                range =>
-                    range.start < Math.ceil(end) &&
-                    range.end > Math.floor(start)
+                range => range.start < end && range.end > start
             )
         ) {
             throw new Error("A part of this time is protected");

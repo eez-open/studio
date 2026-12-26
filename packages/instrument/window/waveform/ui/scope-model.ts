@@ -240,7 +240,7 @@ export interface ScopeBuffer {
         steps: boolean
     ): Float32Array;
     // some values in the time range are not samples, but the minimum, the
-    // maximum and the average of several
+    // maximum and the average of several samples or readings
     isSummary?(tFrom: number, tTo: number): boolean;
 }
 
