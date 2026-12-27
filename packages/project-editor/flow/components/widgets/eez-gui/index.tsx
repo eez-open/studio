@@ -4090,6 +4090,14 @@ export class InputEmbeddedWidget extends Widget {
     // getInputWidgetShownValue
     displayUnit?: string;
 
+    // The ranges of a number (e.g. of an analog output): an expression of the
+    // array of their names and the selected one, an assignable expression. Min,
+    // Max, Default value, Precision, Unit and Info can be arrays with a value
+    // for each range. The keypad selects the range together with the value, its
+    // name is shown with the label.
+    ranges?: string;
+    range?: string;
+
     info: string;
 
     // a text above or left of the value (an expression) in the label style,
@@ -4097,6 +4105,8 @@ export class InputEmbeddedWidget extends Widget {
     label?: string;
     labelPosition?: LabelPosition;
     labelStyle: Style;
+    // the unit of a number in the font of the label
+    smallUnit?: boolean;
     // An icon at the left of the widget, before the label, and one at the
     // right, after the value (a row of a settings group): a text (an
     // expression) in the font of its style, see eez-framework ValueParts. The
@@ -4163,6 +4173,17 @@ export class InputEmbeddedWidget extends Widget {
                     widget.inputType != "number"
             },
             {
+                ...makeDataPropertyInfo("ranges", {}, "array:string"),
+                disabled: (widget: InputEmbeddedWidget) =>
+                    widget.inputType != "number"
+            },
+            {
+                ...makeDataPropertyInfo("range", {}, "integer"),
+                displayName: "Selected range",
+                disabled: (widget: InputEmbeddedWidget) =>
+                    widget.inputType != "number" || !widget.ranges
+            },
+            {
                 ...makeDataPropertyInfo("info"),
                 disabled: (widget: InputEmbeddedWidget) =>
                     widget.inputType != "number"
@@ -4176,6 +4197,15 @@ export class InputEmbeddedWidget extends Widget {
             },
             makeDataPropertyInfo("label", {}, "string"),
             labelPositionPropertyInfo,
+            {
+                name: "smallUnit",
+                displayName: "Small unit",
+                type: PropertyType.Boolean,
+                checkboxStyleSwitch: true,
+                disabled: (widget: InputEmbeddedWidget) =>
+                    widget.inputType != "number" || !widget.label,
+                propertyGridGroup: specificGroup
+            },
             makeDataPropertyInfo("icon", {}, "string"),
             makeDataPropertyInfo(
                 "trailingIcon",
@@ -4254,6 +4284,14 @@ export class InputEmbeddedWidget extends Widget {
                     messages.push(propertyNotSetMessage(widget, "unit"));
                 }
             }
+
+            if (
+                widget.inputType === "number" &&
+                widget.ranges &&
+                !widget.range
+            ) {
+                messages.push(propertyNotSetMessage(widget, "range"));
+            }
         }
     });
 
@@ -4269,10 +4307,13 @@ export class InputEmbeddedWidget extends Widget {
             precision: observable,
             unit: observable,
             displayUnit: observable,
+            ranges: observable,
+            range: observable,
             info: observable,
             label: observable,
             labelPosition: observable,
             labelStyle: observable,
+            smallUnit: observable,
             icon: observable,
             iconStyle: observable,
             trailingIcon: observable,
@@ -4289,6 +4330,7 @@ export class InputEmbeddedWidget extends Widget {
         const INPUT_WIDGET_TYPE_NUMBER = 0x0002;
         const INPUT_WIDGET_PASSWORD_FLAG = 0x0100;
         const INPUT_WIDGET_LABEL_LEFT_FLAG = 0x0200;
+        const INPUT_WIDGET_SMALL_UNIT_FLAG = 0x0400;
 
         // the editor build gives a data that isn't a constant the editor text
         // ({expression}), which only a text input shows as it is
@@ -4310,8 +4352,14 @@ export class InputEmbeddedWidget extends Widget {
             flags |= INPUT_WIDGET_TYPE_NUMBER;
         }
 
+        const hasRanges = this.inputType === "number" && !!this.ranges;
+
         if (this.label && this.labelPosition == "left") {
             flags |= INPUT_WIDGET_LABEL_LEFT_FLAG;
+        }
+
+        if (this.inputType === "number" && this.label && this.smallUnit) {
+            flags |= INPUT_WIDGET_SMALL_UNIT_FLAG;
         }
 
         dataBuffer.writeUint16(flags);
@@ -4336,8 +4384,10 @@ export class InputEmbeddedWidget extends Widget {
                 : assets.getWidgetDataItemIndex(this, "unit")
         );
 
-        // component index
-        dataBuffer.writeUint16(assets.getComponentIndex(this));
+        // range (0 without ranges)
+        dataBuffer.writeInt16(
+            hasRanges ? assets.getWidgetDataItemIndex(this, "range") : 0
+        );
 
         // info
         dataBuffer.writeInt16(
@@ -4380,8 +4430,10 @@ export class InputEmbeddedWidget extends Widget {
             getOptionalStyleIndex(assets, this, "trailingIconStyle")
         );
 
-        // reserved1
-        dataBuffer.writeInt16(0);
+        // ranges (0 if not set)
+        dataBuffer.writeInt16(
+            hasRanges ? assets.getWidgetDataItemIndex(this, "ranges") : 0
+        );
     }
 }
 

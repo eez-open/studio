@@ -42,6 +42,21 @@ If `Input type` is set to `Number` then this property defines the unit in which 
 
 Set it to `"auto"` to show the number in the unit that fits it, with as many decimals as it needs, e.g. a timebase with `Unit` set to `s`: `0.0005` is shown as `500 us` and `0.00000002` as `20 ns`. `Precision` is then used only to enter the number and as the encoder step.
 
+## Ranges
+
+If `Input type` is set to `Number` then this property gives the ranges of the number, e.g. of an analog output that can be set to 0 to 5 V, 0 to 10 V or 4 to 20 mA. It is an expression of the array of their names, e.g. a constant variable of type `array:string`. The number keypad can select the range together with the number, e.g. the keypad of BB3+ has a key for each range. When the array is empty, the Widget has no ranges.
+
+`Min`, `Max`, `Default value`, `Precision`, `Unit` and `Info` can then be arrays with an element for each range, e.g. `Unit` can be `["V", "V", "A"]`. A property that is not an array is the same in all ranges.
+
+The name of the selected range is drawn in the font of `Label` and the color of the number. Where it is depends on `Label position`:
+
+-   `Top` – at the right end of the line of `Label`.
+-   `Left` – under `Label`, or after it when the Widget is too low for two lines.
+
+## Selected range
+
+The variable with the index of the selected range in `Ranges`. When the number is entered, the range is written first and then the number.
+
 ## Info
 
 If `Input type` is set to `Number` then this property is a text (an expression) that describes the number, e.g. `"Output voltage"`. The firmware can show it while the number is entered, e.g. the number keypad of BB3+ shows it in its info line, before the range `[Min - Max]`.
@@ -60,6 +75,10 @@ Where `Label` is drawn:
 
 -   `Top` – above the value (default). The label is aligned horizontally by `Label style`.
 -   `Left` – at the left of the Widget, and the value in the rest of the Widget. The label and the value are centered on each other vertically. A value that doesn't fit is cut, so it is never drawn over the label.
+
+## Small unit
+
+If `Input type` is set to `Number` and `Label` is set, then the unit is drawn in the font of `Label style`, smaller than the number. If not enabled, the unit has the font of the number.
 
 ## Icon
 
