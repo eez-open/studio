@@ -399,15 +399,23 @@ export class BB3PlusFiles {
         return { files, bytes };
     }
 
-    // the file into the sink, chunk by chunk (MMEMory:UPLoad?)
+    // The file into the sink, chunk by chunk (MMEMory:UPLoad?). listedSize is
+    // its size in job.totalBytes, from the list: BB3+ sends the size it has
+    // now, the debug log grows.
     private async readFile(
         job: FileJob,
         filePath: string,
+        listedSize: number,
         onData: (data: Uint8Array) => void
     ) {
         let error: any;
+        let sizeKnown = false;
         const reader = new ArbitraryBlockReader(
             data => {
+                if (!sizeKnown) {
+                    sizeKnown = true;
+                    job.totalBytes += reader.length! - listedSize;
+                }
                 if (error || job.cancelRequested) {
                     return;
                 }
@@ -449,7 +457,7 @@ export class BB3PlusFiles {
     // when complete
     private async downloadFile(
         job: FileJob,
-        filePath: string,
+        item: FileItem,
         localPath: string
     ) {
         const partPath = localPath + ".part";
@@ -465,7 +473,7 @@ export class BB3PlusFiles {
         };
         let closed = false;
         try {
-            await this.readFile(job, filePath, data => {
+            await this.readFile(job, item.path, item.entry.size, data => {
                 buffers.push(Buffer.from(data));
                 buffered += data.length;
                 if (buffered >= WRITE_BUFFER_SIZE) {
@@ -721,7 +729,7 @@ export class BB3PlusFiles {
                 job.totalItems = 1;
                 job.totalBytes = item.entry.size;
                 this.setDetail(job, item.path);
-                await this.downloadFile(job, item.path, localPath);
+                await this.downloadFile(job, item, localPath);
                 job.doneItems = 1;
             }
         );
@@ -751,7 +759,7 @@ export class BB3PlusFiles {
             job.doneBytes += item.entry.size;
         } else {
             this.setDetail(job, item.path);
-            await this.downloadFile(job, item.path, localPath);
+            await this.downloadFile(job, item, localPath);
         }
         job.doneItems++;
         this.progressChanged();
@@ -1060,7 +1068,7 @@ export class BB3PlusFiles {
     ) {
         this.setDetail(job, filePath);
         const buffers: Buffer[] = [];
-        await this.readFile(job, filePath, data => {
+        await this.readFile(job, filePath, job.totalBytes, data => {
             buffers.push(Buffer.from(data));
             if (job.totalBytes > 0) {
                 onProgress("read", job.doneBytes / job.totalBytes);
@@ -1090,7 +1098,7 @@ export class BB3PlusFiles {
             job.totalBytes = item.entry.size;
             this.setDetail(job, item.path);
             const buffers: Buffer[] = [];
-            await this.readFile(job, item.path, data =>
+            await this.readFile(job, item.path, item.entry.size, data =>
                 buffers.push(Buffer.from(data))
             );
             result = Buffer.concat(buffers);
