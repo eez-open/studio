@@ -97,9 +97,10 @@ export const Toolbar = observer(
         }
 
         render() {
-            // in the Full simulator mode only the modes
+            // in the Full simulator mode only the modes (there are no layout models
+            // in the run tab)
             const isFullSimulatorMode =
-                this.context.layoutModels.isDockerSimulatorMode;
+                this.context.layoutModels?.isDockerSimulatorMode;
 
             const showEditorButtons =
                 this.context.context.type != "run-tab" &&
@@ -454,6 +455,7 @@ const EditorButtons = observer(
 );
 
 // on the right side of the toolbar: Check outlined, Build in the primary color
+// (or Export, if the dashboard is a standalone application)
 const CheckAndBuildButtons = observer(
     class CheckAndBuildButtons extends React.Component {
         static contextType = ProjectContext;
@@ -463,6 +465,10 @@ const CheckAndBuildButtons = observer(
             if (this.context.runtime) {
                 return null;
             }
+
+            const isStandaloneApp =
+                this.context.projectTypeTraits.isDashboard &&
+                this.context.project.settings.build.standaloneApp;
 
             return (
                 <div className="EezStudio_ProjectEditor_ToolbarNav_CheckAndBuildButtons">
@@ -483,11 +489,23 @@ const CheckAndBuildButtons = observer(
                     ) && (
                         <ButtonAction
                             className="EezStudio_ProjectEditor_BuildButton"
-                            text="Build"
-                            title="Build the project"
-                            icon={TOOLBAR_ICONS.build}
+                            text={isStandaloneApp ? "Export" : "Build"}
+                            title={
+                                isStandaloneApp
+                                    ? "Export the standalone application"
+                                    : "Build the project"
+                            }
+                            icon={
+                                isStandaloneApp
+                                    ? "material:exit_to_app"
+                                    : TOOLBAR_ICONS.build
+                            }
                             iconSize={TEXT_BUTTON_ICON_SIZE}
-                            onClick={() => this.context.build()}
+                            onClick={() =>
+                                isStandaloneApp
+                                    ? this.context.exportStandaloneApp()
+                                    : this.context.build()
+                            }
                             enabled={this.context.project._fullyLoaded}
                         />
                     )}
@@ -546,7 +564,7 @@ const RunEditSwitchControls = observer(
         }
 
         get isFullSimulatorMode() {
-            return this.context.layoutModels.isDockerSimulatorMode;
+            return this.context.layoutModels?.isDockerSimulatorMode;
         }
 
         get isFullSimulatorBuilding() {

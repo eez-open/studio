@@ -1,7 +1,7 @@
 import React from "react";
 import { observable, makeObservable, computed } from "mobx";
 
-import QRC from "../qrcodegen";
+import QRC from "dashboard-runtime/widgets/qrcodegen";
 
 import {
     IEezObject,
@@ -797,7 +797,7 @@ export class TextWidget extends Widget {
     }
 
     // text displayed in the editor when there is no runtime,
-    // must be kept in sync with getTextValue (and the preview in render)
+    // must be kept in sync with the preview in render
     get editorText(): string {
         if (this.preview) {
             return this.preview;

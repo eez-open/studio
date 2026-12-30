@@ -1,20 +1,10 @@
 import React from "react";
-import {
-    observable,
-    makeObservable,
-    computed,
-    runInAction,
-    action
-} from "mobx";
-import classNames from "classnames";
-
-import QRC from "../qrcodegen";
+import { observable, makeObservable, computed } from "mobx";
 
 import {
     registerClass,
     PropertyType,
     makeDerivedClassInfo,
-    getId,
     IEezObject,
     IMessage,
     PropertyProps,
@@ -42,19 +32,13 @@ import type {
     IFlowContext
 } from "project-editor/flow/flow-interfaces";
 
-import { FLOW_ITERATOR_INDEXES_VARIABLE } from "project-editor/features/variable/defs";
 import {
     CHECKBOX_CHANGE_EVENT_STRUCT_NAME,
     RADIO_CHANGE_EVENT_STRUCT_NAME,
     DROP_DOWN_LIST_CHANGE_EVENT_STRUCT_NAME,
     SLIDER_CHANGE_EVENT_STRUCT_NAME,
     SWITCH_CHANGE_EVENT_STRUCT_NAME,
-    TEXT_INPUT_CHANGE_EVENT_STRUCT_NAME,
-    makeCheckboxActionParamsValue,
-    makeRadioActionParamsValue,
-    makeDropDownListActionParamsValue,
-    makeSliderActionParamsValue,
-    makeTextInputActionParamsValue as makeTextInputChangeEventValue
+    TEXT_INPUT_CHANGE_EVENT_STRUCT_NAME
 } from "project-editor/features/variable/value-type";
 
 import {
@@ -67,38 +51,55 @@ import {
     makeAssignableExpressionProperty
 } from "project-editor/flow/component";
 
-import type { FlowState } from "project-editor/flow/runtime/runtime";
+import {
+    IRuntimePropertiesContext,
+    RuntimeWidget
+} from "project-editor/flow/components/widgets/dashboard/runtime-widget";
 
 import {
     generalGroup,
     specificGroup
 } from "project-editor/ui-components/PropertyGrid/groups";
-import {
-    evalProperty,
-    getAnyValue,
-    getBooleanValue,
-    getTextValue
-} from "project-editor/flow/helper";
-import { Loader } from "eez-studio-ui/loader";
+import { getEditorText } from "project-editor/flow/helper";
 
-import { Style } from "project-editor/features/style/style";
+import { getStyleProperty, Style } from "project-editor/features/style/style";
 import { ProjectEditor } from "project-editor/project-editor-interface";
 import { getComponentName } from "../../components-registry";
 import { observer } from "mobx-react";
 import { Button } from "eez-studio-ui/button";
-import { Bitmap } from "project-editor/features/bitmap/bitmap";
 
 import { SWITCH_WIDGET_ICON } from "project-editor/ui-components/icons";
 
-import type * as FileTypeModule from "instrument/connection/file-type";
+////////////////////////////////////////////////////////////////////////////////
 
-import { WasmRuntime } from "project-editor/flow/runtime/wasm-runtime";
+function getEditorTextValue(...args: Parameters<typeof getEditorText>) {
+    return {
+        value: getEditorText(...args).text,
+        valueType: "string" as const
+    };
+}
 
-import { isArray } from "eez-studio-shared/util";
+// An expression is shown in another font. The runtime sets only the text.
+function markExpression(element: HTMLElement, isExpression: boolean) {
+    const isMarked = element.firstElementChild?.className == "expression";
+    if (isExpression == isMarked) {
+        return;
+    }
+
+    const text = element.textContent!;
+    if (isExpression) {
+        const span = document.createElement("span");
+        span.className = "expression";
+        span.textContent = text;
+        element.replaceChildren(span);
+    } else {
+        element.textContent = text;
+    }
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export class TextDashboardWidget extends Widget {
+export class TextDashboardWidget extends RuntimeWidget {
     name: string;
 
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
@@ -187,53 +188,16 @@ export class TextDashboardWidget extends Widget {
         });
     }
 
-    getClassName(flowContext: IFlowContext) {
-        return classNames("eez-widget", this.type);
+    override getEditorValue(flowContext: IFlowContext, propertyName: string) {
+        return propertyName == "data"
+            ? getEditorTextValue(flowContext, this, "data", this.name)
+            : super.getEditorValue(flowContext, propertyName);
     }
 
-    styleHook(style: React.CSSProperties, flowContext: IFlowContext) {
-        super.styleHook(style, flowContext);
-
-        if (this.style.alignHorizontalProperty == "left") {
-            style.textAlign = "left";
-        } else if (this.style.alignHorizontalProperty == "center") {
-            style.textAlign = "center";
-        } else if (this.style.alignHorizontalProperty == "right") {
-            style.textAlign = "right";
-        }
-    }
-
-    override render(flowContext: IFlowContext, width: number, height: number) {
-        const result = getTextValue(flowContext, this, "data", this.name, "");
-        let text: string;
-        let node: React.ReactNode | null;
-        if (typeof result == "object") {
-            text = result.text;
-            node = result.node;
-        } else {
-            text = result;
-            node = null;
-        }
-
-        const style: React.CSSProperties = {};
-        this.styleHook(style, flowContext);
-
-        return (
-            <>
-                <span
-                    className={classNames(
-                        this.style.classNames,
-                        this.style.getConditionalClassNames(flowContext),
-                        this.style.getDynamicCSSClassName(flowContext)
-                    )}
-                    onClick={this.onClick(flowContext)}
-                    style={{ opacity: style.opacity }}
-                >
-                    {node || text}
-                </span>
-
-                {super.render(flowContext, width, height)}
-            </>
+    override onEditorUpdate(flowContext: IFlowContext, element: HTMLElement) {
+        markExpression(
+            element.querySelector("span")!,
+            getEditorText(flowContext, this, "data", this.name).isExpression
         );
     }
 }
@@ -242,7 +206,7 @@ registerClass("TextDashboardWidget", TextDashboardWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export class RectangleDashboardWidget extends Widget {
+export class RectangleDashboardWidget extends RuntimeWidget {
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette: (projectType: ProjectType) =>
             projectType === ProjectType.DASHBOARD,
@@ -286,160 +250,13 @@ export class RectangleDashboardWidget extends Widget {
 
         makeObservable(this, {});
     }
-
-    override render(flowContext: IFlowContext, width: number, height: number) {
-        return <>{super.render(flowContext, width, height)}</>;
-    }
 }
 
 registerClass("RectangleDashboardWidget", RectangleDashboardWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-class TextInputWidgetExecutionState {
-    focus?: () => void;
-}
-
-const TextInputWidgetInput = observer(
-    class TextInputWidgetInput extends React.Component<{
-        value: string;
-        flowContext: IFlowContext;
-        textInputWidget: TextInputWidget;
-        readOnly: boolean;
-        placeholder: string;
-        password: boolean;
-        iterators: number[];
-    }> {
-        inputElement = React.createRef<HTMLInputElement>();
-        latestFlowValue: any;
-        inputValue: any;
-
-        constructor(props: any) {
-            super(props);
-
-            makeObservable(this, {
-                inputValue: observable
-            });
-        }
-
-        componentDidMount() {
-            if (this.props.flowContext.flowState && this.inputElement.current) {
-                this.inputElement.current.focus();
-            }
-
-            let executionState =
-                this.props.flowContext.flowState?.getComponentExecutionState<TextInputWidgetExecutionState>(
-                    this.props.textInputWidget
-                );
-            if (executionState) {
-                executionState.focus = () => {
-                    this.inputElement.current?.focus();
-                };
-            }
-        }
-
-        handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-            if (event.key === "Enter") {
-                const flowState = this.props.flowContext.flowState as FlowState;
-                if (flowState && flowState.runtime) {
-                    flowState.runtime.executeWidgetAction(
-                        this.props.flowContext,
-                        this.props.textInputWidget,
-                        "ON_CHANGE",
-                        makeTextInputChangeEventValue(
-                            this.props.flowContext,
-                            this.props.value
-                        ),
-                        `struct:${TEXT_INPUT_CHANGE_EVENT_STRUCT_NAME}`
-                    );
-                }
-            }
-        };
-
-        onChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-            const { flowContext, textInputWidget, iterators } = this.props;
-
-            runInAction(() => {
-                this.inputValue = event.target.value;
-            });
-
-            const flowState = flowContext.flowState as FlowState;
-            if (flowState) {
-                const value = this.inputValue;
-
-                if (this.props.textInputWidget.data) {
-                    assignProperty(
-                        flowState,
-                        textInputWidget,
-                        "data",
-                        value,
-                        iterators
-                    );
-                }
-
-                if (flowState.runtime) {
-                    flowState.runtime.executeWidgetAction(
-                        flowContext,
-                        textInputWidget,
-                        "ON_INPUT",
-                        makeTextInputChangeEventValue(flowContext, value),
-                        `struct:${TEXT_INPUT_CHANGE_EVENT_STRUCT_NAME}`
-                    );
-                }
-            }
-        };
-
-        onBlur = () => {
-            const { flowContext, textInputWidget, value } = this.props;
-
-            const flowState = flowContext.flowState as FlowState;
-            if (flowState && flowState.runtime) {
-                flowState.runtime.executeWidgetAction(
-                    flowContext,
-                    textInputWidget,
-                    "ON_CHANGE",
-                    makeTextInputChangeEventValue(flowContext, value),
-                    `struct:${TEXT_INPUT_CHANGE_EVENT_STRUCT_NAME}`
-                );
-            }
-        };
-
-        render() {
-            const { value, readOnly, placeholder, password } = this.props;
-
-            if (value != this.latestFlowValue) {
-                this.latestFlowValue = value;
-
-                setTimeout(
-                    action(() => {
-                        this.inputValue = undefined;
-                    })
-                );
-            }
-
-            return (
-                <>
-                    <input
-                        ref={this.inputElement}
-                        type={password ? "password" : "text"}
-                        value={
-                            this.inputValue != undefined
-                                ? this.inputValue
-                                : value
-                        }
-                        placeholder={placeholder}
-                        onChange={this.onChange}
-                        onBlur={this.onBlur}
-                        onKeyDown={this.handleKeyDown}
-                        readOnly={readOnly}
-                    ></input>
-                </>
-            );
-        }
-    }
-);
-
-export class TextInputWidget extends Widget {
+export class TextInputWidget extends RuntimeWidget {
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette: (projectType: ProjectType) =>
             projectType === ProjectType.DASHBOARD,
@@ -516,18 +333,6 @@ export class TextInputWidget extends Widget {
                 paramExpressionType: `struct:${TEXT_INPUT_CHANGE_EVENT_STRUCT_NAME}`,
                 oldName: "onChange"
             }
-        },
-
-        execute: (context: IDashboardComponentContext) => {
-            Widget.classInfo.execute!(context);
-
-            let executionState =
-                context.getComponentExecutionState<TextInputWidgetExecutionState>();
-            if (!executionState) {
-                context.setComponentExecutionState<TextInputWidgetExecutionState>(
-                    new TextInputWidgetExecutionState()
-                );
-            }
         }
     });
 
@@ -543,235 +348,13 @@ export class TextInputWidget extends Widget {
             password: observable
         });
     }
-
-    getValue(flowContext: IFlowContext) {
-        if (flowContext.projectStore.projectTypeTraits.hasFlowSupport) {
-            if (this.data) {
-                try {
-                    return evalProperty(flowContext, this, "data");
-                } catch (err) {
-                    //console.error(err);
-                }
-            }
-
-            return "";
-        }
-
-        if (this.data) {
-            return flowContext.dataContext.get(this.data) ?? "";
-        }
-
-        return "";
-    }
-
-    getReadOnly(flowContext: IFlowContext) {
-        if (flowContext.projectStore.projectTypeTraits.hasFlowSupport) {
-            if (this.readOnly) {
-                try {
-                    return evalProperty(flowContext, this, "readOnly");
-                } catch (err) {
-                    //console.error(err);
-                }
-            }
-        }
-
-        return false;
-    }
-
-    getPlaceholder(flowContext: IFlowContext) {
-        if (flowContext.projectStore.projectTypeTraits.hasFlowSupport) {
-            if (this.placehoder) {
-                try {
-                    return evalProperty(flowContext, this, "placehoder");
-                } catch (err) {
-                    //console.error(err);
-                }
-            }
-
-            return "";
-        }
-
-        return "";
-    }
-
-    getPassword(flowContext: IFlowContext) {
-        if (flowContext.projectStore.projectTypeTraits.hasFlowSupport) {
-            if (this.password) {
-                try {
-                    return evalProperty(flowContext, this, "password");
-                } catch (err) {
-                    //console.error(err);
-                }
-            }
-
-            return "";
-        }
-
-        return "";
-    }
-
-    override render(
-        flowContext: IFlowContext,
-        width: number,
-        height: number
-    ): React.ReactNode {
-        let value = this.getValue(flowContext) ?? "";
-        let readOnly = this.getReadOnly(flowContext) ?? false;
-        let placeholder = this.getPlaceholder(flowContext) ?? "";
-
-        const iterators =
-            flowContext.dataContext.get(FLOW_ITERATOR_INDEXES_VARIABLE) || [];
-
-        return (
-            <>
-                <TextInputWidgetInput
-                    flowContext={flowContext}
-                    textInputWidget={this}
-                    value={value}
-                    readOnly={readOnly}
-                    placeholder={placeholder}
-                    password={this.password}
-                    iterators={iterators}
-                />
-                {super.render(flowContext, width, height)}
-            </>
-        );
-    }
 }
 
 registerClass("TextInputWidget", TextInputWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-class NumberInputDashboardExecutionState {
-    focus?: () => void;
-}
-
-const NumberInputDashboardWidgetElement = observer(
-    class NumberInputDashboardWidgetElement extends React.Component<{
-        className: string;
-        component: NumberInputDashboardWidget;
-        flowContext: IFlowContext;
-        width: number;
-        height: number;
-        disableDefaultTabHandling: boolean;
-        iterators: number[];
-    }> {
-        inputElement = React.createRef<HTMLInputElement>();
-        latestFlowValue: any;
-        inputValue: any;
-
-        constructor(props: any) {
-            super(props);
-
-            makeObservable(this, {
-                inputValue: observable
-            });
-        }
-
-        componentDidMount() {
-            if (this.props.flowContext.flowState && this.inputElement.current) {
-                this.inputElement.current.focus();
-            }
-
-            let executionState =
-                this.props.flowContext.flowState?.getComponentExecutionState<NumberInputDashboardExecutionState>(
-                    this.props.component
-                );
-            if (executionState) {
-                executionState.focus = () => {
-                    this.inputElement.current?.focus();
-                };
-            }
-        }
-
-        render() {
-            const { flowContext, component } = this.props;
-
-            let value = evalProperty(flowContext, component, "value") ?? 0;
-            let min = evalProperty(flowContext, component, "min") ?? 0;
-            let max = evalProperty(flowContext, component, "max") ?? 100;
-            let step = evalProperty(flowContext, component, "step") ?? 1;
-
-            if (value != this.latestFlowValue) {
-                this.latestFlowValue = value;
-
-                setTimeout(
-                    action(() => {
-                        this.inputValue = undefined;
-                    })
-                );
-            }
-
-            const displayedValue =
-                this.inputValue != undefined ? this.inputValue : value;
-
-            const numericValue = parseFloat(displayedValue);
-            const invalid =
-                isNaN(numericValue) || numericValue < min || numericValue > max;
-
-            return (
-                <input
-                    ref={this.inputElement}
-                    type="number"
-                    className={classNames(this.props.className, {
-                        "eez-studio-disable-default-tab-handling":
-                            this.props.disableDefaultTabHandling,
-                        "eez-number-input-invalid": invalid
-                    })}
-                    aria-invalid={invalid}
-                    title={
-                        invalid
-                            ? `Value must be between ${min} and ${max}`
-                            : undefined
-                    }
-                    value={displayedValue}
-                    min={min}
-                    max={max}
-                    step={step}
-                    onChange={event => {
-                        runInAction(() => {
-                            this.inputValue = event.target.value;
-                        });
-
-                        const flowState = flowContext.flowState as FlowState;
-                        if (flowState) {
-                            let value = parseFloat(this.inputValue);
-                            if (isNaN(value) || value < min || value > max) {
-                                return;
-                            }
-
-                            if (component.value) {
-                                assignProperty(
-                                    flowState,
-                                    component,
-                                    "value",
-                                    value,
-                                    this.props.iterators
-                                );
-                            }
-
-                            if (flowState.runtime) {
-                                flowState.runtime.executeWidgetAction(
-                                    flowContext,
-                                    component,
-                                    "ON_CHANGE",
-                                    makeSliderActionParamsValue(
-                                        flowContext,
-                                        value
-                                    ),
-                                    `struct:${SLIDER_CHANGE_EVENT_STRUCT_NAME}`
-                                );
-                            }
-                        }
-                    }}
-                ></input>
-            );
-        }
-    }
-);
-
-export class NumberInputDashboardWidget extends Widget {
+export class NumberInputDashboardWidget extends RuntimeWidget {
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette: (projectType: ProjectType) =>
             projectType === ProjectType.DASHBOARD,
@@ -867,18 +450,6 @@ export class NumberInputDashboardWidget extends Widget {
                 paramExpressionType: `struct:${SLIDER_CHANGE_EVENT_STRUCT_NAME}`,
                 oldName: "action"
             }
-        },
-
-        execute: (context: IDashboardComponentContext) => {
-            Widget.classInfo.execute!(context);
-
-            let executionState =
-                context.getComponentExecutionState<NumberInputDashboardExecutionState>();
-            if (!executionState) {
-                context.setComponentExecutionState<NumberInputDashboardExecutionState>(
-                    new NumberInputDashboardExecutionState()
-                );
-            }
         }
     });
 
@@ -903,44 +474,13 @@ export class NumberInputDashboardWidget extends Widget {
     getOutputs(): ComponentOutput[] {
         return [...super.getOutputs()];
     }
-
-    getClassName(flowContext: IFlowContext) {
-        return classNames("eez-widget", this.type);
-    }
-
-    override render(flowContext: IFlowContext, width: number, height: number) {
-        const style: React.CSSProperties = {};
-        this.styleHook(style, flowContext);
-
-        const iterators =
-            flowContext.dataContext.get(FLOW_ITERATOR_INDEXES_VARIABLE) || [];
-
-        return (
-            <>
-                <NumberInputDashboardWidgetElement
-                    className={classNames(
-                        this.style.classNames,
-                        this.style.getConditionalClassNames(flowContext),
-                        this.style.getDynamicCSSClassName(flowContext)
-                    )}
-                    component={this}
-                    flowContext={flowContext}
-                    width={width}
-                    height={height}
-                    disableDefaultTabHandling={this.disableDefaultTabHandling}
-                    iterators={iterators}
-                />
-                {super.render(flowContext, width, height)}
-            </>
-        );
-    }
 }
 
 registerClass("NumberInputDashboardWidget", NumberInputDashboardWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export class CheckboxDashboardWidget extends Widget {
+export class CheckboxDashboardWidget extends RuntimeWidget {
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette: (projectType: ProjectType) =>
             projectType === ProjectType.DASHBOARD,
@@ -1004,118 +544,10 @@ export class CheckboxDashboardWidget extends Widget {
         return [...super.getOutputs()];
     }
 
-    getChecked(flowContext: IFlowContext) {
-        if (flowContext.projectStore.projectTypeTraits.hasFlowSupport) {
-            if (this.data) {
-                try {
-                    return !!evalProperty(flowContext, this, "data");
-                } catch (err) {
-                    //console.error(err);
-                }
-            }
-
-            return false;
-        }
-
-        if (this.data) {
-            return !!flowContext.dataContext.get(this.data);
-        }
-
-        return false;
-    }
-
-    getClassName(flowContext: IFlowContext) {
-        return classNames("eez-widget", this.type);
-    }
-
-    override render(
-        flowContext: IFlowContext,
-        width: number,
-        height: number
-    ): React.ReactNode {
-        let checked = this.getChecked(flowContext);
-
-        const iterators =
-            flowContext.dataContext.get(FLOW_ITERATOR_INDEXES_VARIABLE) || [];
-        let index = iterators.length > 0 ? iterators[0] : 0;
-
-        let id = "c-" + guid();
-        if (index > 0) {
-            id = id + "-" + index;
-        }
-
-        const style: React.CSSProperties = {};
-        this.styleHook(style, flowContext);
-
-        const label = getTextValue(
-            flowContext,
-            this,
-            "label",
-            undefined,
-            this.label
-        );
-
-        let isEnabled = getBooleanValue(
-            flowContext,
-            this,
-            "enabled",
-            flowContext.flowState ? !this.enabled : true
-        );
-
-        return (
-            <>
-                <div
-                    className={classNames(
-                        "form-check",
-                        this.style.classNames,
-                        this.style.getConditionalClassNames(flowContext),
-                        this.style.getDynamicCSSClassName(flowContext)
-                    )}
-                    style={{ opacity: style.opacity }}
-                >
-                    <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={event => {
-                            const flowState =
-                                flowContext.flowState as FlowState;
-                            if (flowState) {
-                                const value = event.target.checked;
-
-                                if (this.data) {
-                                    assignProperty(
-                                        flowState,
-                                        this,
-                                        "data",
-                                        value,
-                                        iterators
-                                    );
-                                }
-
-                                if (flowState.runtime) {
-                                    flowState.runtime.executeWidgetAction(
-                                        flowContext,
-                                        this,
-                                        "ON_CHANGE",
-                                        makeCheckboxActionParamsValue(
-                                            flowContext,
-                                            value
-                                        ),
-                                        `struct:${CHECKBOX_CHANGE_EVENT_STRUCT_NAME}`
-                                    );
-                                }
-                            }
-                        }}
-                        id={id}
-                        disabled={!isEnabled}
-                    ></input>
-                    <label className="form-check-label" htmlFor={id}>
-                        {typeof label == "string" ? label : label.text}
-                    </label>
-                </div>
-                {super.render(flowContext, width, height)}
-            </>
-        );
+    override getEditorValue(flowContext: IFlowContext, propertyName: string) {
+        return propertyName == "label"
+            ? getEditorTextValue(flowContext, this, "label")
+            : super.getEditorValue(flowContext, propertyName);
     }
 }
 
@@ -1123,7 +555,7 @@ registerClass("CheckboxDashboardWidget", CheckboxDashboardWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export class RadioDashboardWidget extends Widget {
+export class RadioDashboardWidget extends RuntimeWidget {
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette: (projectType: ProjectType) =>
             projectType === ProjectType.DASHBOARD,
@@ -1205,93 +637,10 @@ export class RadioDashboardWidget extends Widget {
         return [...super.getOutputs()];
     }
 
-    getClassName(flowContext: IFlowContext) {
-        return classNames("eez-widget", this.type);
-    }
-
-    override render(
-        flowContext: IFlowContext,
-        width: number,
-        height: number
-    ): React.ReactNode {
-        const label = getTextValue(
-            flowContext,
-            this,
-            "label",
-            undefined,
-            this.label
-        );
-        let variable = getAnyValue(flowContext, this, "variable", true);
-        let value = getAnyValue(flowContext, this, "value", false);
-        let isEnabled = getBooleanValue(
-            flowContext,
-            this,
-            "enabled",
-            flowContext.flowState ? !this.enabled : true
-        );
-
-        const iterators =
-            flowContext.dataContext.get(FLOW_ITERATOR_INDEXES_VARIABLE) || [];
-        let index = iterators.length > 0 ? iterators[0] : 0;
-
-        let id = "CheckboxWidgetInput-" + getId(this);
-        if (index > 0) {
-            id = id + "-" + index;
-        }
-
-        const style: React.CSSProperties = {};
-        this.styleHook(style, flowContext);
-
-        return (
-            <>
-                <div
-                    className={classNames(
-                        "form-check",
-                        this.style.classNames,
-                        this.style.getConditionalClassNames(flowContext),
-                        this.style.getDynamicCSSClassName(flowContext)
-                    )}
-                    style={{ opacity: style.opacity }}
-                >
-                    <input
-                        type="radio"
-                        checked={variable == value}
-                        onChange={event => {
-                            const flowState =
-                                flowContext.flowState as FlowState;
-                            if (flowState) {
-                                assignProperty(
-                                    flowState,
-                                    this,
-                                    "variable",
-                                    value,
-                                    iterators
-                                );
-
-                                if (flowState.runtime) {
-                                    flowState.runtime.executeWidgetAction(
-                                        flowContext,
-                                        this,
-                                        "ON_CHANGE",
-                                        makeRadioActionParamsValue(
-                                            flowContext,
-                                            event.target.checked
-                                        ),
-                                        `struct:${RADIO_CHANGE_EVENT_STRUCT_NAME}`
-                                    );
-                                }
-                            }
-                        }}
-                        id={id}
-                        disabled={!isEnabled}
-                    ></input>
-                    <label className="form-check-label" htmlFor={id}>
-                        {typeof label == "string" ? label : label.text}
-                    </label>
-                </div>
-                {super.render(flowContext, width, height)}
-            </>
-        );
+    override getEditorValue(flowContext: IFlowContext, propertyName: string) {
+        return propertyName == "label"
+            ? getEditorTextValue(flowContext, this, "label")
+            : super.getEditorValue(flowContext, propertyName);
     }
 }
 
@@ -1299,7 +648,7 @@ registerClass("RadioDashboardWidget", RadioDashboardWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export class SwitchDashboardWidget extends Widget {
+export class SwitchDashboardWidget extends RuntimeWidget {
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette: (projectType: ProjectType) =>
             projectType === ProjectType.DASHBOARD,
@@ -1344,111 +693,13 @@ export class SwitchDashboardWidget extends Widget {
     getOutputs(): ComponentOutput[] {
         return [...super.getOutputs()];
     }
-
-    getChecked(flowContext: IFlowContext) {
-        if (flowContext.projectStore.projectTypeTraits.hasFlowSupport) {
-            if (this.data) {
-                try {
-                    return !!evalProperty(flowContext, this, "data");
-                } catch (err) {
-                    //console.error(err);
-                }
-            }
-
-            return false;
-        }
-
-        if (this.data) {
-            return !!flowContext.dataContext.get(this.data);
-        }
-
-        return false;
-    }
-
-    getClassName(flowContext: IFlowContext) {
-        return classNames("eez-widget", this.type);
-    }
-
-    override render(
-        flowContext: IFlowContext,
-        width: number,
-        height: number
-    ): React.ReactNode {
-        let checked = this.getChecked(flowContext);
-
-        const style: React.CSSProperties = {};
-        this.styleHook(style, flowContext);
-
-        let isEnabled = getBooleanValue(
-            flowContext,
-            this,
-            "enabled",
-            flowContext.flowState ? !this.enabled : true
-        );
-
-        const iterators =
-            flowContext.dataContext.get(FLOW_ITERATOR_INDEXES_VARIABLE) || [];
-
-        return (
-            <>
-                <div
-                    className={classNames(
-                        "form-check form-switch",
-                        this.style.classNames,
-                        this.style.getConditionalClassNames(flowContext),
-                        this.style.getDynamicCSSClassName(flowContext)
-                    )}
-                    style={{ opacity: style.opacity }}
-                >
-                    <input
-                        type="checkbox"
-                        className="form-check-input"
-                        role="switch"
-                        checked={checked}
-                        onChange={event => {
-                            const flowState =
-                                flowContext.flowState as FlowState;
-                            if (flowState) {
-                                const value = event.target.checked;
-
-                                if (this.data) {
-                                    assignProperty(
-                                        flowState,
-                                        this,
-                                        "data",
-                                        value,
-                                        iterators
-                                    );
-                                }
-
-                                if (flowState.runtime) {
-                                    flowState.runtime.executeWidgetAction(
-                                        flowContext,
-                                        this,
-                                        "ON_CHANGE",
-                                        makeCheckboxActionParamsValue(
-                                            flowContext,
-                                            value
-                                        ),
-                                        `struct:${CHECKBOX_CHANGE_EVENT_STRUCT_NAME}`
-                                    );
-                                }
-                            }
-                        }}
-                        disabled={!isEnabled}
-                    ></input>
-                </div>
-                {super.render(flowContext, width, height)}
-            </>
-        );
-    }
 }
 
 registerClass("SwitchDashboardWidget", SwitchDashboardWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export class DropDownListDashboardWidget extends Widget {
+export class DropDownListDashboardWidget extends RuntimeWidget {
     options: string;
     enabled?: string;
 
@@ -1503,75 +754,13 @@ export class DropDownListDashboardWidget extends Widget {
             enabled: observable
         });
     }
-
-    override render(flowContext: IFlowContext, width: number, height: number) {
-        let options: string[] = evalProperty(flowContext, this, "options");
-        if (options == undefined || !isArray(options)) {
-            options = [];
-        }
-
-        let selectedIndex: number = evalProperty(flowContext, this, "data");
-
-        let isEnabled = getBooleanValue(
-            flowContext,
-            this,
-            "enabled",
-            flowContext.flowState ? !this.enabled : true
-        );
-
-        const iterators =
-            flowContext.dataContext.get(FLOW_ITERATOR_INDEXES_VARIABLE) || [];
-
-        return (
-            <>
-                <select
-                    value={options[selectedIndex] || ""}
-                    onChange={event => {
-                        event.preventDefault();
-                        event.stopPropagation();
-
-                        if (flowContext.projectStore.runtime) {
-                            assignProperty(
-                                flowContext.flowState as FlowState,
-                                this,
-                                "data",
-                                event.target.selectedIndex,
-                                iterators
-                            );
-
-                            flowContext.projectStore.runtime.executeWidgetAction(
-                                flowContext,
-                                this,
-                                "ON_CHANGE",
-                                makeDropDownListActionParamsValue(
-                                    flowContext,
-                                    event.target.selectedIndex
-                                ),
-                                `struct:${DROP_DOWN_LIST_CHANGE_EVENT_STRUCT_NAME}`
-                            );
-                        }
-                    }}
-                    disabled={!isEnabled}
-                >
-                    {options
-                        .filter(option => typeof option === "string")
-                        .map((option, i) => (
-                            <option key={i} value={option}>
-                                {option}
-                            </option>
-                        ))}
-                </select>
-                {super.render(flowContext, width, height)}
-            </>
-        );
-    }
 }
 
 registerClass("DropDownListDashboardWidget", DropDownListDashboardWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export class ProgressDashboardWidget extends Widget {
+export class ProgressDashboardWidget extends RuntimeWidget {
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette: (projectType: ProjectType) =>
             projectType === ProjectType.DASHBOARD,
@@ -1652,98 +841,21 @@ export class ProgressDashboardWidget extends Widget {
         });
     }
 
-    getPercent(flowContext: IFlowContext) {
-        if (flowContext.projectStore.projectTypeTraits.hasFlowSupport) {
-            if (flowContext.flowState) {
-                try {
-                    const min = evalProperty(flowContext, this, "min");
-                    const max = evalProperty(flowContext, this, "max");
-                    let value = evalProperty(flowContext, this, "data");
-
-                    value = ((value - min) * 100) / (max - min);
-
-                    if (value != null && value != undefined) {
-                        return value;
-                    }
-                } catch (err) {
-                    //console.error(err);
-                }
-
-                return 0;
-            }
-
-            return 25;
-        }
-
-        if (this.data) {
-            const result = flowContext.dataContext.get(this.data);
-            if (result != undefined) {
-                return result;
-            }
-        }
-
-        return 25;
+    override getConvertedProperties() {
+        const { color, activeColor } = this.style;
+        return { color, activeColor };
     }
 
-    override render(flowContext: IFlowContext, width: number, height: number) {
-        const percent = this.getPercent(flowContext);
-        let isHorizontal = this.orientation == "horizontal";
-
-        return (
-            <>
-                <div
-                    className="progress"
-                    style={{
-                        display: "block",
-                        position: "relative",
-                        backgroundColor: this.style.color
-                    }}
-                >
-                    <div
-                        className="progress-bar"
-                        role="progressbar"
-                        style={
-                            isHorizontal
-                                ? flowContext.projectStore.runtime &&
-                                  flowContext.projectStore.runtime.isRTL
-                                    ? {
-                                          display: "block",
-                                          position: "absolute",
-                                          transition: "none",
-                                          left: 100 - percent + "%",
-                                          top: 0,
-                                          width: percent + "%",
-                                          height,
-                                          backgroundColor:
-                                              this.style.activeColor
-                                      }
-                                    : {
-                                          display: "block",
-                                          position: "absolute",
-                                          transition: "none",
-                                          left: 0,
-                                          top: 0,
-                                          width: percent + "%",
-                                          height,
-                                          backgroundColor:
-                                              this.style.activeColor
-                                      }
-                                : {
-                                      display: "block",
-                                      position: "absolute",
-                                      transition: "none",
-                                      left: 0,
-                                      top: 100 - percent + "%",
-                                      width,
-                                      height: percent + "%",
-                                      backgroundColor: this.style.activeColor
-                                  }
-                        }
-                    ></div>
-                </div>
-                {super.render(flowContext, width, height)}
-            </>
-        );
+    // the value is 25 % in the editor
+    override getEditorValue(flowContext: IFlowContext, propertyName: string) {
+        const values: { [propertyName: string]: number } = {
+            data: 25,
+            min: 0,
+            max: 100
+        };
+        return propertyName in values
+            ? { value: values[propertyName], valueType: "double" as const }
+            : super.getEditorValue(flowContext, propertyName);
     }
 }
 
@@ -1751,7 +863,7 @@ registerClass("ProgressDashboardWidget", ProgressDashboardWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export class SpinnerWidget extends Widget {
+export class SpinnerWidget extends RuntimeWidget {
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette: (projectType: ProjectType) =>
             projectType === ProjectType.DASHBOARD,
@@ -1787,30 +899,14 @@ export class SpinnerWidget extends Widget {
 
         makeObservable(this, {});
     }
-
-    override render(
-        flowContext: IFlowContext,
-        width: number,
-        height: number
-    ): React.ReactNode {
-        return <Loader size={Math.min(width, height)} />;
-    }
 }
 
 registerClass("SpinnerWidget", SpinnerWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export class QRCodeDashboardWidget extends Widget {
+export class QRCodeDashboardWidget extends RuntimeWidget {
     errorCorrection: any;
-
-    constructor() {
-        super();
-
-        makeObservable(this, {
-            errorCorrectionValue: computed
-        });
-    }
 
     override makeEditable() {
         super.makeEditable();
@@ -1891,77 +987,15 @@ export class QRCodeDashboardWidget extends Widget {
         )
     });
 
-    getText(flowContext: IFlowContext) {
-        if (!this.data) {
-            return undefined;
-        }
-
-        if (flowContext.projectStore.projectTypeTraits.hasFlowSupport) {
-            return evalProperty(flowContext, this, "data");
-        }
-
-        return this.data;
-    }
-
-    get errorCorrectionValue() {
-        if (this.errorCorrection == "low") return QRC.Ecc.LOW;
-        if (this.errorCorrection == "medium") return QRC.Ecc.MEDIUM;
-        if (this.errorCorrection == "quartile") return QRC.Ecc.QUARTILE;
-        return QRC.Ecc.HIGH;
-    }
-
-    styleHook(style: React.CSSProperties, flowContext: IFlowContext) {
-        super.styleHook(style, flowContext);
-
-        style.backgroundColor = ProjectEditor.getProject(this).toColorBpp(
-            this.style.backgroundColorProperty
-        );
-    }
-
-    static toSvgString(
-        qr: any,
-        border: number,
-        lightColor: string,
-        darkColor: string
-    ) {
-        let parts: Array<string> = [];
-        for (let y = 0; y < qr.size; y++) {
-            for (let x = 0; x < qr.size; x++) {
-                if (qr.getModule(x, y))
-                    parts.push(`M${x + border},${y + border}h1v1h-1z`);
-            }
-        }
-        return (
-            <svg
-                xmlns="http://www.w3.org/2000/svg"
-                version="1.1"
-                viewBox={`0 0 ${qr.size + border * 2} ${qr.size + border * 2}`}
-                stroke="none"
-                style={{ objectFit: "contain", width: "100%", height: "100%" }}
-            >
-                <rect width="100%" height="100%" fill={`${lightColor}`} />
-                <path d={`${parts.join(" ")}`} fill={`${darkColor}`} />
-            </svg>
-        );
-    }
-
-    override render(flowContext: IFlowContext, width: number, height: number) {
-        const text = this.getText(flowContext) || "";
-
-        const qr0 = QRC.encodeText(text, this.errorCorrectionValue);
-        const svg = QRCodeDashboardWidget.toSvgString(
-            qr0,
-            1,
-            flowContext.projectStore.project.toColorBpp(this.style.backgroundColorProperty),
-            flowContext.projectStore.project.toColorBpp(this.style.colorProperty)
-        );
-
-        return (
-            <>
-                {svg}
-                {super.render(flowContext, width, height)}
-            </>
-        );
+    override getConvertedProperties(context: IRuntimePropertiesContext) {
+        return {
+            color: context.getColorName(
+                getStyleProperty(this.style, "color", false)
+            ),
+            backgroundColor: context.getColorName(
+                getStyleProperty(this.style, "backgroundColor", false)
+            )
+        };
     }
 }
 
@@ -1969,7 +1003,7 @@ registerClass("QRCodeDashboardWidget", QRCodeDashboardWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export class ButtonDashboardWidget extends Widget {
+export class ButtonDashboardWidget extends RuntimeWidget {
     enabled?: string;
     disabledStyle: Style;
 
@@ -2056,51 +1090,16 @@ export class ButtonDashboardWidget extends Widget {
         return [this.style, this.disabledStyle];
     }
 
-    getClassName(flowContext: IFlowContext) {
-        return classNames("eez-widget", this.type);
+    override getEditorValue(flowContext: IFlowContext, propertyName: string) {
+        return propertyName == "data"
+            ? getEditorTextValue(flowContext, this, "data")
+            : super.getEditorValue(flowContext, propertyName);
     }
 
-    override render(flowContext: IFlowContext, width: number, height: number) {
-        const result = getTextValue(flowContext, this, "data", undefined, "");
-        let text: string;
-        let node: React.ReactNode | null;
-        if (typeof result == "object") {
-            text = result.text;
-            node = result.node;
-        } else {
-            text = result;
-            node = null;
-        }
-
-        let buttonEnabled = getBooleanValue(
-            flowContext,
-            this,
-            "enabled",
-            flowContext.flowState ? !this.enabled : true
-        );
-
-        let buttonStyle = buttonEnabled ? this.style : this.disabledStyle;
-
-        const style: React.CSSProperties = {};
-        this.styleHook(style, flowContext);
-
-        return (
-            <>
-                <button
-                    className={classNames(
-                        buttonStyle.classNames,
-                        this.style.getConditionalClassNames(flowContext),
-                        this.style.getDynamicCSSClassName(flowContext)
-                    )}
-                    style={{ opacity: style.opacity }}
-                    disabled={!buttonEnabled}
-                    onClick={this.onClick(flowContext)}
-                >
-                    {node || text}
-                </button>
-
-                {super.render(flowContext, width, height)}
-            </>
+    override onEditorUpdate(flowContext: IFlowContext, element: HTMLElement) {
+        markExpression(
+            element.querySelector("button")!,
+            getEditorText(flowContext, this, "data").isExpression
         );
     }
 }
@@ -2168,7 +1167,7 @@ const BitmapWidgetPropertyGridUI = observer(
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export class BitmapDashboardWidget extends Widget {
+export class BitmapDashboardWidget extends RuntimeWidget {
     bitmap?: string;
 
     constructor() {
@@ -2285,81 +1284,19 @@ export class BitmapDashboardWidget extends Widget {
             : undefined;
     }
 
-    getBitmap(flowContext: IFlowContext) {
-        if (this.bitmap) {
-            return findBitmap(getProject(this), this.bitmap);
-        }
-
-        if (this.data) {
-            let data;
-
-            if (flowContext.flowState) {
-                data = evalProperty(flowContext, this, "data");
-            } else {
-                data = flowContext.dataContext.get(this.data);
-            }
-
-            if (typeof data === "string") {
-                if (data.startsWith("data:image/png;base64,")) {
-                    return data;
-                }
-
-                const bitmap = findBitmap(getProject(this), data as string);
-                if (bitmap) {
-                    return bitmap;
-                }
-
-                return undefined;
-            }
-
-            if (data instanceof Uint8Array) {
-                const { detectFileType } =
-                    require("instrument/connection/file-type") as typeof FileTypeModule;
-
-                const fileType = detectFileType(data);
-                // data URL, a blob URL created on every render would never be revoked
-                return `data:${fileType.mime};base64,${Buffer.from(
-                    data
-                ).toString("base64")}`;
-            }
-
-            if (typeof data == "number") {
-                const runtime = flowContext.flowState?.runtime;
-                if (runtime instanceof WasmRuntime) {
-                    const bitmap = findBitmap(
-                        getProject(this),
-                        runtime.assetsMap.bitmaps[data - 1]
-                    );
-                    if (bitmap) {
-                        return bitmap;
-                    }
-
-                    return undefined;
-                }
-            }
-
-            return data;
-        }
-
-        return undefined;
+    override getConvertedProperties(context: IRuntimePropertiesContext) {
+        const bitmap = findBitmap(getProject(this), this.bitmap);
+        return { bitmap: bitmap && context.getBitmapName(bitmap) };
     }
 
-    override render(flowContext: IFlowContext, width: number, height: number) {
-        const bitmap = this.getBitmap(flowContext);
-
-        return (
-            <>
-                {bitmap ? (
-                    bitmap instanceof Bitmap ? (
-                        <img src={bitmap.imageSrc} />
-                    ) : (
-                        <img src={bitmap} />
-                    )
-                ) : null}
-
-                {super.render(flowContext, width, height)}
-            </>
-        );
+    // the bitmap from the initial value of the variable
+    override getEditorValue(flowContext: IFlowContext, propertyName: string) {
+        return propertyName == "data" && this.data
+            ? {
+                  value: flowContext.dataContext.get(this.data),
+                  valueType: "any" as const
+              }
+            : super.getEditorValue(flowContext, propertyName);
     }
 }
 
@@ -2367,135 +1304,7 @@ registerClass("BitmapDashboardWidget", BitmapDashboardWidget);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-const SliderDashboardWidgetElement = observer(
-    class SliderDashboardWidgetElement extends React.Component<{
-        component: SliderDashboardWidget;
-        flowContext: IFlowContext;
-        width: number;
-        height: number;
-    }> {
-        constructor(props: any) {
-            super(props);
-
-            makeObservable(this, {
-                currentValue: observable
-            });
-        }
-
-        onChangeTimer: any;
-        currentValue: any;
-
-        render() {
-            const { flowContext, component } = this.props;
-
-            let value =
-                this.currentValue != undefined
-                    ? this.currentValue
-                    : evalProperty(flowContext, component, "value") ?? 25;
-            let min = evalProperty(flowContext, component, "min") ?? 0;
-            let max = evalProperty(flowContext, component, "max") ?? 100;
-            let viewMin =
-                evalProperty(flowContext, component, "viewMin") ?? min;
-            let viewMax =
-                evalProperty(flowContext, component, "viewMax") ?? max;
-            let step = evalProperty(flowContext, component, "step") ?? 1;
-
-            if (min < viewMin) {
-                viewMin = min;
-            }
-
-            if (max > viewMax) {
-                viewMax = max;
-            }
-
-            let isEnabled = getBooleanValue(
-                flowContext,
-                component,
-                "enabled",
-                flowContext.flowState ? !component.enabled : true
-            );
-
-            const iterators =
-                flowContext.dataContext.get(FLOW_ITERATOR_INDEXES_VARIABLE) ||
-                [];
-
-            return (
-                <input
-                    className={classNames(
-                        this.props.component.style.classNames,
-                        this.props.component.style.getConditionalClassNames(
-                            flowContext
-                        ),
-                        this.props.component.style.getDynamicCSSClassName(
-                            flowContext
-                        )
-                    )}
-                    type="range"
-                    value={value ?? 0}
-                    min={viewMin}
-                    max={viewMax}
-                    step={step}
-                    onChange={event => {
-                        let value = parseFloat(event.target.value);
-                        if (value < min) {
-                            value = min;
-                        }
-
-                        if (value > max) {
-                            value = max;
-                        }
-
-                        runInAction(() => {
-                            this.currentValue = value;
-                        });
-
-                        if (this.onChangeTimer) {
-                            return;
-                        }
-
-                        this.onChangeTimer = setTimeout(() => {
-                            const flowState =
-                                flowContext.flowState as FlowState;
-                            if (flowState) {
-                                if (component.value) {
-                                    assignProperty(
-                                        flowState,
-                                        component,
-                                        "value",
-                                        this.currentValue,
-                                        iterators
-                                    );
-
-                                    runInAction(() => {
-                                        this.currentValue = undefined;
-                                    });
-                                }
-
-                                if (flowState.runtime) {
-                                    flowState.runtime.executeWidgetAction(
-                                        flowContext,
-                                        component,
-                                        "ON_CHANGE",
-                                        makeSliderActionParamsValue(
-                                            flowContext,
-                                            value
-                                        ),
-                                        `struct:${SLIDER_CHANGE_EVENT_STRUCT_NAME}`
-                                    );
-                                }
-                            }
-
-                            this.onChangeTimer = undefined;
-                        }, 20);
-                    }}
-                    disabled={!isEnabled}
-                ></input>
-            );
-        }
-    }
-);
-
-export class SliderDashboardWidget extends Widget {
+export class SliderDashboardWidget extends RuntimeWidget {
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette: (projectType: ProjectType) =>
             projectType === ProjectType.DASHBOARD,
@@ -2639,24 +1448,6 @@ export class SliderDashboardWidget extends Widget {
     getOutputs(): ComponentOutput[] {
         return [...super.getOutputs()];
     }
-
-    getClassName(flowContext: IFlowContext) {
-        return classNames("eez-widget", this.type);
-    }
-
-    override render(flowContext: IFlowContext, width: number, height: number) {
-        return (
-            <>
-                <SliderDashboardWidgetElement
-                    component={this}
-                    flowContext={flowContext}
-                    width={width}
-                    height={height}
-                />
-                {super.render(flowContext, width, height)}
-            </>
-        );
-    }
 }
 
 registerClass("SliderDashboardWidget", SliderDashboardWidget);
@@ -2671,6 +1462,3 @@ import "project-editor/flow/components/widgets/dashboard/terminal";
 import "project-editor/flow/components/widgets/dashboard/instrument-terminal";
 import "project-editor/flow/components/widgets/dashboard/embedded-dashboard";
 
-import { assignProperty } from "project-editor/flow/runtime/worker-dashboard-component-context";
-import { guid } from "eez-studio-shared/guid";
-import { IDashboardComponentContext } from "eez-studio-types";

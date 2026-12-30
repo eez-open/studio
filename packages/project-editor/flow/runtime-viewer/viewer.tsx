@@ -46,7 +46,9 @@ import {
 } from "project-editor/flow/editor/mouse-handler";
 
 import { Selection } from "project-editor/flow/runtime-viewer/selection";
+import { DashboardPageView } from "project-editor/flow/runtime-viewer/dashboard-page-view";
 import classNames from "classnames";
+import { getId } from "project-editor/core/object";
 import { ProjectEditor } from "project-editor/project-editor-interface";
 import { popupMenu } from "project-editor/core/menu";
 
@@ -137,45 +139,47 @@ export const Canvas = observer(
             });
         }
 
+        updateClientRect() {
+            const transform = this.props.flowContext.viewState.transform;
+
+            let clientRect = this.div.getBoundingClientRect();
+            if (
+                clientRect.left !== transform.clientRect.left ||
+                clientRect.top !== transform.clientRect.top ||
+                (clientRect.width &&
+                    clientRect.width !== transform.clientRect.width) ||
+                (clientRect.height &&
+                    clientRect.height !== transform.clientRect.height)
+            ) {
+                if (
+                    this.props.flowContext.projectStore.projectTypeTraits
+                        .isDashboard &&
+                    this.props.flowContext.projectStore.runtime &&
+                    !this.props.flowContext.projectStore.runtime
+                        .isDebuggerActive
+                ) {
+                    // set overflow to hidden and back to auto after timeout
+                    if (this.setOverflowTimeout) {
+                        clearTimeout(this.setOverflowTimeout);
+                        this.setOverflowTimeout = undefined;
+                    }
+                    this.div.style.overflow = "hidden";
+                    this.setOverflowTimeout = setTimeout(() => {
+                        this.setOverflowTimeout = undefined;
+                        this.div.style.overflow = "auto";
+                    }, 100);
+                }
+
+                runInAction(() => {
+                    transform.clientRect = clientRect;
+                });
+            }
+        }
+
         // the position can change without the size changing, so this is polled
         updateClientRectLoop = new VisibleAnimationFrameLoop(
             () => this.div,
-            () => {
-                const transform = this.props.flowContext.viewState.transform;
-
-                let clientRect = this.div.getBoundingClientRect();
-                if (
-                    clientRect.left !== transform.clientRect.left ||
-                    clientRect.top !== transform.clientRect.top ||
-                    (clientRect.width &&
-                        clientRect.width !== transform.clientRect.width) ||
-                    (clientRect.height &&
-                        clientRect.height !== transform.clientRect.height)
-                ) {
-                    if (
-                        this.props.flowContext.projectStore.projectTypeTraits
-                            .isDashboard &&
-                        this.props.flowContext.projectStore.runtime &&
-                        !this.props.flowContext.projectStore.runtime
-                            .isDebuggerActive
-                    ) {
-                        // set overflow to hidden and back to auto after timeout
-                        if (this.setOverflowTimeout) {
-                            clearTimeout(this.setOverflowTimeout);
-                            this.setOverflowTimeout = undefined;
-                        }
-                        this.div.style.overflow = "hidden";
-                        this.setOverflowTimeout = setTimeout(() => {
-                            this.setOverflowTimeout = undefined;
-                            this.div.style.overflow = "auto";
-                        }, 100);
-                    }
-
-                    runInAction(() => {
-                        transform.clientRect = clientRect;
-                    });
-                }
-            }
+            () => this.updateClientRect()
         );
 
         componentDidMount() {
@@ -190,7 +194,17 @@ export const Canvas = observer(
                 passive: false
             });
 
+            // the page is hidden until this is known, so don't wait for the loop
+            this.updateClientRect();
             this.updateClientRectLoop.start();
+        }
+
+        componentDidUpdate() {
+            // the other page has its own transform
+            const { clientRect } = this.props.flowContext.viewState.transform;
+            if (clientRect.width <= 1 || clientRect.height <= 1) {
+                this.updateClientRect();
+            }
         }
 
         componentWillUnmount() {
@@ -800,6 +814,13 @@ export const FlowViewer = observer(
                 this.flowContext.projectStore.runtime &&
                 !this.flowContext.projectStore.runtime.isDebuggerActive;
 
+            // in the Debug mode the pages are rendered by React
+            const { runtime } = this.flowContext.projectStore;
+            const dashboardRuntime =
+                runMode && runtime instanceof ProjectEditor.WasmRuntimeClass
+                    ? runtime.dashboardRuntime
+                    : undefined;
+
             const renderParts =
                 this.flowContext.flowState ||
                 this.flowContext.flow instanceof ProjectEditor.ActionClass ||
@@ -841,16 +862,26 @@ export const FlowViewer = observer(
                             <>
                                 {
                                     // render widget components
-                                    <div
-                                        style={{
-                                            position: "absolute"
-                                        }}
-                                    >
-                                        {renderParts &&
-                                            flow.renderWidgetComponents(
-                                                this.flowContext
-                                            )}
-                                    </div>
+                                    dashboardRuntime &&
+                                    flow instanceof ProjectEditor.PageClass ? (
+                                        <DashboardPageView
+                                            key={getId(flow)}
+                                            dashboardRuntime={dashboardRuntime}
+                                            page={flow}
+                                            flowContext={this.flowContext}
+                                        />
+                                    ) : (
+                                        <div
+                                            style={{
+                                                position: "absolute"
+                                            }}
+                                        >
+                                            {renderParts &&
+                                                flow.renderWidgetComponents(
+                                                    this.flowContext
+                                                )}
+                                        </div>
+                                    )
                                 }
 
                                 {

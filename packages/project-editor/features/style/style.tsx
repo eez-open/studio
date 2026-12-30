@@ -53,7 +53,8 @@ import { showGenericDialog } from "eez-studio-ui/generic-dialog";
 import {
     getAllProjectsWithThemes,
     getThemedColor,
-    ITheme
+    ITheme,
+    Theme
 } from "project-editor/features/style/theme";
 import type { Font } from "project-editor/features/font/font";
 import type { StyleVariant } from "project-editor/project/project";
@@ -2655,7 +2656,16 @@ export class Style extends EezObject {
     }
 
     get cssDeclarations() {
+        return this.getCssDeclarations();
+    }
+
+    // with the colors of the given theme or, if it is not given, of the
+    // selected theme
+    getCssDeclarations(theme?: Theme) {
         const projectStore = getProjectStore(this);
+
+        const getColor = (color: string | undefined) =>
+            color && getThemedColor(projectStore, color, theme).colorValue;
 
         let spec = [
             {
@@ -2665,23 +2675,9 @@ export class Style extends EezObject {
                     ["font-family", this.fontFamily],
                     ["font-weight", this.fontWeight],
                     ["font-style", this.fontStyle],
-                    [
-                        "color",
-                        this.color &&
-                            getThemedColor(projectStore, this.color).colorValue
-                    ],
-                    [
-                        "background-color",
-                        this.backgroundColor &&
-                            getThemedColor(projectStore, this.backgroundColor)
-                                .colorValue
-                    ],
-                    [
-                        "border-color",
-                        this.borderColor &&
-                            getThemedColor(projectStore, this.borderColor)
-                                .colorValue
-                    ],
+                    ["color", getColor(this.color)],
+                    ["background-color", getColor(this.backgroundColor)],
+                    ["border-color", getColor(this.borderColor)],
                     ["border-style", this.borderStyle],
                     ["box-shadow", this.boxShadow]
                 ]
@@ -2689,39 +2685,15 @@ export class Style extends EezObject {
             {
                 selector: ":active",
                 attrs: [
-                    [
-                        "color",
-                        this.activeColor &&
-                            getThemedColor(projectStore, this.activeColor)
-                                .colorValue
-                    ],
-                    [
-                        "background-color",
-                        this.activeBackgroundColor &&
-                            getThemedColor(
-                                projectStore,
-                                this.activeBackgroundColor
-                            ).colorValue
-                    ]
+                    ["color", getColor(this.activeColor)],
+                    ["background-color", getColor(this.activeBackgroundColor)]
                 ]
             },
             {
                 selector: ":focus",
                 attrs: [
-                    [
-                        "color",
-                        this.focusColor &&
-                            getThemedColor(projectStore, this.focusColor)
-                                .colorValue
-                    ],
-                    [
-                        "background-color",
-                        this.focusBackgroundColor &&
-                            getThemedColor(
-                                projectStore,
-                                this.focusBackgroundColor
-                            ).colorValue
-                    ]
+                    ["color", getColor(this.focusColor)],
+                    ["background-color", getColor(this.focusBackgroundColor)]
                 ]
             }
         ];

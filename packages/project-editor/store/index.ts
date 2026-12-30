@@ -638,7 +638,8 @@ export class ProjectStore {
                 null,
             isDebuggerActive: this.runtime && this.runtime.isDebuggerActive,
             hasExtensionDefinitions:
-                this.project?.extensionDefinitions?.length > 0
+                this.project?.extensionDefinitions?.length > 0,
+            isDashboard: !!this.project?.projectTypeTraits.isDashboard
         });
     }
 
@@ -949,6 +950,66 @@ export class ProjectStore {
             } catch (err: any) {
                 notification.error(err.toString());
             }
+        }
+    }
+
+    private isExportingStandaloneApp = false;
+
+    // Electron project of a dashboard
+    async exportStandaloneApp() {
+        // two exports at the same time would delete the files of each other
+        if (this.isExportingStandaloneApp) {
+            return;
+        }
+        this.isExportingStandaloneApp = true;
+        try {
+            await this.doExportStandaloneApp();
+        } finally {
+            this.isExportingStandaloneApp = false;
+        }
+    }
+
+    private async doExportStandaloneApp() {
+        const { build } = this.project.settings;
+
+        if (!this.filePath) {
+            notification.error("Save the project before the export.");
+            return;
+        }
+
+        if (!build.standaloneApp || !build.standaloneAppFolder) {
+            const result = await dialog.showOpenDialog(getCurrentWindow(), {
+                title: "Select the folder for the standalone application",
+                properties: ["openDirectory", "createDirectory"],
+                defaultPath: path.dirname(this.filePath)
+            });
+            const folderPath = result.filePaths[0];
+            if (!folderPath) {
+                return;
+            }
+            this.updateObject(build, {
+                standaloneApp: true,
+                standaloneAppFolder:
+                    this.getFolderPathRelativeToProjectPath(folderPath)
+            });
+        }
+
+        this.layoutModels.selectTab(
+            this.layoutModels.root,
+            LayoutModels.OUTPUT_TAB_ID
+        );
+
+        const { exportStandaloneApp } = await import(
+            "project-editor/build/dashboard-export"
+        );
+        const exported = await exportStandaloneApp(
+            this,
+            this.getAbsoluteFilePath(build.standaloneAppFolder!)
+        );
+        if (exported) {
+            notification.success("Standalone application exported.");
+        } else {
+            notification.error("Export failed. Check Output panel for errors.");
         }
     }
 

@@ -719,6 +719,15 @@ function getCommandItems(projectStore: ProjectStore) {
                 });
             }
 
+            if (projectStore.projectTypeTraits.isDashboard) {
+                items.push({
+                    id: "export-standalone-app",
+                    label: "Export Standalone Application",
+                    icon: "material:exit_to_app",
+                    run: () => projectStore.exportStandaloneApp()
+                });
+            }
+
             if (project.extensionDefinitions?.length > 0) {
                 items.push(
                     {

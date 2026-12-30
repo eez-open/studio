@@ -46,6 +46,7 @@ import {
 } from "project-editor/store";
 import {
     isLVGLProject,
+    isDashboardProject,
     isNotDashboardProject,
     isNotLVGLProject
 } from "project-editor/project/project-type-traits";
@@ -259,10 +260,13 @@ registerClass("BuildFile", BuildFile);
 
 function isFilesPropertyEnumerable(object: IEezObject): boolean {
     const project: Project = getProject(object);
-    return !!(
-        project.pages ||
-        project.actions ||
-        (project.variables && project.variables.globalVariables)
+    return (
+        !project.projectTypeTraits.isDashboard &&
+        !!(
+            project.pages ||
+            project.actions ||
+            (project.variables && project.variables.globalVariables)
+        )
     );
 }
 
@@ -282,6 +286,17 @@ export class Build extends EezObject {
     fileSystemPath: string;
     useDockerDesktop: boolean;
 
+    // dashboard (see build/dashboard-export.ts)
+    standaloneApp?: boolean;
+    standaloneAppFolder?: string;
+    standaloneAppId?: string;
+    standaloneAppVersion?: string;
+    standaloneAppCopyright?: string;
+    standaloneAppWidth?: number;
+    standaloneAppHeight?: number;
+    standaloneAppFullScreen?: boolean;
+    standaloneAppSingleInstance?: boolean;
+
     static classInfo: ClassInfo = {
         label: () => "Build",
         properties: [
@@ -289,7 +304,8 @@ export class Build extends EezObject {
                 name: "configurations",
                 type: PropertyType.Array,
                 typeClass: BuildConfiguration,
-                enumerable: object => !isLVGLProject(object),
+                enumerable: object =>
+                    !isLVGLProject(object) && !isDashboardProject(object),
                 hideInPropertyGrid: true,
                 showOnlyChildrenInTree: false
             },
@@ -303,7 +319,8 @@ export class Build extends EezObject {
             },
             {
                 name: "destinationFolder",
-                type: PropertyType.RelativeFolder
+                type: PropertyType.RelativeFolder,
+                hideInPropertyGrid: isDashboardProject
             },
             {
                 name: "separateFolderForImagesAndFonts",
@@ -405,8 +422,107 @@ export class Build extends EezObject {
                     isNotLVGLProject(object) ||
                     !getProject(object).projectTypeTraits.hasFlowSupport ||
                     !object.generateSourceCodeForEezFramework
+            },
+            {
+                name: "standaloneApp",
+                displayName: "Standalone application",
+                type: PropertyType.Boolean,
+                checkboxStyleSwitch: true,
+                disabled: isNotDashboardProject,
+                formText:
+                    "Check for the features that are not available in a standalone application."
+            },
+            {
+                name: "standaloneAppFolder",
+                displayName: "Export folder",
+                type: PropertyType.RelativeFolder,
+                disabled: isNotStandaloneApp
+            },
+            {
+                name: "standaloneAppId",
+                displayName: "Application ID",
+                type: PropertyType.String,
+                disabled: isNotStandaloneApp,
+                formText: "For example: com.my-company.my-application"
+            },
+            {
+                name: "standaloneAppVersion",
+                displayName: "Application version",
+                type: PropertyType.String,
+                disabled: isNotStandaloneApp,
+                formText:
+                    "For example: 1.0.0. The title, icon, author and description are in the General settings."
+            },
+            {
+                name: "standaloneAppCopyright",
+                displayName: "Copyright",
+                type: PropertyType.String,
+                disabled: isNotStandaloneApp,
+                formText:
+                    "If not entered, it is made from the current year and the author."
+            },
+            {
+                name: "standaloneAppWidth",
+                displayName: "Window width",
+                type: PropertyType.Number,
+                disabled: isNotStandaloneApp
+            },
+            {
+                name: "standaloneAppHeight",
+                displayName: "Window height",
+                type: PropertyType.Number,
+                disabled: isNotStandaloneApp,
+                formText:
+                    "Size at the first start. If not entered, the size of the first page is used."
+            },
+            {
+                name: "standaloneAppFullScreen",
+                displayName: "Full screen",
+                type: PropertyType.Boolean,
+                checkboxStyleSwitch: true,
+                disabled: isNotStandaloneApp
+            },
+            {
+                name: "standaloneAppSingleInstance",
+                displayName: "Single instance",
+                type: PropertyType.Boolean,
+                checkboxStyleSwitch: true,
+                disabled: isNotStandaloneApp,
+                formText:
+                    "The application can't be started again while it is running."
             }
         ],
+
+        check: (build: Build, messages: IMessage[]) => {
+            if (isNotStandaloneApp(build)) {
+                return;
+            }
+            const { standaloneAppVersion, standaloneAppId } = build;
+            if (
+                standaloneAppVersion &&
+                !/^\d+\.\d+\.\d+([-+][\w.+-]+)?$/.test(standaloneAppVersion)
+            ) {
+                messages.push(
+                    new Message(
+                        MessageType.ERROR,
+                        "Application version must have three numbers, for example 1.0.0",
+                        getChildOfObject(build, "standaloneAppVersion")
+                    )
+                );
+            }
+            if (
+                standaloneAppId &&
+                !/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(standaloneAppId)
+            ) {
+                messages.push(
+                    new Message(
+                        MessageType.ERROR,
+                        "Application ID can have only letters, digits, - and dots, for example com.my-company.my-application",
+                        getChildOfObject(build, "standaloneAppId")
+                    )
+                );
+            }
+        },
 
         beforeLoadHook: (object: Build, jsObject: Partial<Build>) => {
             if (!jsObject.lvglInclude) {
@@ -480,12 +596,25 @@ export class Build extends EezObject {
             generateSourceCodeForEezFramework: observable,
             compressFlowDefinition: observable,
             executionQueueSize: observable,
-            expressionEvaluatorStackSize: observable
+            expressionEvaluatorStackSize: observable,
+            standaloneApp: observable,
+            standaloneAppFolder: observable,
+            standaloneAppId: observable,
+            standaloneAppVersion: observable,
+            standaloneAppCopyright: observable,
+            standaloneAppWidth: observable,
+            standaloneAppHeight: observable,
+            standaloneAppFullScreen: observable,
+            standaloneAppSingleInstance: observable
         });
     }
 }
 
 registerClass("Build", Build);
+
+function isNotStandaloneApp(build: Build) {
+    return isNotDashboardProject(build) || !build.standaloneApp;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -1891,8 +2020,7 @@ export class Settings extends EezObject {
                 ) => {
                     const projectStore = getProjectStore(object);
                     return (
-                        (!projectStore.projectTypeTraits.isDashboard &&
-                            !projectStore.masterProjectEnabled) ||
+                        !projectStore.masterProjectEnabled ||
                         projectStore.project.settings.general.projectType ==
                             ProjectType.FIRMWARE
                     );

@@ -1,5 +1,9 @@
-import { guid } from "eez-studio-shared/guid";
-import { SerialPort } from "serialport";
+import type { SerialPort } from "serialport";
+import type * as SerialportModule from "serialport";
+
+function getSerialPortClass() {
+    return (require("serialport") as typeof SerialportModule).SerialPort;
+}
 
 export async function getSerialPorts(): Promise<
     {
@@ -9,7 +13,7 @@ export async function getSerialPorts(): Promise<
         pnpId?: string;
     }[]
 > {
-    return await SerialPort.list();
+    return await getSerialPortClass().list();
 }
 
 export interface SerialConnectionConstructorParams {
@@ -31,7 +35,7 @@ export function connect(
     params: SerialConnectionConstructorParams,
     callbacks: SerialConnectionCallbacks
 ) {
-    const connectionId = guid();
+    const connectionId = crypto.randomUUID();
 
     connections.set(
         connectionId,
@@ -48,7 +52,7 @@ export function disconnect(connectionId: string) {
     }
 }
 
-export function write(connectionId: string, data: string|Buffer) {
+export function write(connectionId: string, data: string | Buffer) {
     const connection = connections.get(connectionId);
     if (connection) {
         connection.write(data);
@@ -78,7 +82,8 @@ class Connection {
         params: SerialConnectionConstructorParams
     ) {
         try {
-            this.port = new SerialPort(
+            const SerialPortClass = getSerialPortClass();
+            this.port = new SerialPortClass(
                 {
                     ...params,
                     path: params.port,
@@ -150,11 +155,14 @@ class Connection {
         }
     };
 
-    write(data: string|Buffer) {
+    write(data: string | Buffer) {
         if (this.port) {
             if (this.dataToWrite) {
                 if (typeof data == "string") {
-                    this.dataToWrite = Buffer.concat([this.dataToWrite, Buffer.from(data, "binary")]);
+                    this.dataToWrite = Buffer.concat([
+                        this.dataToWrite,
+                        Buffer.from(data, "binary")
+                    ]);
                 } else {
                     this.dataToWrite = Buffer.concat([this.dataToWrite, data]);
                 }

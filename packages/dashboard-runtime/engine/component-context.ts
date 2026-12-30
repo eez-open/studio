@@ -1,31 +1,27 @@
-import type {
-    IDashboardComponentContext,
-    ValueType,
-    IWasmFlowRuntime,
-    IType
-} from "eez-studio-types";
-import {
-    createWasmValue,
-    getValue
-} from "project-editor/flow/runtime/wasm-value";
-import {
-    registerDashboardState,
-    getDashboardState
-} from "project-editor/flow/runtime/component-execution-states";
+import type { ValueType, IWasmFlowRuntime, IType } from "../types";
+import { createWasmValue, getValue } from "./values";
+import { registerDashboardState, getDashboardState } from "./execution-states";
+import { MAX_ITERATORS } from "./evaluator";
+import { getWasmFlowRuntime } from "./modules";
 
-import { isArray } from "eez-studio-shared/util";
+const isArray = Array.isArray;
 
-import { getObjectPathAsString } from "project-editor/store";
-import type { Component } from "project-editor/flow/component";
-import type { WasmRuntime } from "project-editor/flow/runtime/wasm-runtime";
-import type { FlowState } from "project-editor/flow/runtime/runtime";
-
-export class DashboardComponentContext implements IDashboardComponentContext {
+// passed to the execute function of a component
+export class DashboardComponentContext {
     constructor(
         public WasmFlowRuntime: IWasmFlowRuntime,
         public flowStateIndex: number,
         public componentIndex: number
     ) {}
+
+    // An asynchronous action (process, socket, ...) can call its context also
+    // after the dashboard is stopped. The engine must not be called then.
+    private get isTerminated() {
+        return (
+            getWasmFlowRuntime(this.WasmFlowRuntime.wasmModuleId) !=
+            this.WasmFlowRuntime
+        );
+    }
 
     getFlowIndex(): number {
         return this.WasmFlowRuntime._getFlowIndex(this.flowStateIndex);
@@ -36,6 +32,10 @@ export class DashboardComponentContext implements IDashboardComponentContext {
     }
 
     getComponentExecutionState<T>() {
+        if (this.isTerminated) {
+            return undefined;
+        }
+
         const wasmState = this.WasmFlowRuntime._getComponentExecutionState(
             this.flowStateIndex,
             this.componentIndex
@@ -47,6 +47,10 @@ export class DashboardComponentContext implements IDashboardComponentContext {
     }
 
     setComponentExecutionState<T>(state: T | undefined) {
+        if (this.isTerminated) {
+            return;
+        }
+
         if (state) {
             const wasmState =
                 this.WasmFlowRuntime._allocateDashboardComponentExecutionState(
@@ -208,6 +212,10 @@ export class DashboardComponentContext implements IDashboardComponentContext {
         propertyName: string,
         expectedTypes?: ValueType | ValueType[]
     ) {
+        if (this.isTerminated) {
+            return undefined;
+        }
+
         const flowIndex = this.getFlowIndex();
         const flow = this.WasmFlowRuntime.assetsMap.flows[flowIndex];
         const componentIndex = this.getComponentIndex();
@@ -246,6 +254,10 @@ export class DashboardComponentContext implements IDashboardComponentContext {
     }
 
     setPropertyField(propertyName: string, fieldName: string, value: any) {
+        if (this.isTerminated) {
+            return;
+        }
+
         const flowIndex = this.getFlowIndex();
         const flow = this.WasmFlowRuntime.assetsMap.flows[flowIndex];
         const componentIndex = this.getComponentIndex();
@@ -288,6 +300,10 @@ export class DashboardComponentContext implements IDashboardComponentContext {
         value: any,
         iterators: number[] | undefined
     ) {
+        if (this.isTerminated) {
+            return;
+        }
+
         const flowIndex = this.getFlowIndex();
         const flow = this.WasmFlowRuntime.assetsMap.flows[flowIndex];
         const componentIndex = this.getComponentIndex();
@@ -308,8 +324,7 @@ export class DashboardComponentContext implements IDashboardComponentContext {
 
         let iteratorsPtr = 0;
         if (iterators) {
-            // zero padded to MAX_ITERATORS, same as evalProperties in wasm-worker.ts
-            const MAX_ITERATORS = 4;
+            // zero padded to MAX_ITERATORS, same as in PropertyEvaluator
             const numIterators = Math.max(iterators.length, MAX_ITERATORS);
             iteratorsPtr = this.WasmFlowRuntime._malloc(numIterators * 4);
             const iteratorsOffset = iteratorsPtr >> 2;
@@ -354,6 +369,10 @@ export class DashboardComponentContext implements IDashboardComponentContext {
     }
 
     propagateValue(outputName: string, value: any) {
+        if (this.isTerminated) {
+            return;
+        }
+
         const flowIndex = this.getFlowIndex();
         const flow = this.WasmFlowRuntime.assetsMap.flows[flowIndex];
         if (!flow) {
@@ -416,6 +435,10 @@ export class DashboardComponentContext implements IDashboardComponentContext {
     }
 
     propagateValueThroughSeqout(): void {
+        if (this.isTerminated) {
+            return;
+        }
+
         this.WasmFlowRuntime._propagateValueThroughSeqout(
             this.flowStateIndex,
             this.componentIndex
@@ -436,10 +459,16 @@ export class DashboardComponentContext implements IDashboardComponentContext {
     }
 
     endAsyncExecution() {
+        if (this.isTerminated) {
+            return;
+        }
+
         this.WasmFlowRuntime._endAsyncExecution(
             this.flowStateIndex,
             this.componentIndex
         );
+
+        this.WasmFlowRuntime.onAsyncExecutionEnd?.();
     }
 
     executeCallAction(flowIndex: number) {
@@ -451,6 +480,10 @@ export class DashboardComponentContext implements IDashboardComponentContext {
     }
 
     logInfo(infoMessage: string) {
+        if (this.isTerminated) {
+            return;
+        }
+
         const infoMessagePtr = this.WasmFlowRuntime.stringToNewUTF8(infoMessage);
         this.WasmFlowRuntime._logInfo(
             this.flowStateIndex,
@@ -461,6 +494,10 @@ export class DashboardComponentContext implements IDashboardComponentContext {
     }
 
     throwError(errorMessage: string) {
+        if (this.isTerminated) {
+            return;
+        }
+
         const errorMessagePtr = this.WasmFlowRuntime.stringToNewUTF8(errorMessage);
         this.WasmFlowRuntime._throwError(
             this.flowStateIndex,
@@ -469,45 +506,4 @@ export class DashboardComponentContext implements IDashboardComponentContext {
         );
         this.WasmFlowRuntime._free(errorMessagePtr);
     }
-}
-
-export function assignProperty(
-    flowState: FlowState,
-    component: Component,
-    propertyName: string,
-    value: any,
-    iterators: number[] | undefined
-) {
-    const wasmRuntime = flowState.runtime as WasmRuntime;
-
-    const flowStateIndex = wasmRuntime.flowStateToFlowIndexMap.get(flowState);
-    if (flowStateIndex == undefined) {
-        console.error("Unexpected!");
-        return;
-    }
-
-    const assetsMap = wasmRuntime.assetsMap;
-
-    const flowPath = getObjectPathAsString(flowState.flow);
-    const flowIndex = assetsMap.flowIndexes[flowPath];
-    if (flowIndex == undefined) {
-        console.error("Unexpected!");
-        return;
-    }
-
-    const componentPath = getObjectPathAsString(component);
-    const componentIndex =
-        assetsMap.flows[flowIndex].componentIndexes[componentPath];
-    if (componentIndex == undefined) {
-        console.error("Unexpected!");
-        return;
-    }
-
-    const dashboardComponentContext = new DashboardComponentContext(
-        wasmRuntime.worker.wasm,
-        flowStateIndex,
-        componentIndex
-    );
-
-    dashboardComponentContext.assignProperty(propertyName, value, iterators);
 }

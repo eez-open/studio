@@ -1,10 +1,8 @@
-import { ipcRenderer } from "electron";
 import React from "react";
-import { computed, makeObservable, observable, runInAction, toJS } from "mobx";
+import { makeObservable, observable } from "mobx";
 import { clipboard } from "electron";
 
 import type * as TabulatorModule from "tabulator-tables";
-import type * as LuxonModule from "luxon";
 
 import * as notification from "eez-studio-ui/notification";
 
@@ -17,8 +15,7 @@ import {
     ClassInfo,
     PropertyProps,
     IMessage,
-    MessageType,
-    WidgetEvents
+    MessageType
 } from "project-editor/core/object";
 
 import {
@@ -27,12 +24,13 @@ import {
     makeExpressionProperty
 } from "project-editor/flow/component";
 import { IFlowContext } from "project-editor/flow/flow-interfaces";
+import {
+    IRuntimePropertiesContext,
+    RuntimeWidget
+} from "project-editor/flow/components/widgets/dashboard/runtime-widget";
 import { observer } from "mobx-react";
 
-import classNames from "classnames";
 import { TABULATOR_ICON } from "project-editor/ui-components/icons";
-import { evalProperty, evalPropertyWithType } from "project-editor/flow/helper";
-import { IDashboardComponentContext } from "eez-studio-types";
 import { specificGroup } from "project-editor/ui-components/PropertyGrid/groups";
 import { Button } from "eez-studio-ui/button";
 import {
@@ -47,55 +45,11 @@ import { IconAction } from "eez-studio-ui/action";
 import { showGenericDialog } from "eez-studio-ui/generic-dialog";
 import { humanize } from "eez-studio-shared/string";
 import {
-    getArrayElementTypeFromType,
     getEnumFromType,
     getStructureFromType
 } from "project-editor/features/variable/value-type";
 import type { IStructure } from "project-editor/features/variable/variable";
 import { ProjectEditor } from "project-editor/project-editor-interface";
-
-////////////////////////////////////////////////////////////////////////////////
-
-const TABULATOR_EVENTS: {
-    [eezEventName: string]: {
-        tabulatorEventName: keyof TabulatorModule.EventCallBackMethods;
-        tabulatorToEezEventData: (data: any) => any;
-    };
-} = {
-    ON_DATA_CHANGED: {
-        tabulatorEventName: "dataChanged",
-        tabulatorToEezEventData: (data: any) => data
-    },
-    ON_ROW_SELECTED: {
-        tabulatorEventName: "rowSelected",
-        tabulatorToEezEventData: (row: TabulatorModule.RowComponent) => ({
-            index: row.getTable().rowManager.rows.indexOf((row as any)._row),
-            position: row.getPosition()
-        })
-    },
-    ON_ROW_DESELECTED: {
-        tabulatorEventName: "rowDeselected",
-        tabulatorToEezEventData: (row: TabulatorModule.RowComponent) => ({
-            index: row.getTable().rowManager.rows.indexOf((row as any)._row),
-            position: row.getPosition()
-        })
-    }
-};
-
-////////////////////////////////////////////////////////////////////////////////
-
-let _Tabulator: typeof TabulatorModule.TabulatorFull | undefined;
-
-function getTabulator() {
-    if (!_Tabulator) {
-        const luxon = require("luxon") as typeof LuxonModule;
-        (window as any).luxon = luxon;
-
-        _Tabulator =
-            require("tabulator-tables") as typeof TabulatorModule.TabulatorFull;
-    }
-    return _Tabulator;
-}
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -175,337 +129,6 @@ function buildColumnsFromStructure(
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-
-export class TabulatorExecutionState {
-    printWidget?: (options: any) => void;
-    getSheetData?: (lookup: string) => any;
-    getInstrumentItemData?: () => {
-        itemType: string;
-        message: {
-            options: any;
-        };
-    };
-    download?: (
-        downloadType: TabulatorModule.DownloadType,
-        fileName: string,
-        params?: TabulatorModule.DownloadOptions,
-        filter?: TabulatorModule.RowRangeLookup
-    ) => void;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-
-const TabulatorElement = observer(
-    class TabulatorElement extends React.Component<{
-        widget: TabulatorWidget;
-        flowContext: IFlowContext;
-        width: number;
-        height: number;
-    }> {
-        ref = React.createRef<HTMLDivElement>();
-
-        tabulator: TabulatorModule.Tabulator;
-
-        defaultPersistance: any = {};
-
-        constructor(props: any) {
-            super(props);
-
-            makeObservable(this, {
-                options: computed
-            });
-        }
-
-        get tableData() {
-            let valueWithType = evalPropertyWithType(
-                this.props.flowContext,
-                this.props.widget,
-                "data"
-            );
-
-            let data = valueWithType?.value;
-
-            if (!data || !Array.isArray(data)) {
-                return undefined;
-            }
-
-            data = toJS(data);
-
-            // workaround: The Tabulator library does not know how to work with Date objects, so it needs to be converted to an ISO string.
-            data.forEach((row: any) => {
-                Object.keys(row).forEach(key => {
-                    if (row[key] instanceof Date) {
-                        row[key] = row[key].toISOString();
-                    }
-                });
-            });
-
-            return {
-                data,
-                valueType: valueWithType?.valueType ?? ("any" as const)
-            };
-        }
-
-        get tableConfiguration() {
-            const configuration = evalProperty(
-                this.props.flowContext,
-                this.props.widget,
-                "configuration"
-            );
-
-            if (!configuration) {
-                return undefined;
-            }
-
-            return toJS(configuration);
-        }
-
-        get options(): TabulatorModule.Options {
-            const tableData = this.tableData;
-
-            let configuration = this.tableConfiguration;
-
-            const widgetOptions = this.props.widget.options.tabulatorOptions;
-
-            if (widgetOptions.autoColumns) {
-                if (tableData) {
-                    const elementType = getArrayElementTypeFromType(
-                        tableData.valueType
-                    );
-
-                    if (elementType) {
-                        const structure = getStructureFromType(
-                            this.props.flowContext.projectStore.project,
-                            elementType
-                        );
-                        if (structure) {
-                            widgetOptions.columns =
-                                TabulatorOptions.getColumnsDefinition(
-                                    getColumnsFromStructure(
-                                        this.props.flowContext.projectStore,
-                                        structure
-                                    )
-                                );
-
-                            widgetOptions.autoColumns = false;
-                        }
-                    }
-                }
-            }
-
-            // persistence
-            if (this.props.flowContext.flowState) {
-                widgetOptions.persistence = true;
-
-                widgetOptions.persistenceWriterFunc = (
-                    id: any,
-                    type: any,
-                    data: any
-                ) => {
-                    runInAction(() => {
-                        this.persistance[type] = data;
-                    });
-                };
-
-                widgetOptions.persistenceReaderFunc = (id: any, type: any) => {
-                    return this.persistance[type];
-                };
-            }
-
-            const options: TabulatorModule.Options = Object.assign(
-                {
-                    data: tableData?.data
-                },
-                widgetOptions,
-                configuration
-            );
-
-            return options;
-        }
-
-        get persistance() {
-            return (
-                evalProperty(
-                    this.props.flowContext,
-                    this.props.widget,
-                    "persistance"
-                ) ?? this.defaultPersistance
-            );
-        }
-
-        get printHtml() {
-            const printDiv = document.createElement("div");
-            printDiv.classList.add("tabulator-print-fullscreen");
-
-            if (typeof this.tabulator.options.printHeader == "string") {
-                const headerEl = document.createElement("div");
-                headerEl.classList.add("tabulator-print-header");
-                headerEl.innerHTML = this.tabulator.options.printHeader;
-                printDiv.appendChild(headerEl);
-            }
-
-            const tableEl = this.tabulator.modules.export.generateTable(
-                this.tabulator.options.printConfig,
-                this.tabulator.options.printStyled ?? true,
-                this.tabulator.options.printRowRange ?? "active",
-                "print"
-            );
-            printDiv.appendChild(tableEl);
-
-            if (typeof this.tabulator.options.printFooter == "string") {
-                const footerEl = document.createElement("div");
-                footerEl.classList.add("tabulator-print-footer");
-                footerEl.innerHTML = this.tabulator.options.printFooter;
-                printDiv.appendChild(footerEl);
-            }
-
-            const div = document.createElement("div");
-            div.appendChild(printDiv);
-            return div.innerHTML;
-        }
-
-        triggerEvent(eventName: string, data: any) {
-            const { flowContext, widget } = this.props;
-
-            if (
-                !flowContext.projectStore.runtime ||
-                !flowContext.projectStore.projectTypeTraits.isDashboard ||
-                !widget.eventHandlers.find(
-                    eventHandler => eventHandler.eventName == eventName
-                )
-            ) {
-                return undefined;
-            }
-
-            if (flowContext.projectStore.runtime) {
-                flowContext.projectStore.runtime.executeWidgetAction(
-                    flowContext,
-                    widget,
-                    eventName,
-                    data,
-                    `json`
-                );
-            }
-        }
-
-        async createTabulator(el: HTMLDivElement) {
-            const Tabulator = getTabulator();
-
-            this.tabulator?.destroy();
-            this.tabulator = new Tabulator(el, this.options);
-
-            const { flowContext, widget } = this.props;
-
-            // register event handlers
-            const runtime = flowContext.projectStore.runtime;
-            if (runtime) {
-                widget.eventHandlers.forEach(eventHandler => {
-                    const eezEventName = eventHandler.eventName;
-                    const tabulatorEvent =
-                        TABULATOR_EVENTS[eventHandler.eventName];
-
-                    this.tabulator.on(
-                        tabulatorEvent.tabulatorEventName,
-                        (data: any) => {
-                            runtime.executeWidgetAction(
-                                flowContext,
-                                widget,
-                                eezEventName,
-                                tabulatorEvent.tabulatorToEezEventData(data),
-                                `json`
-                            );
-                        }
-                    );
-                });
-            }
-
-            const flowState = this.props.flowContext.flowState;
-            if (flowState) {
-                let executionState =
-                    flowState.getComponentExecutionState<TabulatorExecutionState>(
-                        this.props.widget
-                    );
-
-                if (executionState) {
-                    executionState.printWidget = (options: any) => {
-                        ipcRenderer.send("printPDF", {
-                            content: this.printHtml,
-                            options
-                        });
-                    };
-                    executionState.getSheetData = (lookup: string) => {
-                        return this.tabulator.getSheetData(lookup);
-                    };
-                    executionState.getInstrumentItemData = () => {
-                        return {
-                            itemType: "instrument/tabulator",
-                            message: {
-                                options: this.options
-                            }
-                        };
-                    };
-                    executionState.download = (
-                        downloadType: TabulatorModule.DownloadType,
-                        fileName: string,
-                        params: TabulatorModule.DownloadOptions,
-                        filter: TabulatorModule.RowRangeLookup
-                    ) => {
-                        return this.tabulator.download(
-                            downloadType,
-                            fileName,
-                            params,
-                            filter
-                        );
-                    };
-                }
-            }
-        }
-
-        componentDidMount() {
-            if (this.ref.current) {
-                this.createTabulator(this.ref.current);
-            }
-        }
-
-        async componentDidUpdate() {
-            if (this.ref.current) {
-                this.createTabulator(this.ref.current);
-            }
-        }
-
-        componentWillUnmount() {
-            this.tabulator?.destroy();
-        }
-
-        render() {
-            const { flowContext } = this.props;
-
-            // observe if data or config objects changed
-            this.options;
-
-            // observe if persistence object changed
-            this.persistance;
-
-            // observe if flow state has changed
-            this.props.flowContext.flowState?.getComponentExecutionState<TabulatorExecutionState>(
-                this.props.widget
-            );
-
-            return (
-                <div
-                    ref={this.ref}
-                    style={{
-                        width: this.props.width,
-                        height: this.props.height
-                    }}
-                    className={classNames("EezStudio_Tabulator", {
-                        interactive: !!flowContext.projectStore.runtime
-                    })}
-                ></div>
-            );
-        }
-    }
-);
 
 const CopyOptionsButton = observer(
     class CopyOptionsButton extends React.Component<PropertyProps> {
@@ -1147,7 +770,28 @@ class TabulatorOptions extends EezObject {
     }
 }
 
-export class TabulatorWidget extends Widget {
+// Columns of the tables with autoColumns, by the type of the data. That type is
+// known only when the dashboard is running.
+function getColumnsByType(
+    projectStore: ProjectStore,
+    isTypeUsed: (type: string) => boolean
+) {
+    return Object.fromEntries(
+        [...projectStore.project.variables.structsMap.values()]
+            .map(
+                structure => [`array:struct:${structure.name}`, structure] as const
+            )
+            .filter(([type]) => isTypeUsed(type))
+            .map(([type, structure]) => [
+                type,
+                TabulatorOptions.getColumnsDefinition(
+                    getColumnsFromStructure(projectStore, structure)
+                )
+            ])
+    );
+}
+
+export class TabulatorWidget extends RuntimeWidget {
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette: (projectType: ProjectType) =>
             projectType === ProjectType.DASHBOARD,
@@ -1258,29 +902,20 @@ export class TabulatorWidget extends Widget {
 
         showTreeCollapseIcon: "never",
 
-        execute: (context: IDashboardComponentContext) => {
-            Widget.classInfo.execute!(context);
-
-            let executionState =
-                context.getComponentExecutionState<TabulatorExecutionState>();
-            if (!executionState) {
-                context.setComponentExecutionState(
-                    new TabulatorExecutionState()
-                );
+        widgetEvents: {
+            ON_DATA_CHANGED: {
+                code: 1,
+                paramExpressionType: "json"
+            },
+            ON_ROW_SELECTED: {
+                code: 2,
+                paramExpressionType: "json"
+            },
+            ON_ROW_DESELECTED: {
+                code: 3,
+                paramExpressionType: "json"
             }
-        },
-
-        widgetEvents: (() => {
-            const widgetEvents: WidgetEvents = {};
-
-            Object.keys(TABULATOR_EVENTS).forEach((eezEvent, i) => {
-                widgetEvents[eezEvent] = {
-                    code: i + 1,
-                    paramExpressionType: "json"
-                };
-            });
-            return widgetEvents;
-        })()
+        }
     });
 
     options: TabulatorOptions;
@@ -1297,22 +932,30 @@ export class TabulatorWidget extends Widget {
         });
     }
 
-    override render(
-        flowContext: IFlowContext,
-        width: number,
-        height: number
-    ): React.ReactNode {
-        return (
-            <>
-                <TabulatorElement
-                    widget={this}
-                    flowContext={flowContext}
-                    width={width}
-                    height={height}
-                />
-                {super.render(flowContext, width, height)}
-            </>
-        );
+    override getConvertedProperties(context: IRuntimePropertiesContext) {
+        const { options } = this;
+        return {
+            // (without the undefined values, as in the file)
+            options: JSON.parse(
+                JSON.stringify({
+                    ...options.tabulatorOptions,
+                    // (true if undefined)
+                    headerVisible: !!options.headerVisible
+                })
+            ),
+            columnsByType: options.autoColumns
+                ? getColumnsByType(ProjectEditor.getProject(this)._store, type =>
+                      context.isTypeUsed(type)
+                  )
+                : undefined
+        };
+    }
+
+    override getEditorValue(flowContext: IFlowContext, propertyName: string) {
+        // the table changes this value
+        return propertyName == "persistance"
+            ? undefined
+            : super.getEditorValue(flowContext, propertyName);
     }
 }
 

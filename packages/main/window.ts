@@ -23,6 +23,7 @@ export interface IWindowSate {
     redo: string | null;
     isDebuggerActive: boolean;
     hasExtensionDefinitions: boolean;
+    isDashboard: boolean;
 }
 
 export interface IWindowParams {
@@ -159,7 +160,8 @@ export function createWindow(params: IWindowParams) {
                         undo: null,
                         redo: null,
                         isDebuggerActive: false,
-                        hasExtensionDefinitions: false
+                        hasExtensionDefinitions: false,
+                        isDashboard: false
                     },
                     focused: false,
                     activeTabType: undefined
@@ -309,6 +311,7 @@ ipcMain.on(
             redo: string | null;
             isDebuggerActive: boolean;
             hasExtensionDefinitions: boolean;
+            isDashboard: boolean;
         }
     ) => {
         const window = findWindowByWebContents(event.sender);
@@ -319,7 +322,8 @@ ipcMain.on(
                     undo: state.undo,
                     redo: state.redo,
                     isDebuggerActive: state.isDebuggerActive,
-                    hasExtensionDefinitions: state.hasExtensionDefinitions
+                    hasExtensionDefinitions: state.hasExtensionDefinitions,
+                    isDashboard: state.isDashboard
                 };
             });
         }

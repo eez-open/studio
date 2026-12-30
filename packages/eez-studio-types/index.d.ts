@@ -572,6 +572,9 @@ export interface IWasmFlowRuntime {
         flowStateIndex: number, componentIndex: number
     } | undefined;
 
+    // DashboardServices from packages/dashboard-runtime/host.ts
+    services: any;
+
     // eez framework API
     _init(wasmModuleId: number, debuggerMessageSubsciptionFilter: number, assets: number, assetsSize: number, displayWidth: number, displayHeight: number, darkTheme: boolean, timeZone: number, screensLifetimeSupport: boolean): void;
     _mainLoop(): boolean;

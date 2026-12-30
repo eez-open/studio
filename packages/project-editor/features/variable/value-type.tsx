@@ -15,7 +15,6 @@ import { FieldComponent } from "eez-studio-ui/generic-dialog";
 
 import type {
     IObjectVariableType,
-    IObjectVariableValue,
     ValueType
 } from "eez-studio-types";
 
@@ -52,6 +51,8 @@ export type {
 } from "eez-studio-types";
 
 import { isArray } from "eez-studio-shared/util";
+
+import { addStatusField } from "dashboard-runtime/registry";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -1445,49 +1446,12 @@ export const objectVariableTypes = new Map<string, IObjectVariableType>();
 export function createObjectVariableType(
     objectVariableType: IObjectVariableType
 ) {
-    const temp = Object.assign({}, objectVariableType);
-
-    temp.valueFieldDescriptions = [
-        ...temp.valueFieldDescriptions,
-        {
-            name: "status",
-            valueType: [
-                {
-                    name: "label",
-                    valueType: "string",
-                    getFieldValue: (value: any): string => {
-                        return value.label;
-                    }
-                },
-                {
-                    name: "image",
-                    valueType: "string",
-                    getFieldValue: (value: any): string => {
-                        return value.image;
-                    }
-                },
-                {
-                    name: "color",
-                    valueType: "string",
-                    getFieldValue: (value: any): string => {
-                        return value.color;
-                    }
-                },
-                {
-                    name: "error",
-                    valueType: "string",
-                    getFieldValue: (value: any): string => {
-                        return value.error;
-                    }
-                }
-            ],
-            getFieldValue: (value: IObjectVariableValue) => {
-                return value.status;
-            }
-        }
-    ];
-
-    return temp;
+    return {
+        ...objectVariableType,
+        valueFieldDescriptions: addStatusField(
+            objectVariableType.valueFieldDescriptions
+        )
+    };
 }
 
 export function registerObjectVariableType(
@@ -1523,63 +1487,4 @@ export function makeActionParamsValue(
     }
 
     return actionParamsValue;
-}
-
-interface CheckboxActionParamsValue {
-    index: number;
-    indexes: number[];
-    value: boolean;
-}
-
-export function makeCheckboxActionParamsValue(
-    flowContext: IFlowContext,
-    value: boolean
-): CheckboxActionParamsValue {
-    return { ...makeActionParamsValue(flowContext), value };
-}
-
-export function makeRadioActionParamsValue(
-    flowContext: IFlowContext,
-    value: boolean
-): CheckboxActionParamsValue {
-    return { ...makeActionParamsValue(flowContext), value };
-}
-
-interface TextInputActionParamsValue {
-    index: number;
-    indexes: number[];
-    value: string;
-}
-
-export function makeTextInputActionParamsValue(
-    flowContext: IFlowContext,
-    value: string
-): TextInputActionParamsValue {
-    return { ...makeActionParamsValue(flowContext), value };
-}
-
-interface DropDownListActionParamsValue {
-    index: number;
-    indexes: number[];
-    selectedIndex: number;
-}
-
-export function makeDropDownListActionParamsValue(
-    flowContext: IFlowContext,
-    selectedIndex: number
-): DropDownListActionParamsValue {
-    return { ...makeActionParamsValue(flowContext), selectedIndex };
-}
-
-interface SliderActionParamsValue {
-    index: number;
-    indexes: number[];
-    value: number;
-}
-
-export function makeSliderActionParamsValue(
-    flowContext: IFlowContext,
-    value: number
-): SliderActionParamsValue {
-    return { ...makeActionParamsValue(flowContext), value };
 }

@@ -154,7 +154,7 @@ function isTextWidget(widget: Widget) {
 }
 
 // The text the editor shows for a data expression that isn't a constant: the
-// preview, the widget name, or the expression in braces (as getTextValue).
+// preview, the widget name, or the expression in braces (as getEditorText in flow/helper.tsx).
 function getEditorText(widget: Widget, expression: string) {
     const preview = (widget as any).preview;
     if (typeof preview == "string" && preview) {

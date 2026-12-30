@@ -1,4 +1,5 @@
 import React from "react";
+import { observable, makeObservable } from "mobx";
 
 import { markdownToSafeHtml } from "eez-studio-shared/safe-markdown";
 
@@ -14,13 +15,12 @@ import {
     makeStylePropertyInfo,
     Widget
 } from "project-editor/flow/component";
-import { IFlowContext } from "project-editor/flow/flow-interfaces";
-import { observable, makeObservable } from "mobx";
+import { RuntimeWidget } from "project-editor/flow/components/widgets/dashboard/runtime-widget";
 import { specificGroup } from "project-editor/ui-components/PropertyGrid/groups";
 
 ////////////////////////////////////////////////////////////////////////////////
 
-export class MarkdownWidget extends Widget {
+export class MarkdownWidget extends RuntimeWidget {
     static classInfo = makeDerivedClassInfo(Widget.classInfo, {
         enabledInComponentPalette: (projectType: ProjectType) =>
             projectType === ProjectType.DASHBOARD,
@@ -70,20 +70,8 @@ export class MarkdownWidget extends Widget {
         });
     }
 
-    override render(
-        flowContext: IFlowContext,
-        width: number,
-        height: number
-    ): React.ReactNode {
-        const html = {
-            __html: markdownToSafeHtml(this.text || "")
-        };
-        return (
-            <>
-                <div dangerouslySetInnerHTML={html} />
-                {super.render(flowContext, width, height)}
-            </>
-        );
+    override getConvertedProperties() {
+        return { html: markdownToSafeHtml(this.text || "") };
     }
 }
 

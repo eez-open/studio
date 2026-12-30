@@ -1,8 +1,10 @@
 import React from "react";
-import { makeObservable, observable, runInAction } from "mobx";
-import * as net from "net";
+import { makeObservable, observable } from "mobx";
 
 import * as notification from "eez-studio-ui/notification";
+
+import { getActionExecute } from "dashboard-runtime/actions";
+import { TCP_SOCKET_EVENTS } from "dashboard-runtime/actions/tcp";
 
 import {
     ActionComponent,
@@ -18,13 +20,8 @@ import {
     LeftArrow
 } from "project-editor/ui-components/icons";
 
-import type {
-    IActionComponent,
-    IDashboardComponentContext,
-    IObjectVariableValue,
-    IVariable
-} from "eez-studio-types";
-import { registerObjectVariableType } from "project-editor/features/variable/value-type";
+import type { IActionComponent } from "eez-studio-types";
+import { registerRuntimeObjectType } from "project-editor/features/variable/runtime-object-types";
 import { showGenericDialog } from "eez-studio-ui/generic-dialog";
 import {
     ClassInfo,
@@ -44,7 +41,6 @@ import { ProjectEditor } from "project-editor/project-editor-interface";
 import { specificGroup } from "project-editor/ui-components/PropertyGrid/groups";
 import { IFlowContext } from "project-editor/flow/flow-interfaces";
 import { Assets, DataBuffer } from "project-editor/build/assets";
-import type { IComponentExecutionState } from "project-editor/flow/runtime/component-execution-states";
 
 const componentHeaderColor = "#cca3ba";
 
@@ -83,41 +79,7 @@ registerActionComponents("Network", [
                 delete component.connection;
             }
         },
-        execute: async (context: IDashboardComponentContext) => {
-            const ipAddress = context.evalProperty<string>("ipAddress");
-            if (!ipAddress || typeof ipAddress != "string") {
-                context.throwError(`invalid IP Address property`);
-                return;
-            }
-
-            const port = context.evalProperty<number>("port");
-            if (port == undefined || typeof port != "number") {
-                context.throwError(`invalid Port property`);
-                return;
-            }
-
-            const constructorParams: TCPSocketConstructorParams = {
-                ipAddress,
-                port
-            };
-
-            const id = nextTCPSocketId++;
-            let tcpSocket = new TCPSocket("client", id, constructorParams);
-            tcpSockets.set(id, tcpSocket);
-
-            context.assignProperty(
-                "socket",
-                {
-                    id: tcpSocket.id,
-                    status: tcpSocket.status
-                },
-                undefined
-            );
-
-            context.propagateValueThroughSeqout();
-
-            tcpSocket.connect();
-        }
+        execute: getActionExecute("TCPConnect")
     },
     {
         name: "TCPListen",
@@ -169,70 +131,11 @@ registerActionComponents("Network", [
             }
         ],
         defaults: {},
-        execute: async (context: IDashboardComponentContext) => {
-            let executionState =
-                context.getComponentExecutionState<TCPListenExecutionState>();
-
-            if (context.getInputValue("@seqin") !== undefined) {
-                if (executionState) {
-                    // ignore
-                    return;
-                }
-
-                const port = context.evalProperty<number>("port");
-                if (port == undefined || typeof port != "number") {
-                    context.throwError(`invalid Port property`);
-                    return;
-                }
-
-                const ipAddress = context.evalProperty<string>("ipAddress");
-                if (ipAddress != undefined && typeof ipAddress != "string") {
-                    context.throwError(`invalid IP Address property`);
-                    return;
-                }
-
-                const maxConnections = context.evalProperty<number>("port");
-                if (
-                    maxConnections == undefined ||
-                    typeof maxConnections != "number"
-                ) {
-                    context.throwError(`invalid Max. connections property`);
-                    return;
-                }
-
-                executionState = new TCPListenExecutionState(
-                    port,
-                    ipAddress,
-                    maxConnections
-                );
-
-                context.setComponentExecutionState(executionState);
-
-                executionState.start(context);
-
-                context.propagateValueThroughSeqout();
-            } else {
-                if (!executionState) {
-                    context.throwError("Never started");
-                    return;
-                }
-
-                executionState.end(context);
-            }
-        }
+        execute: getActionExecute("TCPListen")
     }
 ]);
 
 ////////////////////////////////////////////////////////////////////////////////
-
-const TCP_SOCKET_EVENTS = [
-    { id: "ready", label: "Ready", paramExpressionType: "null" },
-    { id: "data", label: "Data", paramExpressionType: "string" },
-    { id: "close", label: "Close", paramExpressionType: "null" },
-    { id: "end", label: "End", paramExpressionType: "null" },
-    { id: "error", label: "Error", paramExpressionType: "string" },
-    { id: "timeout", label: "Timeout", paramExpressionType: "null" }
-];
 
 class EventHandler extends EezObject {
     eventName: string;
@@ -483,52 +386,7 @@ export class TCPEventActionComponent extends ActionComponent {
             }
         },
 
-        execute: (context: IDashboardComponentContext) => {
-            const tcpSocketObject = context.evalProperty("socket");
-            if (!tcpSocketObject) {
-                context.throwError(`invalid Socket property`);
-                return;
-            }
-
-            const tcpSocket = tcpSockets.get(tcpSocketObject.id);
-
-            if (tcpSocket) {
-                if (tcpSocket.socket) {
-                    context.startAsyncExecution();
-                    for (let i = 0; i < TCP_SOCKET_EVENTS.length; i++) {
-                        const outputIndex = context.getUint32Param(i * 4);
-                        if (outputIndex != -1) {
-                            tcpSocket.socket.on(
-                                TCP_SOCKET_EVENTS[i].id,
-                                value => {
-                                    if (TCP_SOCKET_EVENTS[i].id == "data") {
-                                        value = value.toString();
-                                    } else if (
-                                        TCP_SOCKET_EVENTS[i].id == "error"
-                                    ) {
-                                        value = value.toString();
-                                    }
-                                    context.propagateValue(
-                                        TCP_SOCKET_EVENTS[i].id,
-                                        value
-                                    );
-
-                                    if (!tcpSocket.socket) {
-                                        context.endAsyncExecution();
-                                    }
-                                }
-                            );
-                        }
-                    }
-                } else {
-                    context.throwError("tcp socket is not connected");
-                }
-
-                context.propagateValueThroughSeqout();
-            } else {
-                context.throwError("tcp socket not found");
-            }
-        }
+        execute: getActionExecute("TCPEventActionComponent")
     });
 
     scoket: string;
@@ -631,28 +489,7 @@ registerActionComponents("Network", [
                 delete component.connection;
             }
         },
-        execute: (context: IDashboardComponentContext) => {
-            const tcpSocketObject = context.evalProperty("socket");
-            if (!tcpSocketObject) {
-                context.throwError(`invalid Socket property`);
-                return;
-            }
-
-            const data = context.evalProperty("data");
-            if (data == undefined || typeof data != "string") {
-                context.throwError(`invalid Data property`);
-                return;
-            }
-
-            const tcpSocket = tcpSockets.get(tcpSocketObject.id);
-
-            if (tcpSocket) {
-                tcpSocket.write(data);
-                context.propagateValueThroughSeqout();
-            } else {
-                context.throwError("TCP socket not found");
-            }
-        }
+        execute: getActionExecute("TCPWrite")
     },
     {
         name: "TCPDisconnect",
@@ -675,298 +512,10 @@ registerActionComponents("Network", [
                 delete component.connection;
             }
         },
-        execute: (context: IDashboardComponentContext) => {
-            const tcpSocket = context.evalProperty("socket");
-            if (!tcpSocket) {
-                context.throwError(`invalid Socket property`);
-                return;
-            }
-
-            context = context.startAsyncExecution();
-
-            (async (tcpSocketId: number) => {
-                const tcpSocket = tcpSockets.get(tcpSocketId);
-
-                if (tcpSocket) {
-                    tcpSocket.disconnect();
-                    context.propagateValueThroughSeqout();
-                } else {
-                    context.throwError("TCP socket not found");
-                }
-
-                context.endAsyncExecution();
-            })(tcpSocket.id);
-        }
+        execute: getActionExecute("TCPDisconnect")
     }
 ]);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-class TCPListenExecutionState implements IComponentExecutionState {
-    constructor(
-        public port: number,
-        public ipAddress: string | undefined,
-        public maxConnections: number
-    ) {}
-
-    server: net.Server | undefined;
-
-    start(context: IDashboardComponentContext) {
-        context = context.startAsyncExecution();
-
-        var server = net.createServer();
-        this.server = server;
-
-        server.on("close", () => {
-            this.server = undefined;
-
-            context.setComponentExecutionState(undefined);
-            context.propagateValue("close", null);
-            context.endAsyncExecution();
-        });
-
-        server.on("connection", socket => {
-            const constructorParams: TCPSocketConstructorParams = {
-                ipAddress: (socket.address() as net.AddressInfo).address ?? "",
-                port: (socket.address() as net.AddressInfo).port ?? 0
-            };
-
-            const id = nextTCPSocketId++;
-            let tcpSocket = new TCPSocket("server", id, constructorParams);
-            tcpSockets.set(id, tcpSocket);
-
-            tcpSocket.setSocket(socket);
-
-            context.propagateValue("connection", {
-                id: tcpSocket.id,
-                status: tcpSocket.status
-            });
-        });
-
-        server.on("error", err => {
-            let executionState =
-                context.getComponentExecutionState<TCPListenExecutionState>();
-            if (executionState) {
-                context.throwError(err.toString());
-                context.setComponentExecutionState(undefined);
-                context.endAsyncExecution();
-            }
-        });
-
-        server.on("listening", function () {});
-
-        server.maxConnections = this.maxConnections;
-
-        server.listen(this.port);
-    }
-
-    end(context: IDashboardComponentContext) {
-        if (this.server) {
-            this.server.close();
-        }
-    }
-
-    onDestroy() {
-        if (this.server) {
-            this.server.close();
-        }
-    }
-}
-
-////////////////////////////////////////////////////////////////////////////////
-
-export const tcpSockets = new Map<number, TCPSocket>();
-let nextTCPSocketId = 0;
-
-registerObjectVariableType("TCPSocket", {
-    editConstructorParams: async (
-        variable: IVariable,
-        constructorParams?: TCPSocketConstructorParams
-    ): Promise<TCPSocketConstructorParams | undefined> => {
-        return undefined;
-    },
-
-    createValue: (constructorParams: TCPSocketConstructorParams) => {
-        return {
-            constructorParams,
-            status: {}
-        };
-    },
-    destroyValue: (objectVariable: IObjectVariableValue & { id: number }) => {
-        const tcpSocket = tcpSockets.get(objectVariable.id);
-        if (tcpSocket) {
-            tcpSocket.disconnect();
-            tcpSockets.delete(tcpSocket.id);
-        }
-    },
-    getValue: (variableValue: any): IObjectVariableValue | null => {
-        return variableValue ? tcpSockets.get(variableValue.id) ?? null : null;
-    },
-    valueFieldDescriptions: [
-        {
-            name: "ipAddress",
-            valueType: "string",
-            getFieldValue: (value: TCPSocket): string => {
-                return value.constructorParams.ipAddress;
-            }
-        },
-        {
-            name: "port",
-            valueType: "integer",
-            getFieldValue: (value: TCPSocket): number => {
-                return value.constructorParams.port;
-            }
-        },
-        {
-            name: "isConnected",
-            valueType: "boolean",
-            getFieldValue: (value: TCPSocket): boolean => {
-                return value.isConnected;
-            }
-        },
-        {
-            name: "id",
-            valueType: "integer",
-            getFieldValue: (value: TCPSocket): number => {
-                return value.id;
-            }
-        }
-    ]
-});
-
-interface TCPSocketConstructorParams {
-    ipAddress: string;
-    port: number;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-
-export class TCPSocket {
-    constructor(
-        public type: "server" | "client",
-        public id: number,
-        public constructorParams: TCPSocketConstructorParams
-    ) {
-        makeObservable(this, {
-            isConnected: observable
-        });
-    }
-
-    socket: net.Socket | undefined;
-
-    error: string | undefined = undefined;
-    isConnected: boolean = false;
-
-    get ipAddress() {
-        return this.constructorParams.ipAddress;
-    }
-
-    get port() {
-        return this.constructorParams.port;
-    }
-
-    get status() {
-        return {
-            label: `IP address: ${this.constructorParams.ipAddress}, Port: ${this.constructorParams.port}`,
-            image: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 68.792 34.396"><g transform="translate(-21.422 -163.072)" fill="none"><circle stroke="black" cx="43.765" cy="180.27" r="7.955"/><circle stroke="black" cx="67.686" cy="180.27" r="7.955"/></g><path stroke="black" transform="translate(-21.422 -163.072)" d="M31.674 171.406v17.728M55.726 171.406v17.728M79.96 171.406v17.728"/></svg>`,
-            color: this.error ? "red" : this.isConnected ? "green" : "gray",
-            error: this.error
-        };
-    }
-
-    async connect() {
-        return new Promise<void>((resolve, reject) => {
-            this.socket = new net.Socket();
-
-            let promiseCompleted = false;
-
-            this.socket.on("connect", () => {
-                runInAction(() => {
-                    this.isConnected = true;
-                });
-                if (!promiseCompleted) {
-                    promiseCompleted = true;
-                    resolve();
-                }
-            });
-
-            this.socket.on("ready", () => {});
-
-            this.socket.on("error", err => {
-                this.destroy();
-                if (!promiseCompleted) {
-                    promiseCompleted = true;
-                    reject(err);
-                }
-            });
-
-            this.socket.on("close", () => {
-                this.destroy();
-            });
-
-            this.socket.on("end", () => {
-                this.destroy();
-            });
-
-            this.socket.on("timeout", () => {
-                this.destroy();
-            });
-
-            this.socket.connect({
-                host: this.constructorParams.ipAddress,
-                port: this.constructorParams.port
-            });
-        });
-    }
-
-    setSocket(socket: net.Socket) {
-        this.isConnected = true;
-        this.socket = socket;
-
-        socket.on("error", err => {
-            this.destroy();
-        });
-
-        socket.on("close", () => {
-            this.destroy();
-        });
-
-        socket.on("end", () => {
-            this.destroy();
-        });
-
-        socket.on("timeout", () => {
-            this.destroy();
-        });
-    }
-
-    disconnect() {
-        if (this.socket) {
-            this.socket.end();
-            this.destroy();
-        }
-    }
-
-    destroy() {
-        if (this.socket) {
-            this.socket.destroy();
-            this.socket.unref();
-            this.socket.removeAllListeners();
-            this.socket = undefined;
-        }
-
-        runInAction(() => {
-            this.isConnected = false;
-        });
-    }
-
-    read() {}
-
-    write(data: string) {
-        if (this.socket) {
-            this.socket.write(data);
-        }
-    }
-}
-
-////////////////////////////////////////////////////////////////////////////////
+registerRuntimeObjectType("TCPSocket");

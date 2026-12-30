@@ -9,7 +9,6 @@ export interface RendererToWorkerMessage {
     init?: {
         assetsData: Uint8Array;
         assetsMap: AssetsMap;
-        globalVariableValues: IGlobalVariable[];
         displayWidth: number;
         displayHeight: number;
     };
@@ -28,8 +27,6 @@ export interface RendererToWorkerMessage {
 
     // keyboard data from Canvas
     keysPressed?: number[];
-
-    updateGlobalVariableValues?: IGlobalVariable[];
 
     // request to worker to evaluate some property values
     evalProperties?: IEvalProperty[];
@@ -50,24 +47,6 @@ export interface RendererToWorkerMessage {
 
     stopScript?: boolean;
 }
-
-////////////////////////////////////////////////////////////////////////////////
-
-interface IGlobalVariableBase {
-    globalVariableIndex: number;
-}
-
-interface IBasicGlobalVariable extends IGlobalVariableBase {
-    kind: "basic";
-    value: null | undefined | number | boolean | string;
-}
-
-interface IArrayGlobalVariable extends IGlobalVariableBase {
-    kind: "array";
-    value: ArrayValue | null;
-}
-
-export type IGlobalVariable = IBasicGlobalVariable | IArrayGlobalVariable;
 
 ////////////////////////////////////////////////////////////////////////////////
 

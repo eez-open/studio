@@ -381,6 +381,17 @@ function buildFileMenu(win: IWindow | undefined) {
             }
         );
 
+        if (win.state.isDashboard) {
+            fileMenuSubmenu.push({
+                label: "Export Standalone Application",
+                click: function (item: any, focusedWindow: any) {
+                    if (focusedWindow) {
+                        focusedWindow.webContents.send("export-standalone-app");
+                    }
+                }
+            });
+        }
+
         if (win.state.hasExtensionDefinitions) {
             fileMenuSubmenu.push(
                 {

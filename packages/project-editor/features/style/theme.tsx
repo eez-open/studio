@@ -1205,9 +1205,9 @@ export function checkModuleColorProperty(
 
 function getThemedColorInProject(
     project: Project,
-    colorValue: string
+    colorValue: string,
+    selectedTheme: Theme | undefined
 ): string | undefined {
-    const selectedTheme = getSelectedTheme(project);
     if (!selectedTheme) {
         return colorValue;
     }
@@ -1225,7 +1225,12 @@ function getThemedColorInProject(
     return undefined;
 }
 
-export function getThemedColor(projectStore: ProjectStore, colorValue: string) {
+// The color in the given theme or, if it is not given, in the selected theme.
+export function getThemedColor(
+    projectStore: ProjectStore,
+    colorValue: string,
+    theme?: Theme
+) {
     if (typeof colorValue != "string" || colorValue.startsWith("#")) {
         return { colorValue, isFromTheme: false };
     }
@@ -1235,21 +1240,19 @@ export function getThemedColor(projectStore: ProjectStore, colorValue: string) {
     }
 
     const project = getProjectWithThemes(projectStore);
+    const selectedTheme = theme ?? getSelectedTheme(project);
 
     // in a module project: an exported master color, a module color, then a
     // master color that is not exported (used by the master styles)
     const moduleColor = findModuleColor(projectStore, colorValue);
     if (moduleColor && !findExportedMasterColor(projectStore, colorValue)) {
         return {
-            colorValue: getModuleColorValue(
-                moduleColor,
-                getSelectedTheme(project)?.name
-            ),
+            colorValue: getModuleColorValue(moduleColor, selectedTheme?.name),
             isFromTheme: true
         };
     }
 
-    let color = getThemedColorInProject(project, colorValue);
+    let color = getThemedColorInProject(project, colorValue, selectedTheme);
     if (color) {
         return { colorValue: color, isFromTheme: true };
     }

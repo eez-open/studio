@@ -5,12 +5,12 @@ import {
     action,
     runInAction,
     makeObservable,
-    computed,
-    toJS
+    computed
 } from "mobx";
 import { observer } from "mobx-react";
 import classNames from "classnames";
-import { clipboard, nativeImage } from "electron";
+
+import { getActionExecute } from "dashboard-runtime/actions";
 
 import {
     registerClass,
@@ -131,13 +131,11 @@ import {
 } from "project-editor/ui-components/icons";
 import { humanize } from "eez-studio-shared/string";
 import { LeftArrow, RightArrow } from "project-editor/ui-components/icons";
-import type { IDashboardComponentContext } from "eez-studio-types";
 import {
     FLOW_EVENT_OPEN_PAGE,
     FLOW_EVENT_CLOSE_PAGE,
     FLOW_EVENT_KEYDOWN
 } from "project-editor/flow/runtime/flow-events";
-import { DashboardComponentContext } from "project-editor/flow/runtime/worker-dashboard-component-context";
 import {
     getAdditionalFlowPropertiesForUserProperties,
     UserPropertyValues,
@@ -609,29 +607,7 @@ export class EvalJSExprActionComponent extends ActionComponent {
             ]
         },
 
-        execute: (context: IDashboardComponentContext) => {
-            const expression = context.getStringParam(0);
-            const expressionValues = context.getExpressionListParam(4);
-
-            const values: any = {};
-            for (let i = 0; i < expressionValues.length; i++) {
-                const name = `_val${i}`;
-                values[name] = expressionValues[i];
-            }
-
-            try {
-                let result = eval(expression);
-
-                context.propagateValue("result", result);
-                context.propagateValueThroughSeqout();
-            } catch (err: any) {
-                console.info(
-                    "Error in EvalJSExprActionComponent_execute",
-                    err.toString()
-                );
-                context.throwError(err.toString());
-            }
-        }
+        execute: getActionExecute("EvalJSExprActionComponent")
     });
 
     expression: string;
@@ -1564,10 +1540,7 @@ export class DateNowActionComponent extends ActionComponent {
             </svg>
         ),
         componentHeaderColor: "#C0C0C0",
-        execute: (context: IDashboardComponentContext) => {
-            context.propagateValue("value", Date.now());
-            context.propagateValueThroughSeqout();
-        }
+        execute: getActionExecute("DateNowActionComponent")
     });
 
     getInputs() {
@@ -1842,27 +1815,7 @@ export class ReadSettingActionComponent extends ActionComponent {
             </svg>
         ),
         componentHeaderColor: "#C0DEED",
-        execute: (context: IDashboardComponentContext) => {
-            let key = context.evalProperty<string>("key");
-
-            if (
-                key == undefined ||
-                typeof key != "string" ||
-                key.trim() == ""
-            ) {
-                context.throwError(`Invalid key property`);
-                return;
-            }
-
-            key = key.trim();
-
-            context.propagateValue(
-                "value",
-                context.WasmFlowRuntime.readSettings(key) || null
-            );
-
-            context.propagateValueThroughSeqout();
-        }
+        execute: getActionExecute("ReadSettingActionComponent")
     });
 
     key: string;
@@ -1951,26 +1904,7 @@ export class WriteSettingsActionComponent extends ActionComponent {
             </svg>
         ),
         componentHeaderColor: "#C0DEED",
-        execute: (context: IDashboardComponentContext) => {
-            let key = context.evalProperty<string>("key");
-
-            if (
-                key == undefined ||
-                typeof key != "string" ||
-                key.trim() == ""
-            ) {
-                context.throwError(`Invalid key property`);
-                return;
-            }
-
-            key = key.trim();
-
-            let value = context.evalProperty<any>("value");
-
-            context.WasmFlowRuntime.writeSettings(key, value);
-
-            context.propagateValueThroughSeqout();
-        }
+        execute: getActionExecute("WriteSettingsActionComponent")
     });
 
     key: string;
@@ -2098,38 +2032,7 @@ export class PlayAudioActionComponent extends ActionComponent {
         defaultValue: {},
         icon: PLAY_AUDIO_ICON,
         componentHeaderColor: "#C9E9D2",
-        execute: (context: IDashboardComponentContext) => {
-            const audioFile = context.evalProperty<string>("audioFile");
-            if (audioFile == undefined) {
-                context.throwError(`Invalid Audio file property`);
-                return;
-            }
-
-            // Create an AudioContext
-            const audioContext = new window.AudioContext();
-
-            // Function to play audio
-            function playAudio(url: string) {
-                fetch(url)
-                    .then(response => response.arrayBuffer())
-                    .then(arrayBuffer =>
-                        audioContext.decodeAudioData(arrayBuffer)
-                    )
-                    .then(audioBuffer => {
-                        const source = audioContext.createBufferSource();
-                        source.buffer = audioBuffer;
-                        source.connect(audioContext.destination);
-                        source.start(0);
-                    })
-                    .catch(error =>
-                        console.error("Error loading audio:", error)
-                    );
-            }
-
-            playAudio(audioFile);
-
-            context.propagateValueThroughSeqout();
-        }
+        execute: getActionExecute("PlayAudioActionComponent")
     });
 
     audioFile: string;
@@ -2508,23 +2411,7 @@ export class DynamicCallActionActionComponent extends ActionComponent {
         ),
         componentHeaderColor: "#C7E9C0",
         componentPaletteGroupName: "Dashboard Specific",
-        execute: (context: IDashboardComponentContext) => {
-            const actionName = context.evalProperty<string>("action");
-
-            if (actionName == undefined || typeof actionName != "string") {
-                context.throwError(`Invalid action name property`);
-                return;
-            }
-
-            const flowIndex =
-                context.WasmFlowRuntime.assetsMap.actionFlowIndexes[actionName];
-            if (flowIndex == undefined) {
-                context.throwError(`Invalid action name: ${actionName}`);
-                return;
-            }
-
-            context.executeCallAction(flowIndex);
-        }
+        execute: getActionExecute("DynamicCallActionActionComponent")
     });
 
     action: string;
@@ -4113,32 +4000,7 @@ export class ClipboardWriteActionComponent extends ActionComponent {
         componentHeaderColor: "#DEB887",
         defaultValue: {},
 
-        execute: (context: IDashboardComponentContext) => {
-            let data = context.evalProperty<any>("data");
-
-            if (
-                data == undefined ||
-                !(
-                    typeof data == "string" ||
-                    data instanceof Buffer ||
-                    data instanceof Uint8Array
-                )
-            ) {
-                context.throwError(`Invalid data property`);
-                return;
-            }
-
-            if (typeof data == "string") {
-                clipboard.writeText(data);
-            } else {
-                let image = nativeImage.createFromBuffer(
-                    data instanceof Uint8Array ? Buffer.from(data) : data
-                );
-                clipboard.writeImage(image);
-            }
-
-            context.propagateValueThroughSeqout();
-        }
+        execute: getActionExecute("ClipboardWriteActionComponent")
     });
 
     data: string;
@@ -5002,50 +4864,7 @@ export class PrintToPDFActionComponent extends ActionComponent {
         },
         icon: PRINT_TO_PDF_ICON,
         componentHeaderColor: "#DEB887",
-        execute: (context: IDashboardComponentContext) => {
-            const widget = context.evalProperty<number>("widget");
-            if (widget == undefined) {
-                context.throwError(`Invalid Widget property`);
-                return;
-            }
-
-            const widgetInfo =
-                context.WasmFlowRuntime.getWidgetHandleInfo(widget);
-
-            if (!widgetInfo) {
-                context.throwError(`Invalid Widget handle`);
-                return;
-            }
-
-            const widgetContext = new DashboardComponentContext(
-                context.WasmFlowRuntime,
-                widgetInfo.flowStateIndex,
-                widgetInfo.componentIndex
-            );
-
-            const executionState =
-                widgetContext.getComponentExecutionState<any>();
-
-            if (!executionState) {
-                context.throwError(`Widget not initialized`);
-                return;
-            }
-
-            if (!executionState.printWidget) {
-                context.throwError(`Widget doesn't support printing`);
-                return;
-            }
-
-            const options = context.evalProperty<any>("options");
-            if (options != undefined && typeof options != "object") {
-                context.throwError(`Invalid Options property`);
-                return;
-            }
-
-            executionState.printWidget(options ? toJS(options) : {});
-
-            context.propagateValueThroughSeqout();
-        }
+        execute: getActionExecute("PrintToPDFActionComponent")
     });
 
     widget: string;
@@ -5101,44 +4920,7 @@ export class FocusWidgetActionComponent extends ActionComponent {
         defaultValue: {},
         icon: FOCUS_WIDGET_ICON,
         componentHeaderColor: "#DEB887",
-        execute: (context: IDashboardComponentContext) => {
-            const widget = context.evalProperty<number>("widget");
-            if (widget == undefined) {
-                context.throwError(`Invalid Widget property`);
-                return;
-            }
-
-            const widgetInfo =
-                context.WasmFlowRuntime.getWidgetHandleInfo(widget);
-
-            if (!widgetInfo) {
-                context.throwError(`Invalid Widget handle`);
-                return;
-            }
-
-            const widgetContext = new DashboardComponentContext(
-                context.WasmFlowRuntime,
-                widgetInfo.flowStateIndex,
-                widgetInfo.componentIndex
-            );
-
-            const executionState =
-                widgetContext.getComponentExecutionState<any>();
-
-            if (!executionState) {
-                context.throwError(`Widget not initialized`);
-                return;
-            }
-
-            if (!executionState.focus) {
-                context.throwError(`Widget doesn't support focus`);
-                return;
-            }
-
-            executionState.focus();
-
-            context.propagateValueThroughSeqout();
-        }
+        execute: getActionExecute("FocusWidgetActionComponent")
     });
 
     widget: string;

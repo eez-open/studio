@@ -44,6 +44,10 @@ import {
     getComponentVisualData,
     getComponentGroupDisplayName
 } from "project-editor/flow/components/components-registry";
+import {
+    isAvailableInStandaloneApp,
+    isCheckedForStandaloneApp
+} from "project-editor/build/standalone-app-check";
 import { Point } from "eez-studio-shared/geometry";
 import type { IMenuItem } from "project-editor/core/menu";
 
@@ -568,10 +572,17 @@ const PaletteItem = observer(
                 dragging = false;
             }
 
+            const isUnavailable =
+                isCheckedForStandaloneApp(this.context) &&
+                !isAvailableInStandaloneApp(
+                    this.props.componentClass.objectClass
+                );
+
             let className = classNames("eez-component-palette-item", {
                 selected: this.props.selected,
                 "no-drag": this.props.onSelectComponent != undefined,
-                dragging
+                dragging,
+                unavailable: isUnavailable
             });
 
             const { icon, label, titleStyle } = getComponentVisualData(
@@ -603,7 +614,15 @@ const PaletteItem = observer(
                     style={titleStyle}
                 >
                     {typeof icon === "string" ? <img src={icon} /> : icon}
-                    <span title={label}>{label}</span>
+                    <span
+                        title={
+                            isUnavailable
+                                ? `${label} (not available in standalone applications)`
+                                : label
+                        }
+                    >
+                        {label}
+                    </span>
                 </div>
             );
         }

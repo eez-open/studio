@@ -30,7 +30,6 @@ import {
 
 import type {
     IEvalProperty,
-    IGlobalVariable,
     RendererToWorkerMessage
 } from "project-editor/flow/runtime/wasm-worker-interfaces";
 
@@ -51,11 +50,9 @@ import {
 
 import {
     ArrayValue,
-    clearJSObjects,
     createJsArrayValue,
     createWasmValue,
-    getValue,
-    initJSObjectsMap
+    getValue
 } from "project-editor/flow/runtime/wasm-value";
 
 import {
@@ -73,14 +70,23 @@ import type {
     ValueType
 } from "eez-studio-types";
 import type { Page } from "project-editor/features/page/page";
-import { createWasmWorker } from "project-editor/flow/runtime/wasm-worker";
+import {
+    createDashboardRuntimeWorker,
+    createWasmWorker,
+    eez_flow_runtime_constructor
+} from "project-editor/flow/runtime/wasm-worker";
 import { LVGLPageViewerRuntime } from "project-editor/lvgl/page-runtime";
 import { getClassByName } from "project-editor/core/object";
-import { FLOW_EVENT_KEYDOWN } from "project-editor/flow/runtime/flow-events";
 import { preloadAllBitmaps } from "project-editor/features/bitmap/bitmap";
-import { releaseRuntimeDashboardStates } from "project-editor/flow/runtime/component-execution-states";
 import { findBitmap } from "project-editor/project/assets";
-import { hasClass } from "eez-studio-shared/dom";
+import {
+    getPropertyValueKey,
+    PropertyEvaluator
+} from "dashboard-runtime/engine/evaluator";
+import { sendKeyDownEvent } from "dashboard-runtime/engine/keyboard";
+import { DashboardRuntime } from "dashboard-runtime/runtime";
+import { dashboardServices } from "project-editor/flow/runtime/dashboard-services";
+import type { CompiledDashboard } from "dashboard-runtime/compiled-dashboard";
 
 interface IGlobalVariableBase {
     variable: IVariable;
@@ -153,6 +159,15 @@ export class WasmRuntime extends RemoteRuntime {
 
     lgvlPageRuntime: LVGLPageViewerRuntime | undefined;
 
+    // The dashboards run in packages/dashboard-runtime. It also shows the pages
+    // in the Run mode. In the Debug mode they are rendered by React.
+    dashboardRuntime: DashboardRuntime | undefined;
+
+    // widgets of the dashboard runtime inside of the pages rendered by React
+    runtimeWidgets = new Set<{
+        onAfterFrame(executedComponents: Set<string>): void;
+    }>();
+
     selectedDashboardTheme: string | undefined;
 
     onInitialized: (() => void) | undefined;
@@ -166,7 +181,8 @@ export class WasmRuntime extends RemoteRuntime {
             worker: observable.shallow,
             displayWidth: observable,
             displayHeight: observable,
-            selectedDashboardTheme: observable
+            selectedDashboardTheme: observable,
+            dashboardRuntime: observable.ref
         });
     }
 
@@ -269,27 +285,44 @@ export class WasmRuntime extends RemoteRuntime {
         // create WASM worker
         this.wasmModuleId = nextWasmModuleId++;
 
+        const engineMessagesFilter = isDebuggerActive
+            ? 0xffffffff
+            : (1 << MessagesToDebugger.MESSAGE_TO_DEBUGGER_STATE_CHANGED) |
+                  (1 <<
+                      MessagesToDebugger.MESSAGE_TO_DEBUGGER_FLOW_STATE_TIMELINE_CHANGED) |
+                  (1 <<
+                      MessagesToDebugger.MESSAGE_TO_DEBUGGER_FLOW_STATE_CREATED) |
+                  (1 <<
+                      MessagesToDebugger.MESSAGE_TO_DEBUGGER_FLOW_STATE_DESTROYED) |
+                  (1 <<
+                      MessagesToDebugger.MESSAGE_TO_DEBUGGER_FLOW_STATE_ERROR) |
+                  (1 <<
+                      MessagesToDebugger.MESSAGE_TO_DEBUGGER_PAGE_CHANGED) |
+                  (1 <<
+                      MessagesToDebugger.MESSAGE_TO_DEBUGGER_COMPONENT_EXECUTION_STATE_CHANGED);
+
         if (this.projectStore.projectTypeTraits.isDashboard) {
-            initJSObjectsMap(this.assetsMap, this.wasmModuleId);
+            const { buildCompiledDashboard } = await import(
+                "project-editor/build/dashboard"
+            );
+            if (this.isStopped) {
+                return;
+            }
+
+            this.startDashboardRuntime(
+                buildCompiledDashboard(
+                    this.projectStore,
+                    this.assetsMap,
+                    `eez-dashboard-${this.wasmModuleId}-style-`
+                ),
+                engineMessagesFilter
+            );
+            return;
         }
 
         this.worker = createWasmWorker(
             this.wasmModuleId,
-            isDebuggerActive
-                ? 0xffffffff
-                : (1 << MessagesToDebugger.MESSAGE_TO_DEBUGGER_STATE_CHANGED) |
-                      (1 <<
-                          MessagesToDebugger.MESSAGE_TO_DEBUGGER_FLOW_STATE_TIMELINE_CHANGED) |
-                      (1 <<
-                          MessagesToDebugger.MESSAGE_TO_DEBUGGER_FLOW_STATE_CREATED) |
-                      (1 <<
-                          MessagesToDebugger.MESSAGE_TO_DEBUGGER_FLOW_STATE_DESTROYED) |
-                      (1 <<
-                          MessagesToDebugger.MESSAGE_TO_DEBUGGER_FLOW_STATE_ERROR) |
-                      (1 <<
-                          MessagesToDebugger.MESSAGE_TO_DEBUGGER_PAGE_CHANGED) |
-                      (1 <<
-                          MessagesToDebugger.MESSAGE_TO_DEBUGGER_COMPONENT_EXECUTION_STATE_CHANGED),
+            engineMessagesFilter,
             this.onWorkerMessage,
             this.projectStore.projectTypeTraits.isLVGL
                 ? this.projectStore.project.settings.general.lvglVersion
@@ -315,6 +348,100 @@ export class WasmRuntime extends RemoteRuntime {
         }
     }
 
+    ////////////////////////////////////////////////////////////////////////////////
+    // packages/dashboard-runtime
+
+    startDashboardRuntime(
+        dashboard: CompiledDashboard,
+        engineMessagesFilter: number
+    ) {
+        // for the pages (Debug mode) and widgets rendered by React
+        let propertyEvaluator: PropertyEvaluator;
+        let isDebuggerActive = this.isDebuggerActive;
+
+        const dashboardRuntime = new DashboardRuntime({
+            wasmModuleId: this.wasmModuleId,
+            createWasmModule: eez_flow_runtime_constructor,
+            assets: this.assetsData,
+            assetsMap: this.assetsMap,
+            dashboard,
+            globalVariables: this.globalVariables,
+            darkTheme: this.projectStore.project.settings.general.darkTheme,
+            engineMessagesFilter,
+            host: {
+                services: dashboardServices,
+
+                readSetting: key =>
+                    this.projectStore.runtimeSettings.readSettings(key),
+                writeSetting: (key, value) =>
+                    this.projectStore.runtimeSettings.writeSettings(key, value),
+
+                // handled in onEngineMessages
+                onError: () => {},
+                onStopped: () => {},
+
+                getClassByName: className =>
+                    getClassByName(this.projectStore, className),
+
+                onEngineRequest: request =>
+                    this.onWorkerMessage(request as WorkerToRenderMessage),
+
+                onStarted: () => {
+                    this.wasmInitialized = true;
+                    propertyEvaluator = new PropertyEvaluator(
+                        dashboardRuntime.wasm
+                    );
+                    this.onInitialized?.();
+                    this.debuggerConnection.onConnected();
+                },
+
+                onBeforeFrame: () => {
+                    const { componentProperties } = this;
+                    if (
+                        componentProperties.selectedPage != this.selectedPage ||
+                        isDebuggerActive != this.isDebuggerActive
+                    ) {
+                        componentProperties.selectedPage = this.selectedPage;
+                        isDebuggerActive = this.isDebuggerActive;
+                        componentProperties.reset();
+                    }
+
+                    this.syncGlobalVariables();
+                },
+
+                onEngineMessages: messages =>
+                    this.debuggerConnection.onMessageToDebugger(
+                        arrayBufferToBinaryString(messages)
+                    ),
+
+                onAfterFrame: executedComponents => {
+                    const { isRTL } = dashboardRuntime;
+                    if (this.isRTL != isRTL) {
+                        runInAction(() => (this.isRTL = isRTL));
+                    }
+
+                    const propertyValues = propertyEvaluator.getChangedValues(
+                        this.componentProperties.evalProperties
+                    ) as IPropertyValue[] | undefined;
+                    if (propertyValues) {
+                        this.componentProperties.valuesFromWorker(
+                            propertyValues
+                        );
+                    }
+
+                    for (const runtimeWidget of this.runtimeWidgets) {
+                        runtimeWidget.onAfterFrame(executedComponents);
+                    }
+                }
+            }
+        });
+
+        runInAction(() => {
+            this.dashboardRuntime = dashboardRuntime;
+            this.worker = createDashboardRuntimeWorker(dashboardRuntime);
+        });
+    }
+
     async doStopRuntime(notifyUser: boolean) {
         // await new Promise(resolve => setTimeout(resolve, 100));
         
@@ -328,6 +455,14 @@ export class WasmRuntime extends RemoteRuntime {
             notifyUser = false;
         }
 
+        if (this.dashboardRuntime) {
+            this.dashboardRuntime.stop();
+            // After an error the debugger is shown. React renders the page then,
+            // but the engine is not available any more.
+            this.componentProperties.lastValues =
+                this.dashboardRuntime.getShownValues();
+        }
+
         if (this.mainLoopTimeoutId) {
             window.clearTimeout(this.mainLoopTimeoutId);
         }
@@ -337,8 +472,6 @@ export class WasmRuntime extends RemoteRuntime {
         }
 
         this.destroyGlobalVariables();
-
-        clearJSObjects(this.wasmModuleId);
 
         if (this.lgvlPageRuntime) {
             this.lgvlPageRuntime.unmount();
@@ -356,8 +489,6 @@ export class WasmRuntime extends RemoteRuntime {
                 );
             }
         }
-
-        releaseRuntimeDashboardStates(this.wasmModuleId);
 
         this.cleanup();
     }
@@ -544,34 +675,9 @@ export class WasmRuntime extends RemoteRuntime {
 
             const message: RendererToWorkerMessage = {};
 
-            let globalVariableValues: IGlobalVariable[];
-            if (this.projectStore.projectTypeTraits.isDashboard) {
-                globalVariableValues = this.globalVariables.map(
-                    globalVariable => {
-                        if (globalVariable.kind == "basic") {
-                            return {
-                                kind: "basic",
-                                globalVariableIndex:
-                                    globalVariable.globalVariableIndex,
-                                value: globalVariable.value
-                            };
-                        }
-                        return {
-                            kind: "array",
-                            globalVariableIndex:
-                                globalVariable.globalVariableIndex,
-                            value: globalVariable.value
-                        };
-                    }
-                );
-            } else {
-                globalVariableValues = [];
-            }
-
             message.init = {
                 assetsData: this.assetsData,
                 assetsMap: this.assetsMap,
-                globalVariableValues,
                 displayWidth: this.displayWidth,
                 displayHeight: this.displayHeight
             };
@@ -700,8 +806,6 @@ export class WasmRuntime extends RemoteRuntime {
                   },
             pointerEvents: this.isPaused ? undefined : this.pointerEvents,
             keysPressed: this.isPaused ? undefined : this.keysPressed,
-            updateGlobalVariableValues:
-                this.getUpdatedObjectGlobalVariableValues(),
             evalProperties: this.componentProperties.evalProperties
         };
 
@@ -899,28 +1003,26 @@ export class WasmRuntime extends RemoteRuntime {
         }
     }
 
-    getUpdatedObjectGlobalVariableValues(): IGlobalVariable[] {
-        const updatedGlobalVariableValues: IGlobalVariable[] = [];
+    // The object variables changed in Studio (for example, the instrument is
+    // connected) are sent to the engine, and the others are read from it.
+    syncGlobalVariables() {
+        const { wasm } = this.worker;
 
         for (const globalVariable of this.globalVariables) {
-            const engineValuePtr = this.worker.wasm._getGlobalVariable(
-                globalVariable.globalVariableIndex
-            );
+            const { globalVariableIndex } = globalVariable;
 
             if (
                 globalVariable.kind == "object" &&
                 globalVariable.studioModified
             ) {
-                updatedGlobalVariableValues.push({
-                    kind: "array",
-                    globalVariableIndex: globalVariable.globalVariableIndex,
-                    value: globalVariable.value
-                });
+                const valuePtr = createWasmValue(wasm, globalVariable.value);
+                wasm._updateGlobalVariable(globalVariableIndex, valuePtr);
+                wasm._valueFree(valuePtr);
                 globalVariable.studioModified = false;
             } else {
                 const engineValueWithType = getValue(
-                    this.worker.wasm,
-                    engineValuePtr
+                    wasm,
+                    wasm._getGlobalVariable(globalVariableIndex)
                 );
 
                 this.projectStore.dataContext.set(
@@ -929,8 +1031,6 @@ export class WasmRuntime extends RemoteRuntime {
                 );
             }
         }
-
-        return updatedGlobalVariableValues;
     }
 
     async destroyGlobalVariables() {
@@ -1285,64 +1385,7 @@ export class WasmRuntime extends RemoteRuntime {
             return;
         }
 
-        let key: string | undefined;
-
-        if (e.key != "Shift" && e.key != "Control" && e.key != "Alt") {
-            key =
-                (e.ctrlKey ? "Control" : "") +
-                (e.altKey ? "Alt" : "") +
-                (e.shiftKey ? "Shift" : "") +
-                e.key;
-        } else {
-            //key = e.key;
-        }
-
-        const passKey =
-            (key != undefined && key.startsWith("F") && key.length > 1) ||
-            key == "Escape";
-
-        if (!passKey) {
-            if (e.target instanceof HTMLInputElement) {
-                if (
-                    (key != "Tab" && key != "ShiftTab") ||
-                    !hasClass(
-                        e.target,
-                        "eez-studio-disable-default-tab-handling"
-                    )
-                ) {
-                    // do not pass key
-                    return;
-                }
-            }
-
-            if (
-                e.target instanceof HTMLSelectElement ||
-                e.target instanceof HTMLTextAreaElement
-            ) {
-                // do not pass key
-                return;
-            }
-        }
-
-        if (key == undefined) {
-            return;
-        }
-
-        /*
-        e.preventDefault();
-        e.stopPropagation();
-        */
-
-        let valuePtr = createWasmValue(this.worker.wasm, key);
-
-        if (!valuePtr) {
-            console.error("Out of memory");
-            return;
-        }
-
-        this.worker.wasm._onEvent(flowStateIndex, FLOW_EVENT_KEYDOWN, valuePtr);
-
-        this.worker.wasm._valueFree(valuePtr);
+        sendKeyDownEvent(this.worker.wasm, flowStateIndex, e);
     }
 
     ////////////////////////////////////////////////////////////////////////////////
@@ -1697,6 +1740,9 @@ class ComponentProperties {
     propertyValues: IObservableValue<ValueWithType>[] = [];
     nextPropertyValueIndex: number = 0;
 
+    // from packages/dashboard-runtime, set when it is stopped
+    lastValues: Map<string, ValueWithType> | undefined;
+
     // assign
     assignFlowStates = new Map<
         number,
@@ -1719,10 +1765,11 @@ class ComponentProperties {
     reset() {
         this.evalFlowStates = new Map();
         this.evalProperties = undefined;
+        this.nextPropertyValueIndex = 0;
+        // the last one, because the widgets are evaluated again immediately
         runInAction(() => {
             this.propertyValues = [];
         });
-        this.nextPropertyValueIndex = 0;
     }
 
     evalPropertyWithType(
@@ -1847,7 +1894,14 @@ class ComponentProperties {
         }
 
         // not evaluated yet
-        return undefined;
+        return this.lastValues?.get(
+            getPropertyValueKey(
+                flowStateIndex,
+                evalComponent.componentIndex,
+                evalProperty.propertyIndex,
+                indexes
+            )
+        );
     }
 
     evalProperty(
@@ -1867,28 +1921,29 @@ class ComponentProperties {
     }
 
     valuesFromWorker(widgetPropertyValues: IPropertyValue[]) {
-        if (widgetPropertyValues.length > 0) {
+        // one update of each widget, also if more of its values are changed
+        runInAction(() => {
             for (const propertyValue of widgetPropertyValues) {
                 for (
                     let i = this.propertyValues.length;
                     i < propertyValue.propertyValueIndex + 1;
                     i++
                 ) {
-                    runInAction(() => {
-                        this.propertyValues[i] = observable.box({
+                    // (not deep, a widget can change a JSON value in place)
+                    this.propertyValues[i] = observable.box<ValueWithType>(
+                        {
                             value: undefined,
                             valueType: "undefined"
-                        });
-                    });
+                        },
+                        { deep: false }
+                    );
                 }
 
-                runInAction(() => {
-                    this.propertyValues[propertyValue.propertyValueIndex].set(
-                        propertyValue.valueWithType
-                    );
-                });
+                this.propertyValues[propertyValue.propertyValueIndex].set(
+                    propertyValue.valueWithType
+                );
             }
-        }
+        });
     }
 
     private getPropertyIndex(component: Component, propertyName: string) {

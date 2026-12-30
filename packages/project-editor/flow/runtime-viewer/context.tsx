@@ -17,6 +17,10 @@ import type { FlowTabState } from "project-editor/flow/flow-tab-state";
 import { ConnectionLine } from "project-editor/flow/connection-line";
 import { FlowDocument } from "project-editor/flow/runtime-viewer/flow-document";
 import type { FlowState } from "project-editor/flow/runtime/runtime";
+import {
+    FLOW_ITERATOR_INDEXES_VARIABLE,
+    FLOW_ITERATOR_INDEX_VARIABLE
+} from "project-editor/features/variable/defs";
 import { ProjectEditor } from "project-editor/project-editor-interface";
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -227,6 +231,19 @@ export class RuntimeFlowContext implements IFlowContext {
             _flowState: this.flowState?.getFlowStateByComponent(component)
         };
         return Object.assign(new RuntimeFlowContext(), this, props);
+    }
+
+    // indexes are those of the lists in which the widget is
+    createForWidget(flowState: FlowState, indexes: number[]): IFlowContext {
+        const flowContext = Object.assign(new RuntimeFlowContext(), this, {
+            _flowState: flowState
+        });
+        return indexes.length > 0
+            ? flowContext.overrideDataContext({
+                  [FLOW_ITERATOR_INDEX_VARIABLE]: indexes[0],
+                  [FLOW_ITERATOR_INDEXES_VARIABLE]: indexes
+              })
+            : flowContext;
     }
 
     set(tabState: FlowTabState) {

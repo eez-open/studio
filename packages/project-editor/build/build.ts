@@ -26,7 +26,8 @@ import {
     Section,
     getJSON,
     Message,
-    getLabel
+    getLabel,
+    getProjectStore
 } from "project-editor/store";
 
 import type { BuildConfiguration, Project } from "project-editor/project/project";
@@ -44,6 +45,10 @@ import { cleanupSourceFile } from "project-editor/build/cleanup-c-source-files";
 import { generateSourceCodeForEezGuiLite } from "project-editor/eez-gui-lite/build";
 import { getIdErrors } from "project-editor/project/ids";
 import { getBB3ModuleContractMessages } from "project-editor/features/bb3-module-metadata/bb3-module-contract";
+import {
+    checkStandaloneApp,
+    isCheckedForStandaloneApp
+} from "project-editor/build/standalone-app-check";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -968,6 +973,10 @@ var checkTransformer: (object: IEezObject) => IMessage[] = createTransformer(
             const classCheckMethod = getClassInfo(object).check;
             if (classCheckMethod) {
                 classCheckMethod(object, messages);
+            }
+
+            if (isCheckedForStandaloneApp(getProjectStore(object))) {
+                checkStandaloneApp(object, messages);
             }
         }
 

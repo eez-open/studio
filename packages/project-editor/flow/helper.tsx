@@ -1,4 +1,3 @@
-import React from "react";
 import type { IFlowContext } from "project-editor/flow/flow-interfaces";
 import type {
     Component,
@@ -111,36 +110,6 @@ export function getBooleanValue(
     return !!value;
 }
 
-export function getNumberValue(
-    flowContext: IFlowContext,
-    widget: Widget,
-    propertyName: string,
-    defaultValue: number
-) {
-    if (flowContext.projectStore.projectTypeTraits.isEezFlowLite) {
-        return 0;
-    }
-
-    let expr = (widget as any)[propertyName];
-
-    if (!expr) {
-        return defaultValue;
-    }
-
-    let value;
-    try {
-        value = evalProperty(flowContext, widget, propertyName);
-    } catch (err) {
-        // console.error(err);
-    }
-
-    if (typeof value === "number") {
-        return value;
-    }
-
-    return defaultValue;
-}
-
 export function getStringValue(
     flowContext: IFlowContext,
     widget: Widget,
@@ -196,93 +165,39 @@ export function getAnyValue(
     return value != undefined ? value : defaultValue;
 }
 
-export function getTextValue(
+// Text of a dashboard widget in the editor, where there is no flow: the name of the
+// widget, the value of a constant expression or the expression.
+export function getEditorText(
     flowContext: IFlowContext,
     widget: Widget,
     propertyName: string,
-    name: string | undefined,
-    text: string | undefined
-): { text: string; node: React.ReactNode } | string {
-    if (flowContext.projectStore.projectTypeTraits.isEezFlowLite) {
-        return "";
-    }
+    name?: string
+): { text: string; isExpression: boolean } {
+    const expression: string | undefined = (widget as any)[propertyName];
 
-    let data = (widget as any)[propertyName];
-
-    if (flowContext.projectStore.projectTypeTraits.hasFlowSupport) {
-        if (data) {
-            if (flowContext.flowState) {
-                try {
-                    const value = evalProperty(
-                        flowContext,
-                        widget,
-                        propertyName
-                    );
-
-                    if (typeof value == "string" || typeof value == "number") {
-                        return value.toString();
-                    }
-                    return "";
-                } catch (err) {
-                    //console.error(err);
-                    return "";
-                }
-            }
-
-            if (flowContext.projectStore.runtime) {
-                return "";
-            }
-
-            if (name) {
-                return name;
-            }
-
-            try {
-                const result = evalConstantExpression(
-                    ProjectEditor.getProject(widget),
-                    data
-                );
-                if (typeof result.value === "string") {
-                    return result.value;
-                }
-            } catch (err) {}
-
-            const text = `{${data}}`;
-
-            return {
-                text,
-                node: <span className="expression">{text}</span>
-            };
-        }
-
-        if (flowContext.flowState) {
-            return "";
-        }
-
-        if (name) {
-            return name;
-        }
-
-        return "<no text>";
-    }
-
-    if (text) {
-        return text;
+    if (expression && flowContext.projectStore.runtime) {
+        return { text: "", isExpression: false };
     }
 
     if (name) {
-        return name;
+        return { text: name, isExpression: false };
     }
 
-    if (data) {
-        const result = flowContext.dataContext.get(data);
-        if (result != undefined) {
-            return result;
+    if (!expression) {
+        return { text: "<no text>", isExpression: false };
+    }
+
+    try {
+        const { value } = evalConstantExpression(
+            ProjectEditor.getProject(widget),
+            expression
+        );
+        if (typeof value === "string") {
+            return { text: value, isExpression: false };
         }
-        return data;
-    }
+    } catch (err) {}
 
-    return "<no text>";
+    return { text: `{${expression}}`, isExpression: true };
 }
 
 ////////////////////////////////////////////////////////////////////////////////

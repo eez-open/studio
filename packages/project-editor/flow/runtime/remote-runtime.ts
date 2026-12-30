@@ -893,21 +893,21 @@ export abstract class DebuggerConnectionBase {
                             this.getFlowState(flowStateIndex);
                         if (!flowState) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const flowInAssetsMap =
                             runtime.assetsMap.flows[flowIndex];
                         if (!flowInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const targetComponentInAssetsMap =
                             flowInAssetsMap.components[targetComponentIndex];
                         if (!targetComponentInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const targetComponent =
@@ -916,7 +916,7 @@ export abstract class DebuggerConnectionBase {
                             ) as Component;
                         if (!targetComponent) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         let connectionLine: ConnectionLine | undefined;
@@ -928,7 +928,7 @@ export abstract class DebuggerConnectionBase {
                                 ];
                             if (!sourceComponentInAssetsMap) {
                                 console.error("UNEXPECTED!");
-                                return;
+                                continue;
                             }
 
                             const sourceComponent =
@@ -937,7 +937,7 @@ export abstract class DebuggerConnectionBase {
                                 ) as Component;
                             if (!sourceComponent) {
                                 console.error("UNEXPECTED!");
-                                return;
+                                continue;
                             }
 
                             const sourceOutputInAssetsMap =
@@ -946,7 +946,7 @@ export abstract class DebuggerConnectionBase {
                                 ];
                             if (!sourceOutputInAssetsMap) {
                                 console.error("UNEXPECTED!");
-                                return;
+                                continue;
                             }
 
                             const targetInputInAssetsMap =
@@ -957,7 +957,7 @@ export abstract class DebuggerConnectionBase {
                                 );
                             if (!targetInputInAssetsMap) {
                                 console.error("UNEXPECTED!");
-                                return;
+                                continue;
                             }
 
                             connectionLine =
@@ -975,7 +975,7 @@ export abstract class DebuggerConnectionBase {
 
                             if (!connectionLine) {
                                 console.error("UNEXPECTED!");
-                                return;
+                                continue;
                             }
 
                             this.runtime.setActiveConnectionLine(
@@ -1003,7 +1003,7 @@ export abstract class DebuggerConnectionBase {
                             runtime.popTask();
                         } else {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
                     }
                     break;
@@ -1028,7 +1028,7 @@ export abstract class DebuggerConnectionBase {
                             );
                         if (!globalVariableInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const globalVariable =
@@ -1039,7 +1039,7 @@ export abstract class DebuggerConnectionBase {
                             );
                         if (!globalVariable) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const globalVariableValue = new GlobalVariableValue(
@@ -1080,14 +1080,14 @@ export abstract class DebuggerConnectionBase {
                             this.getFlowState(flowStateIndex);
                         if (!flowState) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const flowInAssetsMap =
                             runtime.assetsMap.flows[flowIndex];
                         if (!flowInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const localVariableInAssetsMap =
@@ -1097,7 +1097,7 @@ export abstract class DebuggerConnectionBase {
                             );
                         if (!localVariableInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const localVariable =
@@ -1108,7 +1108,7 @@ export abstract class DebuggerConnectionBase {
                             );
                         if (!localVariable) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const localVariableValue = new LocalVariableValue(
@@ -1150,14 +1150,14 @@ export abstract class DebuggerConnectionBase {
 
                         if (!flowState) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const flowInAssetsMap =
                             runtime.assetsMap.flows[flowIndex];
                         if (!flowInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const componentInputMap =
@@ -1168,7 +1168,7 @@ export abstract class DebuggerConnectionBase {
                             );
                         if (!componentInputMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const componentInAssetsMap =
@@ -1177,7 +1177,7 @@ export abstract class DebuggerConnectionBase {
                             ];
                         if (!componentInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const component = this.runtime.getObjectFromStringPath(
@@ -1185,7 +1185,7 @@ export abstract class DebuggerConnectionBase {
                         ) as Component;
                         if (!component) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const componentState =
@@ -1224,7 +1224,7 @@ export abstract class DebuggerConnectionBase {
                                 messageParameters
                             );
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const parsedValue = this.parseDebuggerValue(value);
@@ -1260,7 +1260,7 @@ export abstract class DebuggerConnectionBase {
                             runtime.assetsMap.flows[flowIndex];
                         if (!flowInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const flow = this.runtime.getObjectFromStringPath(
@@ -1268,12 +1268,12 @@ export abstract class DebuggerConnectionBase {
                         ) as Flow;
                         if (!flow) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         if (this.getFlowState(flowStateIndex).flowState) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         let parentFlowState: FlowState | undefined;
@@ -1284,7 +1284,7 @@ export abstract class DebuggerConnectionBase {
 
                             if (!flowState) {
                                 console.error("UNEXPECTED!");
-                                return;
+                                continue;
                             }
 
                             parentFlowState = flowState;
@@ -1294,7 +1294,7 @@ export abstract class DebuggerConnectionBase {
                                     runtime.assetsMap.flows[flowIndex];
                                 if (!parentFlowInAssetsMap) {
                                     console.error("UNEXPECTED!");
-                                    return;
+                                    continue;
                                 }
 
                                 const componentInAssetsMap =
@@ -1303,7 +1303,7 @@ export abstract class DebuggerConnectionBase {
                                     ];
                                 if (!componentInAssetsMap) {
                                     console.error("UNEXPECTED!");
-                                    return;
+                                    continue;
                                 }
 
                                 parentComponent =
@@ -1312,7 +1312,7 @@ export abstract class DebuggerConnectionBase {
                                     ) as Component;
                                 if (!parentComponent) {
                                     console.error("UNEXPECTED!");
-                                    return;
+                                    continue;
                                 }
                             }
                         }
@@ -1360,7 +1360,7 @@ export abstract class DebuggerConnectionBase {
                         const { flowState } = this.getFlowState(flowStateIndex);
                         if (!flowState) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         runInAction(
@@ -1383,7 +1383,7 @@ export abstract class DebuggerConnectionBase {
                         const { flowState } = this.getFlowState(flowStateIndex);
                         if (!flowState) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         runtime.flowStateMap.delete(flowStateIndex);
@@ -1417,7 +1417,7 @@ export abstract class DebuggerConnectionBase {
 
                         if (!flowState) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         runInAction(() => {
@@ -1428,7 +1428,7 @@ export abstract class DebuggerConnectionBase {
                             runtime.assetsMap.flows[flowIndex];
                         if (!flowInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         let component;
@@ -1437,14 +1437,14 @@ export abstract class DebuggerConnectionBase {
                             flowInAssetsMap.components[componentIndex];
                         if (!componentInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
                         component = this.runtime.getObjectFromStringPath(
                             componentInAssetsMap.path
                         ) as Component;
                         if (!component) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         flowState.log("error", errorMessage, component);
@@ -1462,14 +1462,14 @@ export abstract class DebuggerConnectionBase {
                             this.getFlowState(flowStateIndex);
                         if (!flowState) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const flowInAssetsMap =
                             runtime.assetsMap.flows[flowIndex];
                         if (!flowInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         let component;
@@ -1479,14 +1479,14 @@ export abstract class DebuggerConnectionBase {
                                 flowInAssetsMap.components[componentIndex];
                             if (!componentInAssetsMap) {
                                 console.error("UNEXPECTED!");
-                                return;
+                                continue;
                             }
                             component = this.runtime.getObjectFromStringPath(
                                 componentInAssetsMap.path
                             ) as Component;
                             if (!component) {
                                 console.error("UNEXPECTED!");
-                                return;
+                                continue;
                             }
                         }
 
@@ -1526,7 +1526,7 @@ export abstract class DebuggerConnectionBase {
                             if (pageId < FIRST_INTERNAL_PAGE_ID) {
                                 console.error("UNEXPECTED!");
                             }
-                            return;
+                            continue;
                         }
 
                         const page = this.runtime.getObjectFromStringPath(
@@ -1535,7 +1535,7 @@ export abstract class DebuggerConnectionBase {
 
                         if (!(page instanceof ProjectEditor.PageClass)) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         this.runtime.selectedPage = page;
@@ -1555,14 +1555,14 @@ export abstract class DebuggerConnectionBase {
                             this.getFlowState(flowStateIndex);
                         if (!flowState) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const flowInAssetsMap =
                             runtime.assetsMap.flows[flowIndex];
                         if (!flowInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         let component;
@@ -1571,14 +1571,14 @@ export abstract class DebuggerConnectionBase {
                             flowInAssetsMap.components[componentIndex];
                         if (!componentInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
                         component = this.runtime.getObjectFromStringPath(
                             componentInAssetsMap.path
                         ) as Component;
                         if (!component) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         if (!(component instanceof InputActionComponent)) {
@@ -1592,10 +1592,26 @@ export abstract class DebuggerConnectionBase {
                                         executionState
                                     );
                                 }
-                                flowState.setComponentExecutionState(
-                                    component,
-                                    dashboardExecutionState || executionState
-                                );
+                                if (
+                                    !dashboardExecutionState &&
+                                    runtime.projectStore.projectTypeTraits
+                                        .isDashboard &&
+                                    component instanceof
+                                        ProjectEditor.WidgetClass
+                                ) {
+                                    // the flow is stopped in the meantime, so
+                                    // this state doesn't exist any more
+                                    flowState.setComponentExecutionState(
+                                        component,
+                                        undefined
+                                    );
+                                } else {
+                                    flowState.setComponentExecutionState(
+                                        component,
+                                        dashboardExecutionState ||
+                                            executionState
+                                    );
+                                }
                             } else {
                                 flowState.setComponentExecutionState(
                                     component,
@@ -1616,14 +1632,14 @@ export abstract class DebuggerConnectionBase {
                             this.getFlowState(flowStateIndex);
                         if (!flowState) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         const flowInAssetsMap =
                             runtime.assetsMap.flows[flowIndex];
                         if (!flowInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         let component;
@@ -1632,14 +1648,14 @@ export abstract class DebuggerConnectionBase {
                             flowInAssetsMap.components[componentIndex];
                         if (!componentInAssetsMap) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
                         component = this.runtime.getObjectFromStringPath(
                             componentInAssetsMap.path
                         ) as Component;
                         if (!component) {
                             console.error("UNEXPECTED!");
-                            return;
+                            continue;
                         }
 
                         flowState.setComponentAsyncState(

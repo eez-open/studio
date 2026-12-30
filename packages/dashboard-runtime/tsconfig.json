@@ -1,0 +1,20 @@
+{
+    // The runtime is exported to the standalone applications, so it must be
+    // compiled without the other packages: npx tsc -p packages/dashboard-runtime
+    "compilerOptions": {
+        "lib": ["ES2022", "DOM", "DOM.Iterable"],
+        "module": "commonjs",
+        "target": "ES2022",
+        "moduleResolution": "bundler",
+        "esModuleInterop": true,
+        "strict": true,
+        "strictPropertyInitialization": false,
+        "noImplicitReturns": true,
+        "noUnusedLocals": true,
+        "useDefineForClassFields": true,
+        "types": ["node"],
+        "skipLibCheck": true,
+        "noEmit": true
+    },
+    "include": ["."]
+}

@@ -607,6 +607,11 @@ export class ProjectEditorTab implements IHomeTab {
                 projectStore.build();
             }
         };
+        const exportStandaloneApp = () => {
+            if (!this.runMode) {
+                projectStore.exportStandaloneApp();
+            }
+        };
         const buildExtensions = () => {
             if (!this.runMode) {
                 projectStore.buildExtensions();
@@ -771,6 +776,7 @@ export class ProjectEditorTab implements IHomeTab {
         ipcRenderer.on("saveAs", saveAs);
         ipcRenderer.on("check", check);
         ipcRenderer.on("build", build);
+        ipcRenderer.on("export-standalone-app", exportStandaloneApp);
         ipcRenderer.on("build-extensions", buildExtensions);
         ipcRenderer.on(
             "build-and-install-extensions",
@@ -799,6 +805,10 @@ export class ProjectEditorTab implements IHomeTab {
             ipcRenderer.removeListener("saveAs", saveAs);
             ipcRenderer.removeListener("check", check);
             ipcRenderer.removeListener("build", build);
+            ipcRenderer.removeListener(
+                "export-standalone-app",
+                exportStandaloneApp
+            );
             ipcRenderer.removeListener("build-extensions", buildExtensions);
             ipcRenderer.removeListener(
                 "build-and-install-extensions",

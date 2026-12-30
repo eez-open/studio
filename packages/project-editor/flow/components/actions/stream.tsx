@@ -1,6 +1,4 @@
-import { Duplex, Readable } from "stream";
-
-import type { IDashboardComponentContext } from "eez-studio-types";
+import { getActionExecute } from "dashboard-runtime/actions";
 
 import { registerActionComponents } from "project-editor/flow/component";
 import {
@@ -33,38 +31,7 @@ registerActionComponents("Dashboard Specific", [
                 valueType: "any"
             }
         ],
-        execute: (context: IDashboardComponentContext) => {
-            const streamValue = context.evalProperty("stream");
-
-            if (streamValue) {
-                if (
-                    streamValue instanceof Readable ||
-                    streamValue instanceof Duplex
-                ) {
-                    context.startAsyncExecution();
-
-                    streamValue.on("data", (data: Buffer) => {
-                        context.propagateValue("data", data.toString());
-                    });
-
-                    let isDone = false;
-                    const onDone = (data: Buffer) => {
-                        if (!isDone) {
-                            isDone = true;
-                            context.propagateValueThroughSeqout();
-                            context.endAsyncExecution();
-                        }
-                    };
-
-                    streamValue.on("end", onDone);
-                    streamValue.on("close", onDone);
-                } else {
-                    //context.throwError("not a readable stream");
-                }
-            }
-
-            return undefined;
-        }
+        execute: getActionExecute("CollectStream")
     },
     {
         name: "CloseStream",
@@ -79,23 +46,7 @@ registerActionComponents("Dashboard Specific", [
                 valueType: "any"
             }
         ],
-        execute: (context: IDashboardComponentContext) => {
-            const streamValue = context.evalProperty("stream");
-
-            if (streamValue) {
-                if (
-                    streamValue instanceof Readable ||
-                    streamValue instanceof Duplex
-                ) {
-                    streamValue.destroy();
-                    context.propagateValueThroughSeqout();
-                } else {
-                    //context.throwError("not a readable stream");
-                }
-            }
-
-            return undefined;
-        }
+        execute: getActionExecute("CloseStream")
     }
 ]);
 

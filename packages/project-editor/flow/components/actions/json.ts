@@ -1,7 +1,6 @@
-import type { IDashboardComponentContext } from "eez-studio-types";
+import { getActionExecute } from "dashboard-runtime/actions";
 
 import { registerActionComponents } from "project-editor/flow/component";
-import { toJS } from "mobx";
 import { JSON_ICON } from "project-editor/ui-components/icons";
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -38,20 +37,7 @@ registerActionComponents("Dashboard Specific", [
                 valueType: "string"
             }
         ],
-        execute: (context: IDashboardComponentContext) => {
-            const value = context.evalProperty<string>("value");
-            if (value == undefined || typeof value != "string") {
-                context.throwError(`Invalid value property`);
-                return;
-            }
-
-            try {
-                context.propagateValue("result", JSON.parse(value));
-                context.propagateValueThroughSeqout();
-            } catch (err: any) {
-                context.throwError(err.toString());
-            }
-        }
+        execute: getActionExecute("JSONParse")
     },
     {
         name: "JSONStringify",
@@ -83,22 +69,6 @@ registerActionComponents("Dashboard Specific", [
             }
         ],
         bodyPropertyName: "value",
-        execute: (context: IDashboardComponentContext) => {
-            const value = context.evalProperty("value");
-            if (value == undefined) {
-                context.throwError(`Invalid value property`);
-                return;
-            }
-
-            const indentation = context.evalProperty("indentation");
-
-            try {
-                const result = JSON.stringify(toJS(value), null, indentation);
-                context.propagateValue("result", result);
-                context.propagateValueThroughSeqout();
-            } catch (err: any) {
-                context.throwError(err.toString());
-            }
-        }
+        execute: getActionExecute("JSONStringify")
     }
 ]);

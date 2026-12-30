@@ -70,9 +70,9 @@ import {
     offWasmFlowRuntimeTerminate,
     onWasmFlowRuntimeTerminate
 } from "project-editor/flow/runtime/wasm-worker";
-import { DashboardComponentContext } from "project-editor/flow/runtime/worker-dashboard-component-context";
-import type { PlotlyLineChartExecutionState } from "../widgets/dashboard/plotly";
-import type { TabulatorExecutionState } from "../widgets/dashboard/tabulator";
+import { DashboardComponentContext } from "dashboard-runtime/engine/component-context";
+import type { ChartExecutionState } from "dashboard-runtime/widgets/plotly-chart";
+import type { TabulatorExecutionState } from "dashboard-runtime/widgets/tabulator-state";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -1691,7 +1691,7 @@ export class AddToInstrumentHistoryActionComponent extends ActionComponent {
                 );
 
                 const executionState = widgetContext.getComponentExecutionState<
-                    PlotlyLineChartExecutionState | TabulatorExecutionState
+                    ChartExecutionState | TabulatorExecutionState
                 >();
 
                 if (!executionState || !executionState.getInstrumentItemData) {
