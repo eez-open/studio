@@ -1,10 +1,33 @@
 import { registerWidget } from "../registry";
+import {
+    CONTROL_TARGET,
+    LABEL_TARGET,
+    makeMarkTarget,
+    PARENT_STATES
+} from "../style-targets";
 import { RADIO_CHANGE_EVENT } from "./events";
-import { getText, isEnabled, setOpacity, setText } from "./helpers";
+import {
+    getText,
+    isEnabled,
+    setClassNames,
+    setControlClassNames,
+    setOpacity,
+    setText
+} from "./helpers";
 
 registerWidget({
     type: "RadioDashboardWidget",
     ownStyle: true,
+    styles: {
+        style: { states: PARENT_STATES },
+        controlStyle: CONTROL_TARGET,
+        markStyle: makeMarkTarget(
+            "&:where(:checked)",
+            "-4 -4 8 8",
+            color => `<circle r='2' fill='${color}'/>`
+        ),
+        labelStyle: LABEL_TARGET
+    },
 
     create(context) {
         const div = document.createElement("div");
@@ -16,7 +39,6 @@ registerWidget({
         div.appendChild(input);
 
         const labelElement = document.createElement("label");
-        labelElement.className = "form-check-label";
         labelElement.htmlFor = input.id;
         div.appendChild(labelElement);
 
@@ -42,7 +64,13 @@ registerWidget({
 
         return {
             update() {
-                div.className = `form-check ${context.getStyleClassName()}`;
+                setClassNames(div, "form-check", context.getStyleClassName());
+                setControlClassNames(input, context);
+                setClassNames(
+                    labelElement,
+                    "form-check-label",
+                    context.getStyleClassName("labelStyle")
+                );
                 input.checked = isChecked();
                 input.disabled = !isEnabled(enabled);
                 setText(labelElement, getText(label.value));

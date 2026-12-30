@@ -1,10 +1,34 @@
 import { registerWidget } from "../registry";
+import {
+    CONTROL_TARGET,
+    LABEL_TARGET,
+    makeMarkTarget,
+    PARENT_STATES
+} from "../style-targets";
 import { CHECKBOX_CHANGE_EVENT } from "./events";
-import { getText, isEnabled, setOpacity, setText } from "./helpers";
+import {
+    getText,
+    isEnabled,
+    setClassNames,
+    setControlClassNames,
+    setOpacity,
+    setText
+} from "./helpers";
 
 registerWidget({
     type: "CheckboxDashboardWidget",
     ownStyle: true,
+    styles: {
+        style: { states: PARENT_STATES },
+        controlStyle: CONTROL_TARGET,
+        markStyle: makeMarkTarget(
+            "&:where(:checked)",
+            "0 0 20 20",
+            color =>
+                `<path fill='none' stroke='${color}' stroke-linecap='round' stroke-linejoin='round' stroke-width='3' d='m6 10 3 3 6-6'/>`
+        ),
+        labelStyle: LABEL_TARGET
+    },
 
     create(context) {
         const div = document.createElement("div");
@@ -16,7 +40,6 @@ registerWidget({
         div.appendChild(input);
 
         const labelElement = document.createElement("label");
-        labelElement.className = "form-check-label";
         labelElement.htmlFor = input.id;
         div.appendChild(labelElement);
 
@@ -35,7 +58,13 @@ registerWidget({
 
         return {
             update() {
-                div.className = `form-check ${context.getStyleClassName()}`;
+                setClassNames(div, "form-check", context.getStyleClassName());
+                setControlClassNames(input, context);
+                setClassNames(
+                    labelElement,
+                    "form-check-label",
+                    context.getStyleClassName("labelStyle")
+                );
                 input.checked = !!data.value;
                 input.disabled = !isEnabled(enabled);
                 setText(labelElement, getText(label.value));

@@ -1,6 +1,6 @@
 # Standalone dashboards: design
 
-Status: draft for review, 2026-12-30. All steps (section 11) are implemented. The style properties (section 7) are still a plan.
+Status: draft for review, 2026-12-30. All steps (section 11) and the style properties (section 7) are implemented.
 
 ## 1. Goal
 
@@ -18,7 +18,8 @@ Studio uses the same dashboard runtime when it runs a dashboard, and the same wi
 | --- | --- |
 | License of the new runtime | MIT |
 | Docking layout | Not in the standalone runtime. Reported as unsupported |
-| Custom CSS | Still allowed. Later replaced by a larger set of style properties (section 7) |
+| Custom CSS | Removed, there are style properties instead (section 7). Projects are converted automatically when they are loaded, and the user is informed |
+| States of dashboard styles | In every style, also in a widget's own style (section 7.2) |
 | Instrument features | Not available standalone. Reported to the user (section 8) |
 | Instrument dashboards | They also change to the new runtime, in step 5. Studio registers the instrument widgets |
 | Icons | Font Awesome and bitmaps first |
@@ -87,9 +88,9 @@ The format is in [compiled-dashboard.ts](../../../packages/dashboard-runtime/com
 
 | Part | Content |
 | --- | --- |
-| `pages` | Pages and user widgets: flow index, size, scale to fit, class names, widgets |
+| `pages` | Pages and user widgets: flow index, size, scale to fit, class name, widgets |
 | `CompiledWidget` | Type (class name in Studio), CSS class name if the project has an older name of the type, component index, position and size, resizing, timeline, styles, names of the properties with an expression, static properties, events with a handler, children |
-| `styles` | Class names including the parent styles, conditional styles, dynamic CSS |
+| `styles` | Class name, which includes the properties of the parent styles, conditional styles, expression of the icon |
 | `themes` | For each theme: CSS rules with the colors already filled in, background color of each page, colors used outside of the CSS (Line Chart) |
 | `bitmaps` | URL of each image by name, because the flow can select a bitmap by its name |
 | `globalVariables` | Variables that are persistent or have an object type. The others are handled only by the engine |
@@ -142,7 +143,7 @@ registerWidget({
 });
 ```
 
-The view adds the outer element with `eez-widget` and the type class. It also handles position, `visible`, timeline, style classes, conditional styles and dynamic CSS, so widgets don't repeat that code.
+The view adds the outer element with `eez-widget` and the type class. It also handles position, `visible`, timeline, style classes, conditional styles and the icon of a style, so widgets don't repeat that code.
 
 **Widgets that need Studio.** EEZ Chart, Instrument Terminal, Embedded Dashboard, a container with the docking layout and the widgets from extensions are not in `dashboard-runtime`. When a dashboard runs in Studio, [studio-widget.tsx](../../../packages/project-editor/flow/runtime-viewer/studio-widget.tsx) gives the view a definition for each of them, which shows the React widget inside of the page. The children of a docking container are then also shown by React.
 
@@ -201,16 +202,11 @@ The widget classes in the project editor extend `RuntimeWidget` ([runtime-widget
 - After an error the engine is stopped. The widgets then show the last values and no longer call the engine.
 - The containers (Container, List, Grid, Select, User Widget) are small and depend on the way the page is rendered, so they have both implementations. The widgets that need Studio have only the one in React.
 
-## 6. CSS in the first version
+## 6. CSS
 
-Custom CSS must give the same result as before, so:
-
-- **The HTML structure and class names stay the same**, including Bootstrap classes such as `form-check-input` and `progress-bar`. Outer elements also keep `EezStudio_ComponentEnclosure`.
-- **Studio compiles the CSS at build time** with Emotion, the same library as in the editor, so the result is the same. The app gets plain CSS, as a list of rules. An invalid rule is skipped and doesn't affect the others.
-- **Native CSS nesting is not a replacement.** In the projects I checked, 8 contain `&: active` with a space. That is invalid CSS, but Emotion turns it into `:active`, so it works today. Nested `@keyframes` also depend on it.
-- **Dynamic CSS** is only known at runtime, so `@emotion/css` (MIT, without React) is also a dependency of the runtime, loaded only when a project uses `dynamicCSS`.
-- **Specificity stays the same**: the class is repeated 4 times for styles and 5 times for dynamic CSS.
-- **Class names** use the style index instead of `_transientId`.
+- **Studio makes the CSS from the style properties** ([dashboard-css.ts](../../../packages/project-editor/features/style/dashboard-css.ts)), the same for the editor and for the build. The app gets plain CSS, as a list of rules for each theme. An invalid rule is skipped and doesn't affect the others.
+- **One class for each style.** It also has the properties of the parent styles. A style without any property has no class.
+- **Specificity**: the class is repeated 4 times, so that a style has priority over the default CSS of the widget and over Bootstrap. Each state adds 2, in the order of their priority, and a conditional style adds 1.
 - **Default widget CSS** is moved from `project-editor.less` to `styles/widgets.css` in the runtime, and Studio imports it from there. `styles/app.css` repeats the general rules of Studio that change how a page looks, such as the colors of Bootstrap.
 - **Icon fonts**: Font Awesome is in Studio's stylesheets and projects depend on it. It is copied into the app only if used.
 
@@ -220,7 +216,7 @@ Custom CSS must give the same result as before, so:
 
 I checked 34 different dashboard projects: the Uvitron app and those in the example, template, test and extension folders. 18 of them use custom CSS, in 198 styles.
 
-| Used for | Found | Today's property |
+| Used for | Found | Property before |
 | --- | --- | --- |
 | Icon in front of the text (`&:before` with `content`) | 123 of 198 styles have nothing else. All in the Uvitron project | none |
 | Hover | 13 projects | none |
@@ -233,47 +229,84 @@ I checked 34 different dashboard projects: the Uvitron app and those in the exam
 | Slider track and thumb, number input arrows | 1 project | none |
 | Own animation | 1 project | `blink`, fixed at 1 s |
 
-Two things follow. **Icons and states cover most of it**, and the remaining list is short. The sample is small and one project dominates it, so the list should also be checked against other users' projects.
+Two things follow. **Icons and states cover most of it**, and the remaining list is short. The sample is small and one project dominates it, so other users' projects can have CSS that is not in this list.
 
-### 7.2 Proposed properties
+### 7.2 The properties
 
-**States.** Hover, pressed, focused, disabled and checked. Each state can change any property below. EEZ-GUI styles already have states and the editor for them (`state`, `childStyles`), so the dashboard should use the same model. `activeColor`, `focusColor` and similar old properties are migrated to states, and `disabledStyle` stays.
+They are defined in [dashboard-style.tsx](../../../packages/project-editor/features/style/dashboard-style.tsx), the class of the styles in dashboard projects. EEZ-GUI projects keep their own class.
+
+**States.** Hover, pressed, focused, disabled and checked. Each state can change any property below.
+
+- **Every dashboard style can have states**, a project style and also a widget's own style. EEZ-GUI projects are different: there a state is a separate project style that uses its base style.
+- **They are saved inside the style**, in a list `states`. Each item has the name of the state and only the properties it changes. The items are objects like the style itself, so references to colors and bitmaps, undo and checks work the same way.
+- **A state has priority over the normal look**, also when the state comes from the base style and the normal look from the widget. If more states are active, the order is checked, hover, focused, pressed, disabled, and the last one wins. For the same state, the widget's own value wins over its base style.
+- **Editor**: the state is selected above the style properties. A property that the state doesn't change shows the inherited value. The page editor and the preview of a project style show the selected state.
+- **Old properties**: `activeColor`, `activeBackgroundColor`, `focusColor` and `focusBackgroundColor` are now states of the same style. `disabledStyle` stays.
 
 | Group | Properties |
 | --- | --- |
-| **Icon** | Icon (from icon font or bitmap, may be an expression), position (left, right, top, bottom), size, gap, color |
-| **Text** | Existing font properties, plus letter spacing, line height, transform, decoration, wrap, ellipsis, shadow |
+| **Text** | Font properties, color, alignment, letter and word spacing, line height, transform, decoration, shadow, white space, ellipsis, direction |
+| **Icon** | Icon (a character of the icon font, a bitmap or an expression), position (left, right, top, bottom), size, width, margin for each side, color, font, weight |
 | **Background** | Color, gradient, image, image size, position and repeat |
-| **Border** | Width, color and style for each side; radius for each corner; focus ring |
-| **Shadow** | Offset X and Y, blur, spread, color, inner. Same names as in EEZ-GUI |
-| **Layout** | Padding for each side, alignment, overflow X and Y |
-| **Effects** | Opacity, scale, rotate, move X and Y, cursor |
-| **Animation** | Transition time, blink with period and steepness, pulse, rotate |
+| **Border** | Size, style and color for each side; radius for each corner; box shadow; focus ring |
+| **Layout** | Padding and margin for each side, overflow X and Y. Only for the parts: width, height, image fit |
+| **Effects** | Opacity, move X and Y, scale, rotate, mouse cursor, text selection, ignore the mouse |
+| **Animation** | Transition time; blink with period and steepness, pulse, rotate |
 
-**Parts.** Some widgets consist of several elements, which one style cannot describe. They get named parts, each with its own style:
+A text or box shadow is saved as one text in the CSS format, because there can be more than one. The editor shows the values of each shadow separately.
+
+**Parts.** Some widgets consist of several elements, which one style cannot describe. They have named parts, each with its own style. A part is a style property of the widget, as `disabledStyle` is, so it can also have states. It is saved only if something is changed. A part has a size too, for example the thumb of a slider:
 
 | Widget | Parts |
 | --- | --- |
 | Slider | track, filled track, thumb |
 | Progress | track, bar |
-| Switch, Checkbox, Radio | control, mark, label |
+| Checkbox, Radio | control, mark, label |
+| Switch | control, mark |
 | Dropdown | field, arrow |
-| Text and number input | field, placeholder, arrows |
+| Text Input | field, placeholder |
+| Number Input | arrows |
+| Bitmap | image |
 | Tabulator | header, row, alternate row, selected row, cell |
 | Terminal | text, background, cursor |
+| Spinner | ring, moving part |
 
-Parts also remove the dependency on the HTML structure, because Studio generates the selectors.
+The runtime lists the parts of each widget with their selectors, the selectors of their states and the properties they can have ([style-targets.ts](../../../packages/dashboard-runtime/style-targets.ts)). Studio makes the CSS from that, so a project doesn't depend on the HTML of the widgets. An arrow of a dropdown, the arrows of a number input, and the control of a checkbox or a radio button are drawn by the browser. When their part has a style, they are drawn by the runtime.
 
-**Dynamic CSS** is used 3 times, all in the Uvitron project. Conditional styles cover two of those, and an icon given by an expression covers the third.
+**Conditional styles** have priority over the widget's own style, as dynamic CSS had. Before it was the opposite, so a conditional style couldn't change a property that the widget sets itself. In the checked projects only 4 widgets had conditional styles, and none of them looks different.
 
-### 7.3 Moving away from custom CSS
+### 7.3 Custom CSS is removed
 
-1. Add states and icons, then the other groups, then parts.
-2. When a project is opened, offer to convert CSS that matches a property exactly. Anything not recognized stays as custom CSS.
-3. Show the remaining custom CSS in the checks as information, so you can see what is still missing.
-4. When little is left, hide custom CSS in new projects. Existing projects keep working.
+The properties `css` and `dynamicCSS` no longer exist. A project that has them is converted automatically when it is loaded, and the user is informed.
 
-This work is independent of the standalone app. The new properties generate CSS at build time, so the runtime does not change except for icons and parts.
+**Conversion** ([css-converter.ts](../../../packages/project-editor/features/style/css-converter.ts))
+
+- It is done on the JSON of the project before the objects are created. So it also works for imported projects and for dashboards in instrument extensions. A style pasted from an older Studio is converted too.
+- The CSS of a style becomes properties and states of the same style, or styles of the parts of the widget. The four old color properties become states.
+- An SVG image in the CSS becomes a bitmap of the project.
+- Dynamic CSS of the form `condition ? "css" : "css"` becomes a conditional style, for which a project style is added. If it selects an icon, it becomes the expression of the icon.
+- CSS that is not valid or had no effect, such as an unknown property, is dropped.
+- The file is not changed until the user saves the project. The project is marked as modified.
+
+**Informing the user**
+
+- When the project is opened in the editor, a message tells how many styles were converted, and that an older Studio will not show them after the project is saved.
+- The message opens a list with the CSS before and the properties after for each style. What could not be converted, or was dropped, is at the top.
+- CSS that could not be converted has no effect any more, but its text is not lost. It stays in the style, and Checks shows a warning until the user deletes the text.
+- There is no message for a project that is only run or imported, because its file is not saved.
+
+**Result.** I converted 43 dashboard projects: the ones from section 7.1 and copies or variants of some of them. 28 of them had styles to convert, 402 in total. The old and the new build were then compared:
+
+- **CSS that is left**: only 2 styles have some, `z-index` in `ulx3s_ate` and an own animation in the Uvitron app.
+- **Look**: position, size and all the relevant computed styles of the elements on 158 pages, also when hovered, pressed, focused and disabled. Except the differences below, only `z-index` in `ulx3s_ate` is different, and there it has no visible effect.
+- **Running**: the projects were run in both builds, except the two biggest. The pages are the same, except for animations and random content.
+- **Exported Uvitron app**: run with the simulators of both devices. The screenshots are the same.
+
+**Known differences**
+
+- In the Uvitron projects, `small_icon_button` and `small_button_svg` had a pressed look also while disabled. Because of the order of the states they no longer have it.
+- An own `@keyframes blinker` changed the timing of the blinking. The text "in Progress" in the Uvitron projects has it, and it is reported as not converted. The period and the steepness of the blinking are now properties.
+- Not supported: `z-index`, media queries, repeating gradients, a second icon in the same widget, and a scale before a move in the same `transform`.
 
 ## 8. Unsupported features
 
@@ -317,7 +350,7 @@ my-dashboard/
 
 Then `npm install`, `npm start` to run it and `npm run dist` to make the installer.
 
-- **Dependencies** come from `requires`: for example Modbus adds `jsmodbus`, and SerialConnection adds `serialport`. Each dashboard also needs `tslib` and `fast-deep-equal`, and dynamic CSS needs `@emotion/css`. Their names are listed in `eezStudio.dependencies` in `package.json`, so the export can remove them later without touching the packages added by the user.
+- **Dependencies** come from `requires`: for example Modbus adds `jsmodbus`, and SerialConnection adds `serialport`. Each dashboard also needs `tslib` and `fast-deep-equal`. Their names are listed in `eezStudio.dependencies` in `package.json`, so the export can remove them later without touching the packages added by the user.
 - **The export folder** can have other files, so it can also be the folder of the project file. electron-builder packs only `src/`, `generated/`, the icon and the npm packages. The first export is refused if `package.json`, `generated/`, `src/main.js`, `src/index.html` or `electron-builder.yml` already exists, because `generated/` is deleted at each export and the others would be used as they are.
 - **Project settings**: export folder, application ID, version, copyright, window size, full screen and single instance are in the Build settings. Title, icon, author and description already exist in the General settings. If a setting is not entered, the value in `package.json` stays.
 - **Settings and persistent variables** are saved in `settings.json` in Electron's `userData` folder, in the same format as in Studio. The position of the window is in `window-state.json`.
@@ -364,13 +397,13 @@ All actions except the instrument ones were moved in step 3, because they are in
 
 **Comparison test.** From step 1, each project was opened in both renderers with the same variable values, and the HTML structure, the position and the computed style of each element were compared. This was the main protection for users' custom CSS.
 
-The style properties in section 7 are independent of these steps.
+The style properties in section 7 are independent of these steps. They were checked with the same kind of test, before and after the conversion.
 
 ## 12. Risks
 
 | Risk | Response |
 | --- | --- |
-| Custom CSS looks different | Same HTML and class names; comparison test |
+| Projects of other users have CSS that can't be converted (section 7.3) | Most of the checked styles are in two projects, so little is known about others. The text of such CSS stays in the project and Checks shows it, so that users can report it |
 | A JSON change does not update the widget | JSON revision number; test with Plotly and Tabulator |
 | The containers have two implementations (section 5.7) | A change must be made in both; compare the Run and the Debug mode |
 | Input fields behave differently (focus, cursor, typing) | The behavior is copied; test by hand |

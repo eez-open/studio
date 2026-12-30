@@ -1,10 +1,20 @@
 import { registerWidget } from "../registry";
+import { CONTROL_TARGET, makeMarkTarget, PARENT_STATES } from "../style-targets";
 import { CHECKBOX_CHANGE_EVENT } from "./events";
-import { isEnabled, setOpacity } from "./helpers";
+import { isEnabled, setClassNames, setOpacity } from "./helpers";
 
 registerWidget({
     type: "SwitchDashboardWidget",
     ownStyle: true,
+    styles: {
+        style: { states: PARENT_STATES },
+        controlStyle: CONTROL_TARGET,
+        markStyle: makeMarkTarget(
+            "&",
+            "-4 -4 8 8",
+            color => `<circle r='3' fill='${color}'/>`
+        )
+    },
 
     create(context) {
         const div = document.createElement("div");
@@ -12,7 +22,6 @@ registerWidget({
 
         const input = document.createElement("input");
         input.type = "checkbox";
-        input.className = "form-check-input";
         input.role = "switch";
         div.appendChild(input);
 
@@ -30,7 +39,17 @@ registerWidget({
 
         return {
             update() {
-                div.className = `form-check form-switch ${context.getStyleClassName()}`;
+                setClassNames(
+                    div,
+                    "form-check form-switch",
+                    context.getStyleClassName()
+                );
+                setClassNames(
+                    input,
+                    "form-check-input",
+                    context.getStyleClassName("controlStyle"),
+                    context.getStyleClassName("markStyle")
+                );
                 input.checked = !!data.value;
                 input.disabled = !isEnabled(enabled);
             },

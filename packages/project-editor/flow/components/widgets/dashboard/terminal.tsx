@@ -1,3 +1,5 @@
+import { makeObservable, observable } from "mobx";
+
 import type { ValueType } from "eez-studio-types";
 
 import {
@@ -12,7 +14,11 @@ import {
     makeDataPropertyInfo,
     makeStylePropertyInfo
 } from "project-editor/flow/component";
-import { RuntimeWidget } from "project-editor/flow/components/widgets/dashboard/runtime-widget";
+import {
+    makePartStylePropertyInfo,
+    RuntimeWidget
+} from "project-editor/flow/components/widgets/dashboard/runtime-widget";
+import type { Style } from "project-editor/features/style/style";
 import { registerSystemStructure } from "project-editor/features/variable/value-type";
 import { TERMINAL_WIDGET_ICON } from "project-editor/ui-components/icons";
 
@@ -34,11 +40,28 @@ export class TerminalWidget extends RuntimeWidget {
 
         properties: [
             makeDataPropertyInfo("data", {}, "string"),
-            makeStylePropertyInfo("style", "Default style")
+            makeStylePropertyInfo("style", "Default style"),
+            makePartStylePropertyInfo("textStyle"),
+            makePartStylePropertyInfo("backgroundStyle"),
+            makePartStylePropertyInfo("cursorStyle")
         ],
 
         icon: TERMINAL_WIDGET_ICON
     });
+
+    textStyle?: Style;
+    backgroundStyle?: Style;
+    cursorStyle?: Style;
+
+    override makeEditable() {
+        super.makeEditable();
+
+        makeObservable(this, {
+            textStyle: observable,
+            backgroundStyle: observable,
+            cursorStyle: observable
+        });
+    }
 
     getInputs() {
         return [

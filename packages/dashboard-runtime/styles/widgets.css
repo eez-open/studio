@@ -151,3 +151,77 @@
 .EezStudio_Tabulator .tabulator-tableholder * {
     user-select: text;
 }
+
+/* Parts of the widgets that have a style. Until then the browser draws the
+   controls. */
+
+.EezStudio_FlowCanvasContainer
+    .EezStudio_ComponentEnclosure
+    > .form-check:not(.form-switch)
+    > .form-check-input {
+    float: none;
+    margin: 0;
+}
+
+.EezStudio_FlowCanvasContainer input.eez-custom-slider {
+    appearance: none;
+    background-color: transparent;
+}
+
+.EezStudio_FlowCanvasContainer
+    input.eez-custom-slider::-webkit-slider-runnable-track {
+    --eez-filled-track-end: calc(
+        var(--eez-thumb-width, 18px) / 2 + (100% - var(--eez-thumb-width, 18px)) *
+            var(--eez-filled-track, 0)
+    );
+
+    box-sizing: border-box;
+    height: 6px;
+    border-radius: 3px;
+    background-color: #d1d5db;
+    background-image: linear-gradient(
+        to right,
+        var(--eez-filled-track-color, transparent) var(--eez-filled-track-end),
+        transparent var(--eez-filled-track-end)
+    );
+}
+
+.EezStudio_FlowCanvasContainer
+    input.eez-custom-slider:dir(rtl)::-webkit-slider-runnable-track {
+    background-image: linear-gradient(
+        to left,
+        var(--eez-filled-track-color, transparent) var(--eez-filled-track-end),
+        transparent var(--eez-filled-track-end)
+    );
+}
+
+.EezStudio_FlowCanvasContainer input.eez-custom-slider::-webkit-slider-thumb {
+    appearance: none;
+    box-sizing: border-box;
+    width: 18px;
+    height: 18px;
+    /* in the middle of the track */
+    margin-top: calc(
+        (var(--eez-track-height, 6px) - var(--eez-thumb-height, 18px)) / 2
+    );
+    border-radius: 50%;
+    background-color: #2b5ce6;
+}
+
+.EezStudio_Tabulator.tabulator .tabulator-header {
+    background-color: var(--eez-table-header-color, #e6e6e6);
+}
+
+/* Animations of the styles */
+
+@keyframes eez-pulse {
+    50% {
+        scale: 1.08;
+    }
+}
+
+@keyframes eez-rotate {
+    to {
+        rotate: 360deg;
+    }
+}

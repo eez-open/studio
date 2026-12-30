@@ -1552,6 +1552,9 @@ export const ResolvePasteConflictsDialog = observer(
                                                 ? "Flow Fragment"
                                                 : pasteObject.isLocalVariable
                                                 ? "Local Variable"
+                                                : object instanceof
+                                                  ProjectEditor.StyleClass
+                                                ? "Style"
                                                 : getClass(object).name;
 
                                             return (

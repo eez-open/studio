@@ -29,7 +29,7 @@ License: MIT, see LICENSE.TXT. Code from other projects is listed in THIRD-PARTY
 
 1. Only relative imports. Nothing is imported from the other packages, Studio imports from this one. Check it with `npx tsc -p packages/dashboard-runtime`, which doesn't see the other packages.
 2. A large library is loaded with `require` when it is used for the first time, only in the file that needs it. It is also listed in `dependencies` of the widget, action or object type. If the library has its own CSS, list the file in `styleSheets` of the widget. The export adds it to the application, and in Studio it must be imported in `eez-studio-ui/_stylesheets/app.less`.
-3. The HTML elements and the class names of a widget are the same as in the Studio editor, because the projects contain CSS that depends on them.
+3. The parts of a widget that can have a style are listed in `styles` of its definition, with the selectors of the parts and of their states ([style-targets.ts](style-targets.ts)). Studio makes the CSS from the properties of the styles with these selectors, so they must be changed together with the HTML elements and the class names of the widget.
 
 ## New widget
 

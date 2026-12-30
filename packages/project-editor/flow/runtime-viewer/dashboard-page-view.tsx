@@ -50,24 +50,13 @@ export const DashboardPageView = observer(
 
         render() {
             // update when the size is changed
-            const { projectStore, viewState } = this.props.flowContext;
+            const { viewState } = this.props.flowContext;
             const { clientRect } = viewState.transform;
             clientRect.width;
             clientRect.height;
 
             return (
-                <>
-                    {
-                        // for the widgets rendered by React (studio-widget.tsx)
-                        projectStore.openProjectsManager.styles.map(style =>
-                            style.render()
-                        )
-                    }
-                    <div
-                        ref={this.divRef}
-                        style={{ position: "absolute" }}
-                    ></div>
-                </>
+                <div ref={this.divRef} style={{ position: "absolute" }}></div>
             );
         }
     }

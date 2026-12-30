@@ -141,6 +141,7 @@ import type {
 } from "project-editor/features/variable/variable";
 
 import type { Style } from "project-editor/features/style/style";
+import type { DashboardStyle } from "project-editor/features/style/dashboard-style";
 import type { evalProperty } from "project-editor/flow/helper";
 import type { migrateLvglVersion } from "project-editor/lvgl/migrate";
 import type { FlowTabState } from "project-editor/flow/flow-tab-state";
@@ -211,6 +212,7 @@ export interface IProjectEditor {
     ScpiSubsystemClass: typeof ScpiSubsystem;
     StyleClass: typeof Style;
     LiteStyleClass: typeof LiteStyle;
+    DashboardStyleClass: typeof DashboardStyle;
     BitmapClass: typeof Bitmap;
     FontClass: typeof Font;
     ColorClass: typeof Color;

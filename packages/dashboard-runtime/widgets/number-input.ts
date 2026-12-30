@@ -1,10 +1,30 @@
 import { registerWidget } from "../registry";
+import { INPUT_STATES } from "../style-targets";
 import { SLIDER_CHANGE_EVENT } from "./events";
 import { createFocusState, enableFocus } from "./focus";
+import { setClassNames } from "./helpers";
 
 registerWidget({
     type: "NumberInputDashboardWidget",
     ownStyle: true,
+    styles: {
+        style: { states: INPUT_STATES, isText: true },
+        arrowsStyle: {
+            selector: "&::-webkit-inner-spin-button",
+            states: INPUT_STATES,
+            properties: ["opacity", "width", "height", "margin", "cursor"],
+            // Shown by the browser only while the mouse is over the field, if
+            // there is no opacity. Without the width there are no arrows.
+            getCSS: ({ opacity, width, height, margin, cursor }) => ({
+                appearance: width && parseFloat(width) == 0 ? "none" : undefined,
+                opacity,
+                width,
+                height,
+                margin,
+                cursor
+            })
+        }
+    },
     staticProperties: ["disableDefaultTabHandling"],
 
     create(context) {
@@ -54,12 +74,15 @@ registerWidget({
                 const shownValue = enteredText ?? flowValue;
                 const isInvalid = !isValid(parseFloat(shownValue));
 
-                input.className = context.getStyleClassName();
-                input.classList.toggle(
-                    "eez-studio-disable-default-tab-handling",
-                    !!context.widget.properties.disableDefaultTabHandling
+                setClassNames(
+                    input,
+                    context.getStyleClassName(),
+                    context.getStyleClassName("arrowsStyle"),
+                    context.widget.properties.disableDefaultTabHandling
+                        ? "eez-studio-disable-default-tab-handling"
+                        : "",
+                    isInvalid ? "eez-number-input-invalid" : ""
                 );
-                input.classList.toggle("eez-number-input-invalid", isInvalid);
 
                 input.min = min.value ?? 0;
                 input.max = max.value ?? 100;

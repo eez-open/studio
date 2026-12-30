@@ -53,54 +53,28 @@ import { showGenericDialog } from "eez-studio-ui/generic-dialog";
 import {
     getAllProjectsWithThemes,
     getThemedColor,
-    ITheme,
-    Theme
+    ITheme
 } from "project-editor/features/style/theme";
 import type { Font } from "project-editor/features/font/font";
 import type { StyleVariant } from "project-editor/project/project";
 import {
     Project,
     findFont,
-    findStyle,
-    findBitmap
+    findStyle
 } from "project-editor/project/project";
 import { ProjectEditor } from "project-editor/project-editor-interface";
 
 import type { ProjectEditorFeature } from "project-editor/store/features";
-import {
-    makeExpressionProperty,
-    type Widget
-} from "project-editor/flow/component";
+import { makeExpressionProperty } from "project-editor/flow/component";
 import { checkExpression } from "project-editor/flow/expression";
-import type { IFlowContext } from "project-editor/flow/flow-interfaces";
 import { ColorFormat } from "./color-format";
 import { StyleSectionUI, STYLE_SECTIONS } from "./StyleSectionsUI";
 import type { IMenuItem } from "project-editor/core/menu";
 
 ////////////////////////////////////////////////////////////////////////////////
 
-const propertyMenu = (props: PropertyProps): IMenuItem[] => {
-    let menuItems: IMenuItem[] = [];
-
-    if (isDashboardProject(props.objects[0])) {
-        const cssAttributeName = props.propertyInfo.cssAttributeName;
-        if (cssAttributeName) {
-            menuItems.push({
-                label: "Help",
-                click: () => {
-                    openCssHelpPage(cssAttributeName);
-                }
-            });
-        }
-    }
-
-    return menuItems;
-};
-
-const backgroundColorPropertyMenu = (props: PropertyProps): IMenuItem[] => {
-    let menuItems: IMenuItem[] = [];
-
-    menuItems.push({
+const backgroundColorPropertyMenu = (props: PropertyProps): IMenuItem[] => [
+    {
         label: "Transparent",
         click: () => {
             props.objects.forEach(object =>
@@ -109,23 +83,12 @@ const backgroundColorPropertyMenu = (props: PropertyProps): IMenuItem[] => {
                 })
             );
         }
-    });
-
-    if (isDashboardProject(props.objects[0])) {
-        menuItems.push({
-            label: "Help",
-            click: () => {
-                openCssHelpPage("background-color");
-            }
-        });
     }
-
-    return menuItems;
-};
+];
 
 ////////////////////////////////////////////////////////////////////////////////
 
-const conditionalStyleConditionProperty = makeExpressionProperty(
+export const conditionalStyleConditionProperty = makeExpressionProperty(
     {
         name: "condition",
         type: PropertyType.MultilineText
@@ -409,7 +372,7 @@ function styleNameUnique(
     };
 }
 
-const nameProperty: PropertyInfo = {
+export const nameProperty: PropertyInfo = {
     name: "name",
     type: PropertyType.String,
     unique: (
@@ -426,15 +389,38 @@ const nameProperty: PropertyInfo = {
     disabled: isWidgetParentOfStyle
 };
 
-const descriptionProperty: PropertyInfo = {
+export const descriptionProperty: PropertyInfo = {
     name: "description",
     type: PropertyType.MultilineText,
     disabled: isWidgetParentOfStyle
 };
 
+// name of a project style made from the properties of a widget style
+export async function showNewStyleDialog(
+    projectStore: ProjectStore
+): Promise<string> {
+    const result = await showGenericDialog({
+        dialogDefinition: {
+            title: "New Style",
+            fields: [
+                {
+                    name: "name",
+                    type: "string",
+                    validators: [
+                        validators.required,
+                        validators.unique({}, projectStore.project.allStyles)
+                    ]
+                }
+            ]
+        },
+        values: {}
+    });
+    return result.values.name;
+}
+
 // In EEZ-GUI v3 projects the project styles are complete and don't inherit:
 // only a widget style and a state style (its base style) use another style.
-const useStyleProperty: PropertyInfo = {
+export const useStyleProperty: PropertyInfo = {
     name: "useStyle",
     displayName: (style: Style) =>
         style.state || style.variant ? "Base style" : "Use style",
@@ -470,25 +456,7 @@ const useStyleProperty: PropertyInfo = {
                 menuItems.push({
                     label: "Create New Style",
                     click: () => {
-                        return showGenericDialog({
-                            dialogDefinition: {
-                                title: "New Style",
-                                fields: [
-                                    {
-                                        name: "name",
-                                        type: "string",
-                                        validators: [
-                                            validators.required,
-                                            validators.unique(
-                                                {},
-                                                projectStore.project.allStyles
-                                            )
-                                        ]
-                                    }
-                                ]
-                            },
-                            values: {}
-                        }).then(result => {
+                        return showNewStyleDialog(projectStore).then(name => {
                             projectStore.undoManager.setCombineCommands(true);
 
                                 const stylePropertyValues: any = {};
@@ -518,9 +486,9 @@ const useStyleProperty: PropertyInfo = {
                                     undefined;
                             });
 
-                            stylePropertyValues.name = result.values.name;
+                            stylePropertyValues.name = name;
 
-                            objectPropertyValues.useStyle = result.values.name;
+                            objectPropertyValues.useStyle = name;
 
                             projectStore.addObject(
                                 projectStore.project.styles,
@@ -611,98 +579,6 @@ const fontProperty: PropertyInfo = {
     disabled: isDashboardProject
 };
 
-const fontFamilyProperty: PropertyInfo = {
-    name: "fontFamily",
-    type: PropertyType.String,
-    defaultValue: undefined,
-    inheritable: true,
-    disabled: isNotDashboardProject,
-    cssAttributeName: "font-family",
-    propertyMenu
-};
-
-const fontSizeProperty: PropertyInfo = {
-    name: "fontSize",
-    type: PropertyType.String,
-    defaultValue: undefined,
-    inheritable: true,
-    disabled: isNotDashboardProject,
-    cssAttributeName: "font-size",
-    propertyMenu
-};
-
-const fontWeightProperty: PropertyInfo = {
-    name: "fontWeight",
-    type: PropertyType.Enum,
-    enumItems: [
-        {
-            id: "normal"
-        },
-        {
-            id: "bold"
-        },
-        {
-            id: "lighter"
-        },
-        {
-            id: "bolder"
-        },
-        {
-            id: "100"
-        },
-        {
-            id: "200"
-        },
-        {
-            id: "300"
-        },
-        {
-            id: "400"
-        },
-        {
-            id: "500"
-        },
-        {
-            id: "600"
-        },
-        {
-            id: "700"
-        },
-        {
-            id: "800"
-        },
-        {
-            id: "900"
-        }
-    ],
-    defaultValue: undefined,
-    inheritable: true,
-    disabled: isNotDashboardProject,
-    cssAttributeName: "font-weight",
-    propertyMenu
-};
-
-const fontStyleProperty: PropertyInfo = {
-    name: "fontStyle",
-    type: PropertyType.Enum,
-    enumItems: [
-        {
-            id: "normal"
-        },
-        {
-            id: "italic"
-        },
-        {
-            id: "oblique"
-        }
-    ],
-    defaultValue: undefined,
-    inheritable: true,
-    disabled: isNotDashboardProject,
-    cssAttributeName: "font-style",
-    propertyMenu
-};
-
 const alignHorizontalProperty: PropertyInfo = {
     name: "alignHorizontal",
     shownInOtherPropertyGridRow: isInStyleSection,
@@ -741,39 +617,13 @@ const alignVerticalProperty: PropertyInfo = {
     inheritable: true
 };
 
-const directionProperty: PropertyInfo = {
-    name: "direction",
-    type: PropertyType.Enum,
-    enumItems: [
-        {
-            id: "ltr"
-        },
-        {
-            id: "rtl"
-        },
-        {
-            id: "initial"
-        },
-        {
-            id: "inherit"
-        }
-    ],
-    defaultValue: undefined,
-    inheritable: true,
-    disabled: isNotDashboardProject,
-    cssAttributeName: "direction",
-    propertyMenu
-};
-
 const colorProperty: PropertyInfo = {
     name: "color",
     shownInOtherPropertyGridRow: isInStyleSection,
     type: PropertyType.ThemedColor,
     referencedObjectCollectionPath: "colors",
     defaultValue: "#ffffff",
-    inheritable: true,
-    cssAttributeName: "color",
-    propertyMenu
+    inheritable: true
 };
 
 const backgroundColorProperty: PropertyInfo = {
@@ -783,7 +633,6 @@ const backgroundColorProperty: PropertyInfo = {
     referencedObjectCollectionPath: "colors",
     defaultValue: "#000000",
     inheritable: true,
-    cssAttributeName: "background-color",
     propertyMenu: backgroundColorPropertyMenu
 };
 
@@ -792,8 +641,7 @@ const backgroundImageProperty: PropertyInfo = {
     shownInOtherPropertyGridRow: isInStyleSection,
     type: PropertyType.ObjectReference,
     referencedObjectCollectionPath: "bitmaps",
-    inheritable: true,
-    propertyMenu
+    inheritable: true
 };
 
 const activeColorProperty: PropertyInfo = {
@@ -802,8 +650,6 @@ const activeColorProperty: PropertyInfo = {
     referencedObjectCollectionPath: "colors",
     defaultValue: "#000000",
     inheritable: true,
-    cssAttributeName: "color",
-    propertyMenu,
     disabled: isNotOldStateColorStyle
 };
 
@@ -815,7 +661,6 @@ const activeBackgroundColorProperty: PropertyInfo = {
     defaultValue: "#ffffff",
     inheritable: true,
     disabled: isNotOldStateColorStyle,
-    cssAttributeName: "background-color",
     propertyMenu: backgroundColorPropertyMenu
 };
 
@@ -825,8 +670,6 @@ const focusColorProperty: PropertyInfo = {
     referencedObjectCollectionPath: "colors",
     defaultValue: "#ffffff",
     inheritable: true,
-    cssAttributeName: "color",
-    propertyMenu,
     disabled: isNotOldStateColorStyle
 };
 
@@ -837,7 +680,6 @@ const focusBackgroundColorProperty: PropertyInfo = {
     referencedObjectCollectionPath: "colors",
     defaultValue: "#000000",
     inheritable: true,
-    cssAttributeName: "background-color",
     propertyMenu: backgroundColorPropertyMenu,
     disabled: isNotOldStateColorStyle
 };
@@ -847,9 +689,7 @@ const borderSizeProperty: PropertyInfo = {
     shownInOtherPropertyGridRow: isInStyleSection,
     type: PropertyType.String,
     defaultValue: "0",
-    inheritable: true,
-    cssAttributeName: "border-width",
-    propertyMenu
+    inheritable: true
 };
 
 const borderRadiusProperty: PropertyInfo = {
@@ -857,9 +697,7 @@ const borderRadiusProperty: PropertyInfo = {
     shownInOtherPropertyGridRow: isInStyleSection,
     type: PropertyType.String,
     defaultValue: "0",
-    inheritable: true,
-    cssAttributeName: "border-radius",
-    propertyMenu
+    inheritable: true
 };
 
 const borderColorProperty: PropertyInfo = {
@@ -868,51 +706,7 @@ const borderColorProperty: PropertyInfo = {
     type: PropertyType.ThemedColor,
     referencedObjectCollectionPath: "colors",
     defaultValue: "#000000",
-    inheritable: true,
-    cssAttributeName: "border-color",
-    propertyMenu
-};
-
-const borderStyleProperty: PropertyInfo = {
-    name: "borderStyle",
-    type: PropertyType.Enum,
-    enumItems: [
-        {
-            id: "dotted"
-        },
-        {
-            id: "dashed"
-        },
-        {
-            id: "solid"
-        },
-        {
-            id: "double"
-        },
-        {
-            id: "groove"
-        },
-        {
-            id: "ridge"
-        },
-        {
-            id: "inset"
-        },
-        {
-            id: "outset"
-        },
-        {
-            id: "none"
-        },
-        {
-            id: "hidden"
-        }
-    ],
-    defaultValue: undefined,
-    inheritable: true,
-    cssAttributeName: "border-style",
-    propertyMenu,
-    disabled: isNotDashboardProject
+    inheritable: true
 };
 
 const paddingProperty: PropertyInfo = {
@@ -920,8 +714,6 @@ const paddingProperty: PropertyInfo = {
     shownInOtherPropertyGridRow: isInStyleSection,
     type: PropertyType.String,
     defaultValue: "0",
-    cssAttributeName: "padding",
-    propertyMenu,
     inheritable: true
 };
 
@@ -930,19 +722,7 @@ const opacityProperty: PropertyInfo = {
     shownInOtherPropertyGridRow: isInStyleSection,
     type: PropertyType.Number,
     defaultValue: "255",
-    cssAttributeName: "opacity",
-    propertyMenu,
     inheritable: true
-};
-
-const boxShadowProperty: PropertyInfo = {
-    name: "boxShadow",
-    type: PropertyType.String,
-    defaultValue: undefined,
-    inheritable: true,
-    cssAttributeName: "box-shadow",
-    propertyMenu,
-    disabled: isNotDashboardProject
 };
 
 const blinkProperty: PropertyInfo = {
@@ -960,8 +740,8 @@ function isNotEezGuiStyle(object: IEezObject) {
     return !isEezGuiProject(object);
 }
 
-// The active and focus colors are in the dashboard projects (the EEZ-GUI
-// projects have the pressed and focused state styles).
+// The active and focus colors are replaced with the states: in EEZ-GUI projects
+// with the pressed and focused state styles, see convertEezGuiStateLooksJs.
 function isNotOldStateColorStyle(object: IEezObject) {
     return isEezGuiProject(object);
 }
@@ -1081,7 +861,6 @@ const focusRingColorProperty: PropertyInfo = {
     referencedObjectCollectionPath: "colors",
     defaultValue: "transparent",
     inheritable: true,
-    propertyMenu,
     disabled: isNotEezGuiStyle
 };
 
@@ -1133,7 +912,6 @@ const shadowColorProperty: PropertyInfo = {
     referencedObjectCollectionPath: "colors",
     defaultValue: "transparent",
     inheritable: true,
-    propertyMenu,
     disabled: isNotEezGuiStyle
 };
 
@@ -1156,43 +934,6 @@ const NUMBER_PROPERTY_RANGES: {
     { name: "shadowSpread", label: "Shadow spread", min: -128, max: 127, integer: true }
 ];
 
-const cssProperty: PropertyInfo = {
-    name: "css",
-    displayName: "Additional CSS",
-    type: PropertyType.CSS,
-    cssAttributeName: "css",
-    nonInheritable: true,
-    propertyMenu,
-    disabled: isNotDashboardProject
-};
-
-export const dynamicCssProperty = makeExpressionProperty(
-    {
-        name: "dynamicCSS",
-        displayName: "Dynamic CSS",
-        type: PropertyType.MultilineText,
-        disabled: (object: IEezObject, propertyInfo: PropertyInfo) => {
-            if (isNotDashboardProject(object)) {
-                return true;
-            }
-            if (!ProjectEditor.getComponent(object)) {
-                return true;
-            }
-            return false;
-        }
-    },
-    "string"
-);
-
-const cssPreviewProperty: PropertyInfo = {
-    name: "cssPreview",
-    displayName: "CSS preview",
-    type: PropertyType.CSS,
-    disabled: isNotDashboardProject,
-    readOnlyInPropertyGrid: true,
-    computed: true
-};
-
 const alwaysBuildProperty: PropertyInfo = {
     name: "alwaysBuild",
     displayName: "Always add to the generated code",
@@ -1203,7 +944,7 @@ const alwaysBuildProperty: PropertyInfo = {
         isWidgetParentOfStyle(style) || isDashboardProject(style)
 };
 
-const tagsProperty: PropertyInfo = {
+export const tagsProperty: PropertyInfo = {
     ...makeTagsProperty(),
     // widget style is not listed in the Project Explorer
     hideInPropertyGrid: isWidgetParentOfStyle
@@ -1220,13 +961,8 @@ const properties = [
     ...styleSectionProperties,
     conditionalStylesProperty,
     fontProperty,
-    fontFamilyProperty,
-    fontSizeProperty,
-    fontWeightProperty,
-    fontStyleProperty,
     alignHorizontalProperty,
     alignVerticalProperty,
-    directionProperty,
     colorProperty,
     backgroundColorProperty,
     backgroundImageProperty,
@@ -1237,10 +973,8 @@ const properties = [
     borderSizeProperty,
     borderRadiusProperty,
     borderColorProperty,
-    borderStyleProperty,
     paddingProperty,
     opacityProperty,
-    boxShadowProperty,
     blinkProperty,
     letterSpacingProperty,
     lineHeightProperty,
@@ -1253,9 +987,6 @@ const properties = [
     shadowBlurProperty,
     shadowSpreadProperty,
     shadowColorProperty,
-    cssProperty,
-    dynamicCssProperty,
-    cssPreviewProperty,
     alwaysBuildProperty
 ];
 
@@ -1265,8 +996,6 @@ for (const property of properties) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-
-let nextTransientId = 0;
 
 export class Style extends EezObject {
     id: number | undefined;
@@ -1281,13 +1010,8 @@ export class Style extends EezObject {
     alwaysBuild: boolean;
 
     font?: string;
-    fontFamily?: string;
-    fontSize?: string;
-    fontWeight?: string;
-    fontStyle?: string;
     alignHorizontal?: string;
     alignVertical?: string;
-    direction?: string;
     color?: string;
     backgroundColor?: string;
     backgroundImage?: string;
@@ -1298,27 +1022,20 @@ export class Style extends EezObject {
     borderSize?: string;
     borderRadius?: string;
     borderColor?: string;
-    borderStyle?: string;
     padding?: string;
     opacity: number;
-    boxShadow?: string;
     blink?: boolean;
-    letterSpacing?: number;
-    lineHeight?: number;
+    letterSpacing?: number | string;
+    lineHeight?: number | string;
     ellipsis?: boolean;
-    focusRingWidth?: number;
-    focusRingOffset?: number;
+    focusRingWidth?: number | string;
+    focusRingOffset?: number | string;
     focusRingColor?: string;
     shadowOffsetX?: number;
     shadowOffsetY?: number;
     shadowBlur?: number;
     shadowSpread?: number;
     shadowColor?: string;
-
-    css?: string;
-    dynamicCSS?: string;
-
-    _transientId: number;
 
     // a style of a state built from the state child styles (see StateStyle)
     isStateStyle = false;
@@ -1334,15 +1051,9 @@ export class Style extends EezObject {
     constructor() {
         super();
 
-        this._transientId = nextTransientId++;
-
         makeObservable(this, {
             fontName: computed,
             fontObject: computed,
-            fontFamilyProperty: computed,
-            fontSizeProperty: computed,
-            fontWeightProperty: computed,
-            fontStyleProperty: computed,
 
             borderSizeProperty: keepAliveComputed(),
 
@@ -1355,8 +1066,6 @@ export class Style extends EezObject {
             alignHorizontalProperty: keepAliveComputed(),
 
             alignVerticalProperty: keepAliveComputed(),
-
-            directionProperty: keepAliveComputed(),
 
             colorProperty: keepAliveComputed(),
 
@@ -1390,15 +1099,11 @@ export class Style extends EezObject {
 
             borderColor16: keepAliveComputed(),
 
-            borderStyleProperty: keepAliveComputed(),
-
             paddingProperty: keepAliveComputed(),
 
             paddingRect: keepAliveComputed(),
 
             opacityProperty: keepAliveComputed(),
-
-            boxShadowProperty: keepAliveComputed(),
 
             blinkProperty: keepAliveComputed(),
 
@@ -1419,12 +1124,7 @@ export class Style extends EezObject {
             stateKey: keepAliveComputed(),
             variantDeltas: keepAliveComputed(),
             variantKey: keepAliveComputed(),
-            compareKey: keepAliveComputed(),
-
-            cssDeclarations: computed,
-            cssPreview: computed,
-            classNames: computed,
-            dynamicCSS: observable
+            compareKey: keepAliveComputed()
         });
     }
 
@@ -1443,13 +1143,8 @@ export class Style extends EezObject {
             childStyles: observable,
             alwaysBuild: observable,
             font: observable,
-            fontFamily: observable,
-            fontSize: observable,
-            fontWeight: observable,
-            fontStyle: observable,
             alignHorizontal: observable,
             alignVertical: observable,
-            direction: observable,
             color: observable,
             backgroundColor: observable,
             backgroundImage: observable,
@@ -1460,10 +1155,8 @@ export class Style extends EezObject {
             borderSize: observable,
             borderRadius: observable,
             borderColor: observable,
-            borderStyle: observable,
             padding: observable,
             opacity: observable,
-            boxShadow: observable,
             blink: observable,
             letterSpacing: observable,
             lineHeight: observable,
@@ -1475,8 +1168,7 @@ export class Style extends EezObject {
             shadowOffsetY: observable,
             shadowBlur: observable,
             shadowSpread: observable,
-            shadowColor: observable,
-            css: observable
+            shadowColor: observable
         });
     }
 
@@ -1490,13 +1182,17 @@ export class Style extends EezObject {
                 hideInPropertyGrid: true
             }
         ],
-        // eez-gui-lite projects have their own style class
-        // (eez-gui-lite/style.tsx)
-        getClass: (projectStore: ProjectStore) =>
-            getSerializationOrStoreProject(projectStore)?.projectTypeTraits
-                .isEezGuiLite
+        // eez-gui-lite projects (eez-gui-lite/style.tsx) and dashboard projects
+        // (dashboard-style.tsx) have their own style class
+        getClass: (projectStore: ProjectStore) => {
+            const traits =
+                getSerializationOrStoreProject(projectStore)?.projectTypeTraits;
+            return traits?.isEezGuiLite
                 ? ProjectEditor.LiteStyleClass
-                : Style,
+                : traits?.isDashboard
+                ? ProjectEditor.DashboardStyleClass
+                : Style;
+        },
         beforeLoadHook(object: Style, jsObject: any) {
             if (
                 jsObject.paddingHorizontal !== undefined ||
@@ -1680,188 +1376,147 @@ export class Style extends EezObject {
                 checkFlatStyle(style, messages);
             }
 
-            if (projectStore.projectTypeTraits.isDashboard) {
-                if (
-                    style.useStyle &&
-                    !findStyle(projectStore.project, style.useStyle)
-                ) {
-                    messages.push(propertyNotFoundMessage(style, "useStyle"));
-                }
+            ProjectEditor.checkAssetId(
+                projectStore,
+                "allStyles",
+                style,
+                messages
+            );
 
-                if (style.dynamicCSS) {
-                    const widget = ProjectEditor.getWidget(style);
-                    if (widget) {
-                        try {
-                            checkExpression(widget, style.dynamicCSS);
-                        } catch (err) {
-                            messages.push(
-                                new Message(
-                                    MessageType.ERROR,
-                                    `Invalid Dynamic CSS expression: ${err}`,
-                                    getChildOfObject(style, "dynamicCSS")
-                                )
-                            );
-                        }
-                    }
-                }
-
-                // TODO
+            if (
+                style.useStyle &&
+                !findStyle(projectStore.project, style.useStyle)
+            ) {
+                messages.push(propertyNotFoundMessage(style, "useStyle"));
             } else {
-                ProjectEditor.checkAssetId(
-                    projectStore,
-                    "allStyles",
-                    style,
-                    messages
-                );
-
-                if (
-                    style.useStyle &&
-                    !findStyle(projectStore.project, style.useStyle)
-                ) {
-                    messages.push(propertyNotFoundMessage(style, "useStyle"));
-                } else {
-                    if (!style.fontName) {
-                        if (!isStyleWithoutFont(style)) {
-                            messages.push(propertyNotSetMessage(style, "font"));
-                        }
-                    } else if (!style.fontObject) {
-                        messages.push(propertyNotFoundMessage(style, "font"));
+                if (!style.fontName) {
+                    if (!isStyleWithoutFont(style)) {
+                        messages.push(propertyNotSetMessage(style, "font"));
                     }
-
-                    let borderSizeError = Style.getRect(
-                        style.borderSizeProperty
-                    ).error;
-                    if (borderSizeError) {
-                        messages.push(
-                            new Message(
-                                MessageType.ERROR,
-                                `"Border size": ${borderSizeError}.`,
-                                getChildOfObject(style, "borderSize")
-                            )
-                        );
-                    }
-
-                    let borderRadiusError = Style.getRect(
-                        style.borderRadiusProperty
-                    ).error;
-                    if (borderRadiusError) {
-                        messages.push(
-                            new Message(
-                                MessageType.ERROR,
-                                `"Border radius": ${borderRadiusError}.`,
-                                getChildOfObject(style, "borderRadius")
-                            )
-                        );
-                    }
-
-                    let alignHorizontal = style.alignHorizontalProperty;
-                    if (
-                        alignHorizontal &&
-                        alignHorizontal != "left" &&
-                        alignHorizontal != "center" &&
-                        alignHorizontal != "right"
-                    ) {
-                        messages.push(
-                            propertyInvalidValueMessage(
-                                style,
-                                "alignHorizontal"
-                            )
-                        );
-                    }
-
-                    let alignVertical = style.alignVerticalProperty;
-                    if (
-                        alignVertical &&
-                        alignVertical != "top" &&
-                        alignVertical != "center" &&
-                        alignVertical != "bottom"
-                    ) {
-                        messages.push(
-                            propertyInvalidValueMessage(style, "alignVertical")
-                        );
-                    }
-
-                    let direction = style.directionProperty;
-                    if (
-                        direction &&
-                        direction != "ltr" &&
-                        direction != "rtl" &&
-                        direction != "initial" &&
-                        direction != "inherit"
-                    ) {
-                        messages.push(
-                            propertyInvalidValueMessage(style, "direction")
-                        );
-                    }
-
-                    if (isNaN(style.color16)) {
-                        messages.push(
-                            propertyInvalidValueMessage(style, "color")
-                        );
-                    }
-
-                    if (isNaN(style.backgroundColor16)) {
-                        messages.push(
-                            propertyInvalidValueMessage(
-                                style,
-                                "backgroundColor"
-                            )
-                        );
-                    }
-
-                    if (isNaN(style.activeColor16)) {
-                        messages.push(
-                            propertyInvalidValueMessage(
-                                style,
-                                "activeColor"
-                            )
-                        );
-                    }
-
-                    if (isNaN(style.activeBackgroundColor16)) {
-                        messages.push(
-                            propertyInvalidValueMessage(
-                                style,
-                                "activeBackgroundColor"
-                            )
-                        );
-                    }
-
-                    if (isNaN(style.focusColor16)) {
-                        messages.push(
-                            propertyInvalidValueMessage(style, "focusColor")
-                        );
-                    }
-
-                    if (isNaN(style.focusBackgroundColor16)) {
-                        messages.push(
-                            propertyInvalidValueMessage(
-                                style,
-                                "focusBackgroundColor"
-                            )
-                        );
-                    }
-
-                    if (isNaN(style.borderColor16)) {
-                        messages.push(
-                            propertyInvalidValueMessage(style, "borderColor")
-                        );
-                    }
-
-                    let paddingError = Style.getRect(
-                        style.paddingProperty
-                    ).error;
-                    if (paddingError) {
-                        messages.push(
-                            new Message(
-                                MessageType.ERROR,
-                                `"Padding": ${paddingError}.`,
-                                getChildOfObject(style, "padding")
-                            )
-                        );
-                    }
-
+                } else if (!style.fontObject) {
+                    messages.push(propertyNotFoundMessage(style, "font"));
                 }
+
+                let borderSizeError = Style.getRect(
+                    style.borderSizeProperty
+                ).error;
+                if (borderSizeError) {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            `"Border size": ${borderSizeError}.`,
+                            getChildOfObject(style, "borderSize")
+                        )
+                    );
+                }
+
+                let borderRadiusError = Style.getRect(
+                    style.borderRadiusProperty
+                ).error;
+                if (borderRadiusError) {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            `"Border radius": ${borderRadiusError}.`,
+                            getChildOfObject(style, "borderRadius")
+                        )
+                    );
+                }
+
+                let alignHorizontal = style.alignHorizontalProperty;
+                if (
+                    alignHorizontal &&
+                    alignHorizontal != "left" &&
+                    alignHorizontal != "center" &&
+                    alignHorizontal != "right"
+                ) {
+                    messages.push(
+                        propertyInvalidValueMessage(
+                            style,
+                            "alignHorizontal"
+                        )
+                    );
+                }
+
+                let alignVertical = style.alignVerticalProperty;
+                if (
+                    alignVertical &&
+                    alignVertical != "top" &&
+                    alignVertical != "center" &&
+                    alignVertical != "bottom"
+                ) {
+                    messages.push(
+                        propertyInvalidValueMessage(style, "alignVertical")
+                    );
+                }
+
+                if (isNaN(style.color16)) {
+                    messages.push(
+                        propertyInvalidValueMessage(style, "color")
+                    );
+                }
+
+                if (isNaN(style.backgroundColor16)) {
+                    messages.push(
+                        propertyInvalidValueMessage(
+                            style,
+                            "backgroundColor"
+                        )
+                    );
+                }
+
+                if (isNaN(style.activeColor16)) {
+                    messages.push(
+                        propertyInvalidValueMessage(
+                            style,
+                            "activeColor"
+                        )
+                    );
+                }
+
+                if (isNaN(style.activeBackgroundColor16)) {
+                    messages.push(
+                        propertyInvalidValueMessage(
+                            style,
+                            "activeBackgroundColor"
+                        )
+                    );
+                }
+
+                if (isNaN(style.focusColor16)) {
+                    messages.push(
+                        propertyInvalidValueMessage(style, "focusColor")
+                    );
+                }
+
+                if (isNaN(style.focusBackgroundColor16)) {
+                    messages.push(
+                        propertyInvalidValueMessage(
+                            style,
+                            "focusBackgroundColor"
+                        )
+                    );
+                }
+
+                if (isNaN(style.borderColor16)) {
+                    messages.push(
+                        propertyInvalidValueMessage(style, "borderColor")
+                    );
+                }
+
+                let paddingError = Style.getRect(
+                    style.paddingProperty
+                ).error;
+                if (paddingError) {
+                    messages.push(
+                        new Message(
+                            MessageType.ERROR,
+                            `"Padding": ${paddingError}.`,
+                            getChildOfObject(style, "padding")
+                        )
+                    );
+                }
+
             }
         },
         showTreeCollapseIcon: "has-children",
@@ -1913,22 +1568,6 @@ export class Style extends EezObject {
         }
 
         return undefined;
-    }
-
-    get fontFamilyProperty(): string {
-        return getStyleProperty(this, "fontFamily");
-    }
-
-    get fontSizeProperty(): string {
-        return getStyleProperty(this, "fontSize");
-    }
-
-    get fontWeightProperty(): string {
-        return getStyleProperty(this, "fontWeight");
-    }
-
-    get fontStyleProperty(): string {
-        return getStyleProperty(this, "fontStyle");
     }
 
     static getRect(value: string) {
@@ -2222,10 +1861,6 @@ export class Style extends EezObject {
         return getStyleProperty(this, "alignVertical");
     }
 
-    get directionProperty(): string {
-        return getStyleProperty(this, "direction");
-    }
-
     getColorStyleProperty(propertyName: string) {
         const color = getStyleProperty(this, propertyName);
         if (color == undefined || color == "transparent" || color == "rgba(0, 0, 0, 0)") {
@@ -2313,10 +1948,6 @@ export class Style extends EezObject {
         return strToColor16(this.borderColorProperty);
     }
 
-    get borderStyleProperty(): string {
-        return getStyleProperty(this, "borderStyle");
-    }
-
     get paddingProperty(): string {
         return getStyleProperty(this, "padding");
     }
@@ -2331,10 +1962,6 @@ export class Style extends EezObject {
             return 255;
         }
         return opacity;
-    }
-
-    get boxShadowProperty(): number {
-        return getStyleProperty(this, "boxShadow");
     }
 
     get blinkProperty(): number {
@@ -2608,13 +2235,8 @@ export class Style extends EezObject {
     get compareKey(): string {
         return [
             this.fontName,
-            this.fontFamilyProperty,
-            this.fontSizeProperty,
-            this.fontWeightProperty,
-            this.fontStyleProperty,
             this.alignHorizontalProperty,
             this.alignVerticalProperty,
-            this.directionProperty,
             this.colorProperty,
             this.backgroundColorProperty,
             this.backgroundImageProperty,
@@ -2625,10 +2247,8 @@ export class Style extends EezObject {
             this.borderSizeProperty,
             this.borderRadiusProperty,
             this.borderColorsProperty,
-            this.borderStyleProperty,
             this.paddingProperty,
             this.opacityProperty,
-            this.boxShadowProperty,
             this.blinkProperty,
             this.letterSpacingProperty,
             this.lineHeightProperty,
@@ -2652,348 +2272,6 @@ export class Style extends EezObject {
             this.compareKey === otherStyle.compareKey &&
             // the states of a state style are not used
             (this.isStateStyle || this.stateKey === otherStyle.stateKey)
-        );
-    }
-
-    get cssDeclarations() {
-        return this.getCssDeclarations();
-    }
-
-    // with the colors of the given theme or, if it is not given, of the
-    // selected theme
-    getCssDeclarations(theme?: Theme) {
-        const projectStore = getProjectStore(this);
-
-        const getColor = (color: string | undefined) =>
-            color && getThemedColor(projectStore, color, theme).colorValue;
-
-        let spec = [
-            {
-                selector: "",
-                attrs: [
-                    ["direction", this.direction],
-                    ["font-family", this.fontFamily],
-                    ["font-weight", this.fontWeight],
-                    ["font-style", this.fontStyle],
-                    ["color", getColor(this.color)],
-                    ["background-color", getColor(this.backgroundColor)],
-                    ["border-color", getColor(this.borderColor)],
-                    ["border-style", this.borderStyle],
-                    ["box-shadow", this.boxShadow]
-                ]
-            },
-            {
-                selector: ":active",
-                attrs: [
-                    ["color", getColor(this.activeColor)],
-                    ["background-color", getColor(this.activeBackgroundColor)]
-                ]
-            },
-            {
-                selector: ":focus",
-                attrs: [
-                    ["color", getColor(this.focusColor)],
-                    ["background-color", getColor(this.focusBackgroundColor)]
-                ]
-            }
-        ];
-
-        function appendPx(value: string | undefined) {
-            if (!value) {
-                return undefined;
-            }
-
-            let result: number | string = Number.parseInt(value);
-            if (isNaN(result)) {
-                result = value;
-            } else {
-                if (result.toString() == value) {
-                    result = value + "px";
-                } else {
-                    result = value;
-                }
-            }
-
-            return result;
-        }
-
-        function addNumberStyle(attr: string, value: string | undefined) {
-            const modValue = appendPx(value);
-            if (modValue != undefined) {
-                spec[0].attrs.push([attr, modValue]);
-            }
-        }
-
-        addNumberStyle("font-size", this.fontSize);
-        addNumberStyle("border-width", this.borderSize);
-
-        if (this.borderRadius) {
-            const value = this.borderRadius
-                .split("/")
-                .map(part =>
-                    part
-                        .split(/\s+/)
-                        .map(value => appendPx(value))
-                        .join(" ")
-                )
-                .join(" / ");
-
-            spec[0].attrs.push(["border-radius", value]);
-        }
-
-        if (this.padding) {
-            const values = this.padding
-                .split(/\s+/)
-                .map(value => appendPx(value))
-                .join(" ");
-
-            spec[0].attrs.push(["padding", values]);
-        }
-
-        if (
-            this.alignHorizontal != undefined ||
-            this.alignVertical != undefined
-        ) {
-            spec[0].attrs.push(["display", "flex"]);
-
-            spec[0].attrs.push([
-                "justify-content",
-                this.alignHorizontal == "left"
-                    ? "flex-start"
-                    : this.alignHorizontal == "right"
-                    ? "flex-end"
-                    : "center"
-            ]);
-
-            spec[0].attrs.push([
-                "align-items",
-                this.alignVertical == "top"
-                    ? "flex-start"
-                    : this.alignVertical == "bottom"
-                    ? "flex-end"
-                    : "center"
-            ]);
-        }
-
-        if (!isNaN(this.opacity)) {
-            spec[0].attrs.push(["opacity", this.opacity.toString()]);
-        }
-
-        if (this.blink) {
-            spec[0].attrs.push(["animation", "blinker 1s linear infinite"]);
-        }
-
-        if (this.backgroundImageProperty) {
-            const project = ProjectEditor.getProject(this);
-            const bitmap = findBitmap(project, this.backgroundImageProperty);
-            if (bitmap) {
-                spec[0].attrs.push([
-                    "background-image",
-                    `url(${bitmap.imageSrc})`
-                ]);
-                spec[0].attrs.push(["background-repeat", `no-repeat`]);
-            }
-        }
-
-        spec.forEach(value => {
-            value.attrs = value.attrs.filter(attr => !!attr[1]);
-        });
-
-        spec = spec.filter(value => value.attrs.length > 0);
-
-        let declarations = "";
-
-        spec.forEach(value => {
-            const attrs = value.attrs.map(attr => `${attr[0]}: ${attr[1]};`);
-
-            if (declarations) {
-                declarations += "\n";
-            }
-
-            if (value.selector) {
-                declarations += `&${value.selector} {\n\t${attrs.join(
-                    "\n\t"
-                )}\n}`;
-            } else {
-                declarations += attrs.join("\n");
-            }
-        });
-
-        if (this.blink) {
-            declarations +=
-                "\n@keyframes blinker {\n\t50% {\n\t\topacity: 0;\n\t}\n}";
-        }
-
-        if (this.css) {
-            if (declarations) {
-                declarations += "\n";
-            }
-            declarations += this.css;
-        }
-
-        return declarations;
-    }
-
-    get cssPreview() {
-        const project = ProjectEditor.getProject(this);
-        if (!project.projectTypeTraits.isDashboard) {
-            return "";
-        }
-
-        function getCssPreview(style: Style, visited: Style[]): string {
-            if (visited.indexOf(style) != -1) {
-                return "";
-            }
-            visited.push(style);
-
-            let cssPreview = "";
-
-            if (style.parentStyle) {
-                const parentCssPreview = getCssPreview(
-                    style.parentStyle,
-                    visited
-                );
-                if (parentCssPreview) {
-                    if (cssPreview) {
-                        cssPreview += "\n";
-                    }
-                    cssPreview += parentCssPreview;
-                }
-            }
-
-            if (style.cssDeclarations) {
-                if (cssPreview) {
-                    cssPreview += "\n";
-                }
-                if (style.name) {
-                    cssPreview += `/* ${style.name} */\n`;
-                } else {
-                    cssPreview += `/* inline style */\n`;
-                }
-                cssPreview += style.cssDeclarations;
-            }
-
-            return cssPreview;
-        }
-
-        return getCssPreview(this, []);
-    }
-
-    get globalClassName() {
-        return "eez-project-style-" + this.name + "-" + this._transientId;
-    }
-
-    get classNames(): string[] {
-        function getClassNames(style: Style, visited: Style[]): string[] {
-            const classNames = [];
-
-            if (visited.indexOf(style) == -1) {
-                visited.push(style);
-
-                if (style.parentStyle) {
-                    classNames.push(
-                        ...getClassNames(style.parentStyle, visited)
-                    );
-                }
-
-                if (style.cssDeclarations) {
-                    classNames.push(style.globalClassName);
-                }
-            }
-
-            return classNames;
-        }
-
-        if (!isDashboardProject(this)) {
-            return [];
-        }
-
-        return getClassNames(this, []);
-    }
-
-    getConditionalClassNames(flowContext: IFlowContext): string[] {
-        const classNames: string[] = [];
-
-        if (this.conditionalStyles) {
-            const widget = ProjectEditor.getWidget(this);
-            if (widget) {
-                this.conditionalStyles.forEach((conditionalStyle, index) => {
-                    let condition =
-                        ProjectEditor.evalProperty(
-                            flowContext,
-                            widget,
-                            `${getKey(this)}.${
-                                conditionalStylesProperty.name
-                            }[${index}].${
-                                conditionalStyleConditionProperty.name
-                            }`
-                        ) ?? false;
-
-                    if (condition) {
-                        const style = findStyle(
-                            flowContext.projectStore.project,
-                            conditionalStyle.style
-                        );
-
-                        if (style) {
-                            classNames.push(...style.classNames);
-                        }
-                    }
-                });
-            }
-        }
-        return classNames;
-    }
-
-    getDynamicCSSClassName(flowContext: IFlowContext) {
-        if (this.dynamicCSS) {
-            const widget = ProjectEditor.getWidget(this);
-            if (widget) {
-                let value = ProjectEditor.evalProperty(
-                    flowContext,
-                    widget,
-                    `${getKey(this)}.${dynamicCssProperty.name}`
-                );
-
-                if (!value) {
-                    return undefined;
-                }
-
-                const { css } =
-                    require("@emotion/css") as typeof import("@emotion/css");
-
-                return css`
-                    &&&&& {
-                        ${value}
-                    }
-                `;
-            }
-        }
-
-        return undefined;
-    }
-
-    render() {
-        if (!this.cssDeclarations) {
-            return null;
-        }
-
-        // increase specificity, so this style overrides for example:
-        // .EezStudio_FlowCanvasContainer.EezStudio_FlowEditorCanvasContainer .EezStudio_ComponentEnclosure.ButtonWidget button
-        const selector = `.${this.globalClassName}.${this.globalClassName}.${this.globalClassName}.${this.globalClassName}`;
-
-        const { Global, css } =
-            require("@emotion/react") as typeof import("@emotion/react");
-
-        return (
-            <Global
-                key={this.objID}
-                styles={css`
-                    ${selector} {
-                        ${this.cssDeclarations}
-                    }
-                `}
-            ></Global>
         );
     }
 }
@@ -3899,7 +3177,7 @@ export function flattenEezGuiStylesJs(
     projectJs.styles = styles;
 }
 
-function isWidgetParentOfStyle(object: IEezObject) {
+export function isWidgetParentOfStyle(object: IEezObject) {
     while (true) {
         if (object instanceof ProjectEditor.ComponentClass) {
             return true;
@@ -3911,7 +3189,7 @@ function isWidgetParentOfStyle(object: IEezObject) {
     }
 }
 
-function openCssHelpPage(cssAttributeName: string) {
+export function openCssHelpPage(cssAttributeName: string) {
     const { shell } = require("electron");
     shell.openExternal(
         `https://developer.mozilla.org/en-US/docs/Web/CSS/${
@@ -4059,50 +3337,6 @@ export function isStyleEmpty(style: Style | undefined) {
             propertyInfo.inheritable &&
             (style as any)[propertyInfo.name] !== undefined
     );
-}
-
-export function getAdditionalStyleFlowProperties(widget: Widget) {
-    const additionalProperties: PropertyInfo[] = [];
-
-    const classInfo = getClassInfo(widget);
-
-    for (const propertyInfo of classInfo.properties) {
-        if (
-            propertyInfo.type == PropertyType.Object &&
-            propertyInfo.typeClass == Style
-        ) {
-            const style = (widget as any)[propertyInfo.name] as Style;
-            // an optional style (e.g. the disabled style of a Button in an
-            // EEZ-GUI v3 project)
-            if (!style) {
-                continue;
-            }
-
-            if (style.conditionalStyles) {
-                for (
-                    let index = 0;
-                    index < style.conditionalStyles.length;
-                    index++
-                ) {
-                    additionalProperties.push(
-                        Object.assign({}, conditionalStyleConditionProperty, {
-                            name: `${propertyInfo.name}.${conditionalStylesProperty.name}[${index}].${conditionalStyleConditionProperty.name}`
-                        })
-                    );
-                }
-            }
-
-            if (style.dynamicCSS) {
-                additionalProperties.push(
-                    Object.assign({}, dynamicCssProperty, {
-                        name: `${propertyInfo.name}.${dynamicCssProperty.name}`
-                    })
-                );
-            }
-        }
-    }
-
-    return additionalProperties;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

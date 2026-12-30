@@ -402,10 +402,6 @@ export const ComponentEnclosure = observer(
 
             return (
                 <>
-                    {flowContext.projectStore.projectTypeTraits.isDashboard &&
-                        component instanceof ProjectEditor.WidgetClass &&
-                        component.styles.map(style => style.render())}
-
                     <div
                         ref={this.elRef}
                         data-eez-flow-object-id={dataFlowObjectId}

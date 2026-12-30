@@ -93,7 +93,6 @@ import type {
     Page
 } from "project-editor/features/page/page";
 import {
-    getAdditionalStyleFlowProperties,
     getStyleVariants,
     getVariantRulesExpression,
     isStyleEmpty,
@@ -4442,7 +4441,8 @@ export class Widget extends Component {
             return !widget.locked && !getTimelineEditorState(widget);
         },
 
-        getAdditionalFlowProperties: getAdditionalStyleFlowProperties,
+        getAdditionalFlowProperties: (widget: Widget) =>
+            ProjectEditor.DashboardStyleClass.getFlowProperties(widget),
 
         execute: (context: IDashboardComponentContext) => {
             if (context.getOutputType("@widget")) {
@@ -4751,10 +4751,6 @@ export class Widget extends Component {
 
     get styleObject() {
         return this.style;
-    }
-
-    get styles() {
-        return [this.style];
     }
 
     getOutputs(): ComponentOutput[] {
@@ -5341,9 +5337,8 @@ export class Widget extends Component {
         return classNames(
             "eez-widget",
             this.type,
-            this.style.classNames,
-            this.style.getConditionalClassNames(flowContext),
-            this.style.getDynamicCSSClassName(flowContext)
+            this.style instanceof ProjectEditor.DashboardStyleClass &&
+                this.style.getClassNames(flowContext)
         );
     }
 

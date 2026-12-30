@@ -4,7 +4,13 @@ import type * as TabulatorModule from "tabulator-tables";
 
 import { cloneJSON } from "../engine/clone-json";
 import { registerWidget } from "../registry";
+import {
+    MOUSE_STATES,
+    StyleTarget,
+    TEXT_PART_PROPERTIES
+} from "../style-targets";
 import type { Value } from "../types";
+import { createPartClassNames } from "./helpers";
 import { TabulatorExecutionState } from "./tabulator-state";
 
 const EVENTS: {
@@ -44,8 +50,40 @@ function getTabulator() {
     return require("tabulator-tables") as typeof TabulatorModule.TabulatorFull;
 }
 
+function makeRowTarget(selector: string): StyleTarget {
+    return {
+        selector: `& .tabulator-row${selector}`,
+        isItem: true,
+        states: MOUSE_STATES,
+        properties: [...TEXT_PART_PROPERTIES, "height"]
+    };
+}
+
+const PARTS: { [stylePropertyName: string]: StyleTarget } = {
+    headerStyle: {
+        selector: "& .tabulator-header .tabulator-col",
+        isItem: true,
+        isText: true,
+        states: MOUSE_STATES,
+        properties: TEXT_PART_PROPERTIES,
+        variables: { backgroundColor: "--eez-table-header-color" }
+    },
+    rowStyle: makeRowTarget(""),
+    alternateRowStyle: makeRowTarget(".tabulator-row-even"),
+    // repeated, so it has priority over the alternate row
+    selectedRowStyle: makeRowTarget(".tabulator-row.tabulator-selected"),
+    cellStyle: {
+        selector: "& .tabulator-row .tabulator-cell",
+        isItem: true,
+        isText: true,
+        states: MOUSE_STATES,
+        properties: TEXT_PART_PROPERTIES
+    }
+};
+
 registerWidget({
     type: "TabulatorWidget",
+    styles: PARTS,
     dependencies: ["luxon", "tabulator-tables"],
     styleSheets: ["tabulator-tables/dist/css/tabulator.min.css"],
 
@@ -57,6 +95,12 @@ registerWidget({
         element.className = "EezStudio_Tabulator";
         element.classList.toggle("interactive", context.isRunning);
         context.append(element);
+
+        const updatePartClassNames = createPartClassNames(
+            element,
+            context,
+            Object.keys(PARTS)
+        );
 
         const data = context.watch("data");
         const configuration = context.watch("configuration");
@@ -146,6 +190,8 @@ registerWidget({
             },
 
             update() {
+                const isLookChanged = updatePartClassNames();
+
                 // a new table loses the selection, the scroll position, ...
                 if (
                     isMounted &&
@@ -155,6 +201,9 @@ registerWidget({
                     )
                 ) {
                     createTable();
+                } else if (isLookChanged) {
+                    // the size of the rows can be different
+                    tabulator?.redraw(true);
                 }
             },
 

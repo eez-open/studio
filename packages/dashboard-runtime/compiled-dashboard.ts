@@ -5,7 +5,7 @@ import type { ValueType } from "./types";
 // the assets map. Everything is referenced by its index in the assets map.
 
 // must be increased with every change that an older runtime does not understand
-export const COMPILED_DASHBOARD_FORMAT_VERSION = 1;
+export const COMPILED_DASHBOARD_FORMAT_VERSION = 2;
 
 export interface CompiledDashboard {
     formatVersion: number;
@@ -50,7 +50,7 @@ export interface CompiledGlobalVariable {
 export interface CompiledTheme {
     name: string;
 
-    // plain CSS, without nesting
+    // made from the properties of the styles
     cssRules: string[];
 
     // by the flow index of a page
@@ -72,7 +72,7 @@ export interface CompiledPage {
     name: string;
     rect: CompiledRect;
     scaleToFit: boolean;
-    classNames: string[];
+    className: string;
     widgets: CompiledWidget[];
 }
 
@@ -90,7 +90,8 @@ export interface CompiledWidget {
     resizing?: CompiledResizing;
     timeline?: CompiledKeyframe[];
 
-    // index of the style by the name of the property: style, disabledStyle, ...
+    // Index of the style by the name of the property: style, disabledStyle, ...
+    // Without the styles that have no properties.
     styles: { [propertyName: string]: number };
 
     // properties with an expression, evaluated by the engine
@@ -107,14 +108,17 @@ export interface CompiledWidget {
 }
 
 export interface CompiledStyle {
-    // with the class names of the parent styles
-    classNames: string[];
+    // one class, also with the properties of the parent styles
+    className: string;
 
     alignHorizontal?: string;
 
-    // propertyName is a name from the assets map
-    conditionalStyles?: { propertyName: string; classNames: string[] }[];
-    dynamicCSSPropertyName?: string;
+    // Set if the icon is an expression, propertyName is a name from the assets
+    // map. The value is a text (a character from the icon font) or the name of a
+    // bitmap.
+    iconPropertyName?: string;
+
+    conditionalStyles?: { propertyName: string; className: string }[];
 }
 
 export const PIN_TO_LEFT = 1;

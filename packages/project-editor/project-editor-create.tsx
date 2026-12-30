@@ -158,6 +158,7 @@ import {
 } from "project-editor/features/variable/variable";
 
 import { Style } from "project-editor/features/style/style";
+import { DashboardStyle } from "project-editor/features/style/dashboard-style";
 import { LiteStyle } from "project-editor/eez-gui-lite/style";
 import {
     ContainerLiteWidget,
@@ -254,6 +255,7 @@ export function createProjectEditor(
         ScpiSubsystemClass: ScpiSubsystem,
         StyleClass: Style,
         LiteStyleClass: LiteStyle,
+        DashboardStyleClass: DashboardStyle,
         BitmapClass: Bitmap,
         FontClass: Font,
         ColorClass: Color,

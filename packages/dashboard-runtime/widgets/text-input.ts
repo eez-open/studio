@@ -1,10 +1,21 @@
 import { registerWidget } from "../registry";
+import {
+    FIELD_TARGET,
+    INPUT_PARENT_STATES,
+    PLACEHOLDER_TARGET
+} from "../style-targets";
 import { TEXT_INPUT_CHANGE_EVENT } from "./events";
 import { createFocusState, enableFocus } from "./focus";
+import { setClassNames } from "./helpers";
 
 registerWidget({
     type: "TextInputWidget",
     staticProperties: ["password"],
+    styles: {
+        style: { states: INPUT_PARENT_STATES },
+        fieldStyle: FIELD_TARGET,
+        placeholderStyle: PLACEHOLDER_TARGET
+    },
 
     create(context) {
         const input = document.createElement("input");
@@ -48,6 +59,12 @@ registerWidget({
 
         return {
             update() {
+                setClassNames(
+                    input,
+                    context.getStyleClassName("fieldStyle"),
+                    context.getStyleClassName("placeholderStyle")
+                );
+
                 const value = data.value ?? "";
                 if (value != lastValue) {
                     lastValue = value;

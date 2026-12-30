@@ -53,6 +53,7 @@ import {
 
 import {
     IRuntimePropertiesContext,
+    makePartStylePropertyInfo,
     RuntimeWidget
 } from "project-editor/flow/components/widgets/dashboard/runtime-widget";
 
@@ -62,7 +63,8 @@ import {
 } from "project-editor/ui-components/PropertyGrid/groups";
 import { getEditorText } from "project-editor/flow/helper";
 
-import { getStyleProperty, Style } from "project-editor/features/style/style";
+import type { Style } from "project-editor/features/style/style";
+import type { DashboardStyle } from "project-editor/features/style/dashboard-style";
 import { ProjectEditor } from "project-editor/project-editor-interface";
 import { getComponentName } from "../../components-registry";
 import { observer } from "mobx-react";
@@ -274,7 +276,9 @@ export class TextInputWidget extends RuntimeWidget {
                 type: PropertyType.Boolean,
                 propertyGridGroup: specificGroup
             },
-            makeStylePropertyInfo("style", "Default style")
+            makeStylePropertyInfo("style", "Default style"),
+            makePartStylePropertyInfo("fieldStyle"),
+            makePartStylePropertyInfo("placeholderStyle")
         ],
         defaultValue: {
             left: 0,
@@ -339,13 +343,17 @@ export class TextInputWidget extends RuntimeWidget {
     readOnly: string;
     placehoder: string;
     password: boolean;
+    fieldStyle?: Style;
+    placeholderStyle?: Style;
 
     override makeEditable() {
         super.makeEditable();
 
         makeObservable(this, {
             placehoder: observable,
-            password: observable
+            password: observable,
+            fieldStyle: observable,
+            placeholderStyle: observable
         });
     }
 }
@@ -405,7 +413,8 @@ export class NumberInputDashboardWidget extends RuntimeWidget {
                 checkboxStyleSwitch: true,
                 propertyGridGroup: specificGroup
             },
-            makeStylePropertyInfo("style", "Default style")
+            makeStylePropertyInfo("style", "Default style"),
+            makePartStylePropertyInfo("arrowsStyle")
         ],
 
         beforeLoadHook: (widget: Widget, jsObject: any, project: Project) => {
@@ -458,6 +467,7 @@ export class NumberInputDashboardWidget extends RuntimeWidget {
     max: string;
     step: string;
     disableDefaultTabHandling: boolean;
+    arrowsStyle?: Style;
 
     override makeEditable() {
         super.makeEditable();
@@ -467,7 +477,8 @@ export class NumberInputDashboardWidget extends RuntimeWidget {
             min: observable,
             max: observable,
             step: observable,
-            disableDefaultTabHandling: observable
+            disableDefaultTabHandling: observable,
+            arrowsStyle: observable
         });
     }
 
@@ -500,7 +511,10 @@ export class CheckboxDashboardWidget extends RuntimeWidget {
                 "string"
             ),
             makeDataPropertyInfo("enabled"),
-            makeStylePropertyInfo("style", "Default style")
+            makeStylePropertyInfo("style", "Default style"),
+            makePartStylePropertyInfo("controlStyle"),
+            makePartStylePropertyInfo("markStyle"),
+            makePartStylePropertyInfo("labelStyle")
         ],
         defaultValue: {
             left: 0,
@@ -530,13 +544,19 @@ export class CheckboxDashboardWidget extends RuntimeWidget {
 
     label: string;
     enabled?: string;
+    controlStyle?: Style;
+    markStyle?: Style;
+    labelStyle?: Style;
 
     override makeEditable() {
         super.makeEditable();
 
         makeObservable(this, {
             label: observable,
-            enabled: observable
+            enabled: observable,
+            controlStyle: observable,
+            markStyle: observable,
+            labelStyle: observable
         });
     }
 
@@ -593,7 +613,10 @@ export class RadioDashboardWidget extends RuntimeWidget {
             ),
             makeDataPropertyInfo("visible"),
             makeDataPropertyInfo("enabled"),
-            makeStylePropertyInfo("style", "Default style")
+            makeStylePropertyInfo("style", "Default style"),
+            makePartStylePropertyInfo("controlStyle"),
+            makePartStylePropertyInfo("markStyle"),
+            makePartStylePropertyInfo("labelStyle")
         ],
         defaultValue: {
             left: 0,
@@ -621,6 +644,9 @@ export class RadioDashboardWidget extends RuntimeWidget {
     variable: string;
     value: string;
     enabled?: string;
+    controlStyle?: Style;
+    markStyle?: Style;
+    labelStyle?: Style;
 
     override makeEditable() {
         super.makeEditable();
@@ -629,7 +655,10 @@ export class RadioDashboardWidget extends RuntimeWidget {
             label: observable,
             variable: observable,
             value: observable,
-            enabled: observable
+            enabled: observable,
+            controlStyle: observable,
+            markStyle: observable,
+            labelStyle: observable
         });
     }
 
@@ -660,7 +689,9 @@ export class SwitchDashboardWidget extends RuntimeWidget {
                 displayName: "Value"
             }),
             makeDataPropertyInfo("enabled"),
-            makeStylePropertyInfo("style", "Default style")
+            makeStylePropertyInfo("style", "Default style"),
+            makePartStylePropertyInfo("controlStyle"),
+            makePartStylePropertyInfo("markStyle")
         ],
         defaultValue: {
             left: 0,
@@ -681,12 +712,16 @@ export class SwitchDashboardWidget extends RuntimeWidget {
     });
 
     enabled?: string;
+    controlStyle?: Style;
+    markStyle?: Style;
 
     override makeEditable() {
         super.makeEditable();
 
         makeObservable(this, {
-            enabled: observable
+            enabled: observable,
+            controlStyle: observable,
+            markStyle: observable
         });
     }
 
@@ -714,7 +749,9 @@ export class DropDownListDashboardWidget extends RuntimeWidget {
             makeDataPropertyInfo("data", {}, "integer"),
             makeDataPropertyInfo("options"),
             makeDataPropertyInfo("enabled"),
-            makeStylePropertyInfo("style", "Default style")
+            makeStylePropertyInfo("style", "Default style"),
+            makePartStylePropertyInfo("fieldStyle"),
+            makePartStylePropertyInfo("arrowStyle")
         ],
 
         beforeLoadHook: (
@@ -746,12 +783,17 @@ export class DropDownListDashboardWidget extends RuntimeWidget {
         }
     });
 
+    fieldStyle?: Style;
+    arrowStyle?: Style;
+
     override makeEditable() {
         super.makeEditable();
 
         makeObservable(this, {
             options: observable,
-            enabled: observable
+            enabled: observable,
+            fieldStyle: observable,
+            arrowStyle: observable
         });
     }
 }
@@ -784,7 +826,9 @@ export class ProgressDashboardWidget extends RuntimeWidget {
                     }
                 ]
             },
-            makeStylePropertyInfo("style", "Default style")
+            makeStylePropertyInfo("style", "Default style"),
+            makePartStylePropertyInfo("trackStyle"),
+            makePartStylePropertyInfo("barStyle")
         ],
 
         beforeLoadHook: (
@@ -830,6 +874,8 @@ export class ProgressDashboardWidget extends RuntimeWidget {
     min: string;
     max: string;
     orientation: string;
+    trackStyle?: Style;
+    barStyle?: Style;
 
     override makeEditable() {
         super.makeEditable();
@@ -837,13 +883,10 @@ export class ProgressDashboardWidget extends RuntimeWidget {
         makeObservable(this, {
             min: observable,
             max: observable,
-            orientation: observable
+            orientation: observable,
+            trackStyle: observable,
+            barStyle: observable
         });
-    }
-
-    override getConvertedProperties() {
-        const { color, activeColor } = this.style;
-        return { color, activeColor };
     }
 
     // the value is 25 % in the editor
@@ -870,7 +913,11 @@ export class SpinnerWidget extends RuntimeWidget {
 
         componentPaletteGroupName: "!1Visualiser",
 
-        properties: [makeStylePropertyInfo("style", "Default style")],
+        properties: [
+            makeStylePropertyInfo("style", "Default style"),
+            makePartStylePropertyInfo("ringStyle"),
+            makePartStylePropertyInfo("movingPartStyle")
+        ],
 
         defaultValue: {
             left: 0,
@@ -894,10 +941,16 @@ export class SpinnerWidget extends RuntimeWidget {
         )
     });
 
+    ringStyle?: Style;
+    movingPartStyle?: Style;
+
     override makeEditable() {
         super.makeEditable();
 
-        makeObservable(this, {});
+        makeObservable(this, {
+            ringStyle: observable,
+            movingPartStyle: observable
+        });
     }
 }
 
@@ -988,13 +1041,13 @@ export class QRCodeDashboardWidget extends RuntimeWidget {
     });
 
     override getConvertedProperties(context: IRuntimePropertiesContext) {
+        const getColorName = (propertyName: string) =>
+            context.getColorName(
+                (this.style as DashboardStyle).findValue(propertyName)?.value
+            );
         return {
-            color: context.getColorName(
-                getStyleProperty(this.style, "color", false)
-            ),
-            backgroundColor: context.getColorName(
-                getStyleProperty(this.style, "backgroundColor", false)
-            )
+            color: getColorName("color"),
+            backgroundColor: getColorName("backgroundColor")
         };
     }
 }
@@ -1084,10 +1137,6 @@ export class ButtonDashboardWidget extends RuntimeWidget {
             enabled: observable,
             disabledStyle: observable
         });
-    }
-
-    get styles() {
-        return [this.style, this.disabledStyle];
     }
 
     override getEditorValue(flowContext: IFlowContext, propertyName: string) {
@@ -1209,7 +1258,8 @@ export class BitmapDashboardWidget extends RuntimeWidget {
                 computed: true,
                 propertyGridRowComponent: BitmapWidgetPropertyGridUI
             },
-            makeStylePropertyInfo("style", "Default style")
+            makeStylePropertyInfo("style", "Default style"),
+            makePartStylePropertyInfo("imageStyle")
         ],
 
         beforeLoadHook: (widget: Widget, jsObject: any, project: Project) => {
@@ -1365,7 +1415,10 @@ export class SliderDashboardWidget extends RuntimeWidget {
                 "double"
             ),
             makeDataPropertyInfo("enabled"),
-            makeStylePropertyInfo("style", "Default style")
+            makeStylePropertyInfo("style", "Default style"),
+            makePartStylePropertyInfo("trackStyle"),
+            makePartStylePropertyInfo("filledTrackStyle"),
+            makePartStylePropertyInfo("thumbStyle")
         ],
 
         beforeLoadHook: (widget: Widget, jsObject: any, project: Project) => {
@@ -1431,6 +1484,9 @@ export class SliderDashboardWidget extends RuntimeWidget {
     viewMin: string;
     viewMax: string;
     enabled?: string;
+    trackStyle?: Style;
+    filledTrackStyle?: Style;
+    thumbStyle?: Style;
 
     override makeEditable() {
         super.makeEditable();
@@ -1441,7 +1497,10 @@ export class SliderDashboardWidget extends RuntimeWidget {
             max: observable,
             viewMin: observable,
             viewMax: observable,
-            enabled: observable
+            enabled: observable,
+            trackStyle: observable,
+            filledTrackStyle: observable,
+            thumbStyle: observable
         });
     }
 

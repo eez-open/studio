@@ -1,5 +1,3 @@
-import createEmotion from "@emotion/css/create-instance";
-
 import type { AssetsMap } from "eez-studio-types";
 
 import {
@@ -36,10 +34,9 @@ import {
     StructureField,
     Variable
 } from "project-editor/features/variable/variable";
-import {
-    getStyleProperty,
-    Style
-} from "project-editor/features/style/style";
+import { Style } from "project-editor/features/style/style";
+import { DashboardStyle } from "project-editor/features/style/dashboard-style";
+import { setClassName } from "project-editor/features/style/dashboard-css";
 import {
     getProjectWithThemes,
     getThemedColor,
@@ -81,9 +78,12 @@ class DashboardBuild implements IRuntimePropertiesContext {
     // to use the same compiled style more than once
     private styleIndexes = new Map<string, number>();
 
-    // the named styles first, so the inline styles have priority over them
-    private cssStyles: Style[];
-    private cssClassNames = new Map<string, string>();
+    // undefined if there are no themes
+    private themes: (Theme | undefined)[];
+    // for each theme
+    private cssRules: Set<string>[];
+    // to use the same class more than once, by the rules
+    private classNames = new Map<string, string>();
 
     // by the name used in the compiled dashboard
     private bitmaps = new Map<string, Bitmap>();
@@ -102,10 +102,9 @@ class DashboardBuild implements IRuntimePropertiesContext {
         private assetsMap: AssetsMap,
         private classNamePrefix: string
     ) {
-        this.cssStyles = [];
-        projectStore.openProjectsManager.styles.forEach(style =>
-            this.addCssStyle(style)
-        );
+        const { themes } = getProjectWithThemes(projectStore);
+        this.themes = themes.length > 0 ? themes : [undefined];
+        this.cssRules = this.themes.map(() => new Set());
 
         this.addBitmaps();
     }
@@ -127,10 +126,6 @@ class DashboardBuild implements IRuntimePropertiesContext {
             this.buildPage(flow, page)
         );
 
-        const themes: (Theme | undefined)[] = getProjectWithThemes(
-            this.projectStore
-        ).themes;
-
         this.addComponents();
         this.addObjectTypes();
 
@@ -140,8 +135,8 @@ class DashboardBuild implements IRuntimePropertiesContext {
             componentTypes: this.componentTypes,
             pages,
             styles: this.styles,
-            themes: (themes.length > 0 ? themes : [undefined]).map(theme =>
-                this.buildTheme(theme, pageFlows)
+            themes: this.themes.map((theme, i) =>
+                this.buildTheme(theme, this.cssRules[i], pageFlows)
             ),
             bitmaps: Object.fromEntries(
                 [...this.bitmaps].map(([name, bitmap]) => [
@@ -228,7 +223,10 @@ class DashboardBuild implements IRuntimePropertiesContext {
             name: page.name,
             rect: getRect(page),
             scaleToFit: !!page.scaleToFit,
-            classNames: style ? this.getClassNames(style) : [],
+            className:
+                style instanceof DashboardStyle
+                    ? this.getClassName(theme => style.getRules(theme))
+                    : "",
             widgets: this.buildWidgets(
                 flow,
                 page.components.filter(
@@ -290,11 +288,12 @@ class DashboardBuild implements IRuntimePropertiesContext {
                 propertyInfo.typeClass == Style
             ) {
                 const style = getProperty(widget, propertyInfo.name);
-                if (style) {
-                    result.styles[propertyInfo.name] = this.buildStyle(
-                        propertyInfo.name,
-                        style
-                    );
+                const styleIndex =
+                    style instanceof DashboardStyle
+                        ? this.buildStyle(propertyInfo.name, style)
+                        : undefined;
+                if (styleIndex != undefined) {
+                    result.styles[propertyInfo.name] = styleIndex;
                 }
             }
         }
@@ -371,39 +370,38 @@ class DashboardBuild implements IRuntimePropertiesContext {
 
     ////////////////////////////////////////////////////////////////////////////
 
-    private buildStyle(propertyName: string, style: Style) {
-        this.addCssStyle(style);
-
+    // undefined if the style has no properties
+    private buildStyle(propertyName: string, style: DashboardStyle) {
         const result: CompiledStyle = {
-            classNames: this.getClassNames(style)
+            className: this.getClassName(theme => style.getRules(theme))
         };
 
-        if (style.alignHorizontalProperty) {
-            result.alignHorizontal = style.alignHorizontalProperty;
+        const alignHorizontal = style.findValue("alignHorizontal")?.value;
+        if (alignHorizontal) {
+            result.alignHorizontal = alignHorizontal;
         }
 
-        if (style.conditionalStyles && style.conditionalStyles.length > 0) {
-            result.conditionalStyles = style.conditionalStyles.map(
-                (conditionalStyle, i) => {
-                    const namedStyle = findStyle(
-                        this.projectStore.project,
-                        conditionalStyle.style
-                    );
-                    return {
-                        propertyName: `${propertyName}.conditionalStyles[${i}].condition`,
-                        classNames: namedStyle
-                            ? this.getClassNames(namedStyle)
-                            : []
-                    };
-                }
-            );
+        if (style.iconExpression) {
+            result.iconPropertyName = `${propertyName}.iconExpression`;
         }
 
-        if (style.dynamicCSS) {
-            result.dynamicCSSPropertyName = `${propertyName}.dynamicCSS`;
+        const conditionalStyles = style.allConditionalStyles
+            .map(({ propertyName, conditionalStyle }) => ({
+                propertyName,
+                className: this.getClassName(theme =>
+                    style.getConditionalRules(conditionalStyle.style, theme)
+                )
+            }))
+            .filter(({ className }) => className);
+        if (conditionalStyles.length > 0) {
+            result.conditionalStyles = conditionalStyles;
         }
 
         const key = JSON.stringify(result);
+        if (key == '{"className":""}') {
+            return undefined;
+        }
+
         let styleIndex = this.styleIndexes.get(key);
         if (styleIndex == undefined) {
             styleIndex = this.styles.length;
@@ -413,30 +411,32 @@ class DashboardBuild implements IRuntimePropertiesContext {
         return styleIndex;
     }
 
-    private addCssStyle(style: Style) {
-        if (
-            style.cssDeclarations &&
-            !this.cssClassNames.has(style.globalClassName)
-        ) {
-            this.cssClassNames.set(
-                style.globalClassName,
-                `${this.classNamePrefix}${this.cssStyles.length}`
-            );
-            this.cssStyles.push(style);
+    // empty if there are no rules
+    private getClassName(getRules: (theme: Theme | undefined) => string[]) {
+        const rules = this.themes.map(getRules);
+        if (rules.every(rules => rules.length == 0)) {
+            return "";
         }
-    }
 
-    // with the parent styles
-    private getClassNames(style: Style) {
-        return style.classNames.map(
-            className => this.cssClassNames.get(className)!
-        );
+        const key = JSON.stringify(rules);
+        let className = this.classNames.get(key);
+        if (className == undefined) {
+            className = `${this.classNamePrefix}${this.classNames.size}`;
+            this.classNames.set(key, className);
+            rules.forEach((rules, i) => {
+                for (const rule of setClassName(rules, className!)) {
+                    this.cssRules[i].add(rule);
+                }
+            });
+        }
+        return className;
     }
 
     ////////////////////////////////////////////////////////////////////////////
 
     private buildTheme(
         theme: Theme | undefined,
+        cssRules: Set<string>,
         pageFlows: { flow: FlowInAssetsMap; page: Page }[]
     ): CompiledTheme {
         const pageBackgroundColors: CompiledTheme["pageBackgroundColors"] = {};
@@ -445,10 +445,9 @@ class DashboardBuild implements IRuntimePropertiesContext {
                 ProjectEditor.getProject(page),
                 page.style || "default"
             );
-            // (Style.backgroundColorProperty is a color of the selected theme)
             const color =
-                pageStyle &&
-                getStyleProperty(pageStyle, "backgroundColor", false);
+                pageStyle instanceof DashboardStyle &&
+                pageStyle.findValue("backgroundColor")?.value;
             if (color) {
                 pageBackgroundColors[flow.flowIndex] = getThemedColor(
                     this.projectStore,
@@ -460,17 +459,7 @@ class DashboardBuild implements IRuntimePropertiesContext {
 
         return {
             name: theme?.name ?? "",
-            cssRules: preprocessCss(
-                this.cssStyles.map(style => {
-                    // repeated to increase the specificity, as in Style.render
-                    const selector = `.${this.cssClassNames.get(
-                        style.globalClassName
-                    )}`.repeat(4);
-                    return `${selector} {\n${style.getCssDeclarations(
-                        theme
-                    )}\n}`;
-                })
-            ),
+            cssRules: [...cssRules],
             pageBackgroundColors,
             colors: Object.fromEntries(
                 [...this.colors].map(color => [
@@ -480,30 +469,6 @@ class DashboardBuild implements IRuntimePropertiesContext {
             )
         };
     }
-}
-
-////////////////////////////////////////////////////////////////////////////////
-
-// The CSS entered in the styles is not a plain CSS (nesting, "&: active"), so it
-// must be processed by Emotion, as when the project is rendered in Studio.
-function preprocessCss(styles: string[]) {
-    const { cache } = createEmotion({ key: "eez-dashboard" });
-
-    const rules: string[] = [];
-    const sheet: any = {
-        insert: (rule: string) => rules.push(rule)
-    };
-
-    styles.forEach((style, i) =>
-        cache.insert(
-            "",
-            { name: `style${i}`, styles: style, next: undefined },
-            sheet,
-            false
-        )
-    );
-
-    return rules;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

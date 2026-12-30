@@ -68,6 +68,10 @@ import {
 } from "project-editor/features/style/theme";
 import type { Page } from "project-editor/features/page/page";
 import type { Style } from "project-editor/features/style/style";
+import {
+    type ConvertedStyle,
+    convertDashboardProjectJs
+} from "project-editor/features/style/css-converter";
 import type { Font } from "project-editor/features/font/font";
 import type { Bitmap } from "project-editor/features/bitmap/bitmap";
 import { ProjectEditor } from "project-editor/project-editor-interface";
@@ -2354,6 +2358,14 @@ function getProjectClassInfo() {
 
                     delete projectJs.settings.general.css;
                 }
+
+                if (
+                    projectJs.settings.general.projectType ==
+                    ProjectType.DASHBOARD
+                ) {
+                    project._convertedStyles =
+                        convertDashboardProjectJs(projectJs);
+                }
             }
         };
     }
@@ -2431,6 +2443,8 @@ export class Project extends EezObject {
     _isReadOnly: boolean = false;
     _isDashboardBuild: boolean = false;
     _fullyLoaded = false;
+    // when the project was loaded, see informAboutConvertedStyles
+    _convertedStyles: ConvertedStyle[] = [];
     _assets = new Assets(this);
 
     settings: Settings;

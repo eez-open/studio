@@ -37,6 +37,14 @@ const createExecutionState = (): ExecutionState => ({
 registerWidget({
     type: "LineChartWidget",
     dependencies: ["plotly.js-dist-min"],
+    styles: {
+        // drawn by plotly, see properties.markerStyle
+        markerStyle: {
+            states: {},
+            properties: ["borderColor", "borderSize", "borderStyle"],
+            getCSS: () => ({})
+        }
+    },
     // also lines, margin, backgroundColor and markerStyle, set by the build
     staticProperties: [
         "title",

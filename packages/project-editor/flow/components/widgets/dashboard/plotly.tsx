@@ -43,6 +43,7 @@ import {
     PLOTLY_ICON
 } from "project-editor/ui-components/icons";
 import type { Style } from "project-editor/features/style/style";
+import type { DashboardStyle } from "project-editor/features/style/dashboard-style";
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -707,7 +708,7 @@ export class LineChartWidget extends RuntimeWidget {
             markerStyle: {
                 color: context.getColorName(markerStyle?.borderColor),
                 width: markerStyle?.borderSize,
-                dash: markerStyle?.borderStyle
+                dash: (markerStyle as DashboardStyle)?.borderStyle
             }
         };
     }

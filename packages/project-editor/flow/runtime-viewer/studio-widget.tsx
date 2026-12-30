@@ -113,7 +113,6 @@ const StudioWidget = observer(
         // stopped, but not unmounted yet
         flowContext.projectStore.runtime != runtime ? null : (
             <>
-                {widget.styles.map(style => style.render())}
                 {widget.render(flowContext, size.width, size.height)}
             </>
         )

@@ -314,14 +314,7 @@ class StandaloneAppExport {
     }
 
     private getDependencies() {
-        const usesDynamicCSS = this.dashboard.styles.some(
-            style => style.dynamicCSSPropertyName
-        );
-        return [
-            ...BASE_DEPENDENCIES,
-            ...getDependencies(this.dashboard),
-            ...(usesDynamicCSS ? ["@emotion/css"] : [])
-        ];
+        return [...BASE_DEPENDENCIES, ...getDependencies(this.dashboard)];
     }
 
     private async writeBuilderConfig() {
@@ -724,7 +717,6 @@ files:
   - "!node_modules/csv-stringify/dist/{esm,iife,umd}"
   - "!node_modules/mqtt/dist"
   - "!node_modules/js-sdsl/dist/{esm,umd}"
-  - "!node_modules/@emotion/babel-plugin/**"
   - "!node_modules/babel-plugin-macros/**"
   - "!node_modules/@babel/{code-frame,generator,helper-module-imports,helper-string-parser,helper-validator-identifier,parser,template,traverse,types}/**"
   - "!node_modules/tabulator-tables/src"

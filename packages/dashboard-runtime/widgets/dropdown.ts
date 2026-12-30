@@ -1,9 +1,36 @@
 import { registerWidget } from "../registry";
+import {
+    FIELD_TARGET,
+    getSvgUrl,
+    INPUT_PARENT_STATES,
+    INPUT_STATES
+} from "../style-targets";
 import { DROP_DOWN_LIST_CHANGE_EVENT } from "./events";
-import { isEnabled } from "./helpers";
+import { isEnabled, setClassNames } from "./helpers";
 
 registerWidget({
     type: "DropDownListDashboardWidget",
+    styles: {
+        style: { states: INPUT_PARENT_STATES },
+        fieldStyle: FIELD_TARGET,
+        arrowStyle: {
+            states: INPUT_STATES,
+            properties: ["color", "width"],
+            // instead of the arrow drawn by the browser
+            getCSS: ({ color, width }) => ({
+                appearance: "none",
+                "background-image": getSvgUrl(
+                    "0 0 16 16",
+                    `<path fill='none' stroke='${
+                        color ?? "black"
+                    }' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='m3 5.5 5 5 5-5'/>`
+                ),
+                "background-repeat": "no-repeat",
+                "background-position": "right 8px center",
+                "background-size": width ?? "12px"
+            })
+        }
+    },
 
     create(context) {
         const select = document.createElement("select");
@@ -42,6 +69,12 @@ registerWidget({
 
         return {
             update() {
+                setClassNames(
+                    select,
+                    context.getStyleClassName("fieldStyle"),
+                    context.getStyleClassName("arrowStyle")
+                );
+
                 const values: any[] = Array.isArray(options.value)
                     ? options.value
                     : [];

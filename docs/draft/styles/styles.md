@@ -98,43 +98,51 @@ For each style definition we have the following properties:
 
 ## Dashboard project
 
-Dashbord project styles are based on CSS styles: https://developer.mozilla.org/en-US/docs/Web/CSS.
-
-For each property there is a Help link to open a coresponding CSS property help page on the mozilla web site:
-
-![Alt text](image-14.png)
+Style properties in a Dashboard project have the same meaning as the CSS properties with a similar name: https://developer.mozilla.org/en-US/docs/Web/CSS.
 
 `Use style` property is the same as in EEZ-GUI project.
 
-For the following properties, please consult CSS documentation for the meaning:
+Properties are grouped in sections:
 
-    - Font family
-    - Font weight
-    - Font style
-    - Align horizontal
-    - Align vertical
-    - Direction
-    - Color
-    - Background color
-    - Background image
-    - Active color
-    - Active back. color
-    - Focus color
-    - Focus back. color
-    - Border size
-    - Border radius
-    - Border style
-    - Padding
-    - Opacity
-    - Box shadow
+-   `Text`: font, color, alignment, letter and word spacing, line height, transform, decoration, shadow, white space, ellipsis and direction.
+-   `Icon`: only for the Button and Text widgets. Icon is a character of the icon font, a bitmap or an expression which selects one of them. Position, size, margin, color, font and weight of the icon can be set.
+-   `Background`: color, gradient and image.
+-   `Border`: size, style and color for each side, radius for each corner, box shadow and focus ring. If border style is not set then border is not displayed.
+-   `Layout`: padding and margin for each side, overflow.
+-   `Effects`: opacity, move, scale, rotate, mouse cursor, text selection and ignore mouse.
+-   `Animation`: transition time (duration of the change to another state), blink, pulse and rotate animation.
 
-Use `Blink` property to achieve widget blinking. You can check, in the `CSS preview` read only field, the generated CSS when this property is enabled:
+Size can be given as a number of pixels (for example: `12`) or as a CSS size (for example: `1.5em` or `50%`).
 
-![Alt text](image-18.png)
+### States
 
-Use `Additional CSS` property to enter any custom CSS properties.
+Style can look different when widget is in some of these states: Checked, Hover, Focused, Pressed and Disabled. Select the state above the sections and then change the properties. Only the changed properties are different in that state, all the other properties are the same as in the normal state.
 
-In CSS preview field there is a summary of the all CSS properties genereted for the style, including parent styles and local modifications (commented as `/* inline style */`).
+States can be used both in the style definition and in the locally defined style. If widget is in more than one state at the same time then the last one in the order above has precedence.
+
+### Parts
+
+Some widgets have parts, and each part has its own style. These are the same properties and states, for example the thumb of the Slider can have its own size, color and `Hover` state.
+
+| Widget          | Parts                                       |
+| --------------- | ------------------------------------------- |
+| Text Input      | Field, placeholder                          |
+| Number Input    | Arrows                                      |
+| Checkbox, Radio | Control, mark, label                        |
+| Switch          | Control, mark                               |
+| Dropdown        | Field, arrow                                |
+| Progress        | Track, bar                                  |
+| Slider          | Track, filled track, thumb                  |
+| Spinner         | Ring, moving part                           |
+| Bitmap          | Image                                       |
+| Tabulator       | Header, row, alternate row, selected row, cell |
+| Terminal        | Text, background, cursor                    |
+
+### Projects with custom CSS
+
+Older versions had `Additional CSS` and `Dynamic CSS` properties, `Active color` and `Focus color`. When such project is opened, they are automatically converted to the properties and states described above, and a message is displayed with a link to the list of all converted styles. CSS that could not be converted has no effect. It is displayed in the `Not converted CSS` property and in the Checks panel, until it is deleted.
+
+Project file is not changed until it is saved. After that, older versions of EEZ Studio will not display these styles.
 
 ## LVGL project
 

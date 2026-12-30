@@ -15,8 +15,8 @@ import { DashboardComponentContext } from "../engine/component-context";
 import { MAX_ITERATORS } from "../engine/evaluator";
 import type { FlowState } from "../engine/messages";
 import { createWasmValue } from "../engine/values";
-import { getDynamicCSSClassName } from "./dynamic-css";
 import { getWidgetEffects } from "./geometry";
+import { setStyleIcon } from "./style-icon";
 import { UserWidgetPage } from "./page-node";
 import { DashboardView, getComponentKey } from "./view";
 import { ViewGroup } from "./view-group";
@@ -293,26 +293,25 @@ export class WidgetNode implements WidgetContext, WatchOwner {
     }
 
     getStyleClassName(stylePropertyName?: string) {
-        const classNames = [
-            ...(this.getStyle(stylePropertyName)?.classNames ?? [])
-        ];
-
-        const style = this.getStyle();
-
-        for (const conditionalStyle of style?.conditionalStyles ?? []) {
-            if (this.watch(conditionalStyle.propertyName).value) {
-                classNames.push(...conditionalStyle.classNames);
-            }
+        const style = this.getStyle(stylePropertyName);
+        if (!style) {
+            return "";
         }
 
-        if (style?.dynamicCSSPropertyName) {
-            const css = this.watch(style.dynamicCSSPropertyName).value;
-            if (css) {
-                classNames.push(getDynamicCSSClassName(css));
-            }
+        if (style.iconPropertyName) {
+            setStyleIcon(
+                this.element,
+                this.watch(style.iconPropertyName).value,
+                name => this.getBitmap(name)
+            );
         }
 
-        return classNames.join(" ");
+        return [
+            style.className,
+            ...(style.conditionalStyles ?? [])
+                .filter(({ propertyName }) => this.watch(propertyName).value)
+                .map(({ className }) => className)
+        ].join(" ");
     }
 
     createChildren(

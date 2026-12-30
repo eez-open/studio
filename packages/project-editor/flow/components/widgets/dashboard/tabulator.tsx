@@ -26,6 +26,7 @@ import {
 import { IFlowContext } from "project-editor/flow/flow-interfaces";
 import {
     IRuntimePropertiesContext,
+    makePartStylePropertyInfo,
     RuntimeWidget
 } from "project-editor/flow/components/widgets/dashboard/runtime-widget";
 import { observer } from "mobx-react";
@@ -49,6 +50,7 @@ import {
     getStructureFromType
 } from "project-editor/features/variable/value-type";
 import type { IStructure } from "project-editor/features/variable/variable";
+import type { Style } from "project-editor/features/style/style";
 import { ProjectEditor } from "project-editor/project-editor-interface";
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -840,7 +842,12 @@ export class TabulatorWidget extends RuntimeWidget {
                     propertyGridGroup: specificGroup
                 },
                 "json"
-            )
+            ),
+            makePartStylePropertyInfo("headerStyle"),
+            makePartStylePropertyInfo("rowStyle"),
+            makePartStylePropertyInfo("alternateRowStyle"),
+            makePartStylePropertyInfo("selectedRowStyle"),
+            makePartStylePropertyInfo("cellStyle")
         ],
 
         defaultValue: {
@@ -923,12 +930,23 @@ export class TabulatorWidget extends RuntimeWidget {
     configuration: string;
     persistance: string;
 
+    headerStyle?: Style;
+    rowStyle?: Style;
+    alternateRowStyle?: Style;
+    selectedRowStyle?: Style;
+    cellStyle?: Style;
+
     override makeEditable() {
         super.makeEditable();
 
         makeObservable(this, {
             configuration: observable,
-            persistance: observable
+            persistance: observable,
+            headerStyle: observable,
+            rowStyle: observable,
+            alternateRowStyle: observable,
+            selectedRowStyle: observable,
+            cellStyle: observable
         });
     }
 

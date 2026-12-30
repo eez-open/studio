@@ -13,10 +13,26 @@ import {
 } from "project-editor/core/object";
 import { getCommonProperties, getNumModifications } from "project-editor/store";
 import { ProjectEditor } from "project-editor/project-editor-interface";
+import { isDashboardProject } from "project-editor/project/project-type-traits";
 import { ProjectContext } from "project-editor/project/context";
 import { computed, makeObservable, runInAction } from "mobx";
 import { PropertyGrid } from "project-editor/ui-components/PropertyGrid";
 import { isPropertyInError } from "project-editor/ui-components/PropertyGrid/utils";
+
+function getStyle(object: IEezObject, stylePropertyName: string): IEezObject {
+    const { DashboardStyleClass } = ProjectEditor;
+    return isDashboardProject(object)
+        ? // also the styles of the parts that are not set yet
+          DashboardStyleClass.getStyleForEdit(object, stylePropertyName)
+        : (object as any)[stylePropertyName];
+}
+
+// the style and its states
+function getStyleObjects(style: IEezObject) {
+    return style instanceof ProjectEditor.DashboardStyleClass
+        ? [style, ...style.states]
+        : [style];
+}
 
 export const StylePropertyUI = observer(
     class StylePropertyUI extends React.Component<PropertyProps> {
@@ -43,6 +59,7 @@ export const StylePropertyUI = observer(
                     // label style of a Text widget)
                     this.props.objects.every(
                         object =>
+                            isDashboardProject(object) ||
                             (object as any)[propertyInfo.name] !== undefined
                     )
             );
@@ -67,7 +84,11 @@ export const StylePropertyUI = observer(
                 return null;
             }
             return (
-                <div className="EezStudio_StylesDefinition">
+                <div
+                    className={classNames("EezStudio_StylesDefinition", {
+                        dashboard: isDashboardProject(this.props.objects[0])
+                    })}
+                >
                     <div>
                         <div className="EezStudio_StylesDefinition_Title">
                             <span>Part</span>
@@ -90,11 +111,11 @@ export const StylePropertyUI = observer(
                             </span>
                         </div>
                         <PropertyGrid
-                            objects={this.props.objects.map(
-                                object =>
-                                    (object as any)[
-                                        this.selectedStyleProperty.name
-                                    ]
+                            objects={this.props.objects.map(object =>
+                                getStyle(
+                                    object,
+                                    this.selectedStyleProperty.name
+                                )
                             )}
                         />
                     </div>
@@ -115,24 +136,34 @@ export const StylesDefinitionTree = observer(
         declare context: React.ContextType<typeof ProjectContext>;
 
         getStyleObjects(styleProperty: PropertyInfo): IEezObject[] {
-            return this.props.objects.map(
-                object => (object as any)[styleProperty.name]
+            return this.props.objects.map(object =>
+                getStyle(object, styleProperty.name)
             );
         }
 
         getNumModifications(styleProperty: PropertyInfo) {
-            return getNumModifications({
+            const styles = this.getStyleObjects(styleProperty);
+            let numModifications = getNumModifications({
                 ...this.props,
-                objects: this.getStyleObjects(styleProperty)
+                objects: styles
             });
+            if (styles.length == 1) {
+                for (const state of getStyleObjects(styles[0]).slice(1)) {
+                    numModifications += getNumModifications({
+                        ...this.props,
+                        objects: [state]
+                    });
+                }
+            }
+            return numModifications;
         }
 
         isPropertyInError(styleProperty: PropertyInfo) {
-            const objects = this.getStyleObjects(styleProperty);
-            const properties = getCommonProperties(objects);
-
-            return properties.find(propertyInfo =>
-                isPropertyInError(objects[0], propertyInfo)
+            return getStyleObjects(this.getStyleObjects(styleProperty)[0]).some(
+                object =>
+                    getCommonProperties([object]).some(propertyInfo =>
+                        isPropertyInError(object, propertyInfo)
+                    )
             );
         }
 

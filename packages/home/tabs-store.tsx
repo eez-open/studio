@@ -473,12 +473,17 @@ export class ProjectEditorTab implements IHomeTab {
         try {
             await loadProjectEditor();
 
-            const [{ ProjectStore }, { ProjectContext }, { ProjectEditorView }] =
-                await Promise.all([
-                    import("project-editor/store"),
-                    import("project-editor/project/context"),
-                    import("project-editor/project/ui/ProjectEditor")
-                ]);
+            const [
+                { ProjectStore },
+                { ProjectContext },
+                { ProjectEditorView },
+                { informAboutConvertedStyles }
+            ] = await Promise.all([
+                import("project-editor/store"),
+                import("project-editor/project/context"),
+                import("project-editor/project/ui/ProjectEditor"),
+                import("project-editor/features/style/ConvertedStylesDialog")
+            ]);
 
             // the tab was closed while loading
             if (this.closed) {
@@ -521,6 +526,8 @@ export class ProjectEditorTab implements IHomeTab {
             });
 
             if (!projectStore.project._isDashboardBuild && !this.runMode) {
+                this.closeConvertedStylesMessage =
+                    informAboutConvertedStyles(projectStore);
                 setTimeout(() => projectStore.startBackgroundCheck(), 0);
             } else {
                 projectStore.setRuntimeMode(false);
@@ -557,6 +564,7 @@ export class ProjectEditorTab implements IHomeTab {
     }
 
     removeListeners: (() => void) | undefined;
+    closeConvertedStylesMessage: (() => void) | undefined;
 
     set active(value: boolean) {
         if (value !== this._active) {
@@ -1000,6 +1008,7 @@ export class ProjectEditorTab implements IHomeTab {
 
             this.tabs.removeTab(this);
             this.projectStore.unmount();
+            this.closeConvertedStylesMessage?.();
             runInAction(() => {
                 this.projectStore = undefined;
             });
@@ -1033,6 +1042,7 @@ export class ProjectEditorTab implements IHomeTab {
         }
 
         this.projectStore.unmount();
+        this.closeConvertedStylesMessage?.();
 
         if (this.removeListeners) {
             this.removeListeners();

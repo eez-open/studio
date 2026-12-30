@@ -3358,6 +3358,10 @@
         flex: 1;
     }
 
+    &.dashboard > div:nth-child(2) {
+        min-width: 0;
+    }
+
     // the titles of the columns: the parts and the properties of the
     // selected one
     .EezStudio_StylesDefinition_Title {
@@ -3854,6 +3858,195 @@
         align-items: center;
         gap: 4px;
         min-width: 0;
+    }
+}
+
+// the selected state of a dashboard style
+.EezStudio_DashboardStyleStates {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    margin-top: 4px;
+
+    & > .btn {
+        padding: 2px 6px;
+        font-size: 90%;
+
+        // the style has properties for this state
+        &.modified {
+            font-weight: 700;
+        }
+    }
+}
+
+.EezStudio_DashboardStyleSection {
+    .EezStudio_StyleSection_Title {
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+    }
+
+    // one below the other in a narrow panel
+    .EezStudio_StyleSection_Fields {
+        flex-wrap: wrap;
+        gap: 2px 10px;
+    }
+
+    .EezStudio_StyleSection_Field {
+        flex-basis: 80px;
+    }
+
+    .EezStudio_StyleSection_AlignButtons > .btn {
+        padding: 2px 3px;
+    }
+
+    .EezStudio_DashboardStyleIcon input {
+        font-family: var(--bs-body-font-family), "Font Awesome Icons";
+    }
+
+    .EezStudio_StyleSection_RowLine:has(.EezStudio_ShadowsEditor) {
+        align-items: flex-start;
+
+        .EezStudio_StyleSection_RowLabel {
+            line-height: 30px;
+        }
+
+        .EezStudio_StyleSection_Field {
+            align-items: flex-start;
+        }
+
+        .EezStudio_PropertyMenu {
+            margin-top: 9px;
+        }
+    }
+
+    .EezStudio_StyleSection_Sides {
+        grid-template-columns: repeat(auto-fit, minmax(46px, 1fr));
+
+        &.colors {
+            grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+        }
+    }
+}
+
+.EezStudio_ShadowsEditor {
+    width: 100%;
+
+    .EezStudio_ShadowsEditor_Text {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+
+        & > input {
+            flex: 1;
+            min-width: 0;
+        }
+
+        & > .btn {
+            flex-shrink: 0;
+            padding: 2px 5px;
+            line-height: 0;
+        }
+    }
+
+    .EezStudio_ShadowsEditor_Shadow {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(46px, 1fr));
+        gap: 2px 8px;
+        margin: 2px 0 6px;
+
+        label {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            margin: 0;
+
+            & > input[type="text"] {
+                flex: 1;
+                min-width: 0;
+            }
+
+            & > input[type="checkbox"] {
+                margin: 0;
+            }
+        }
+
+        .EezStudio_ShadowsEditor_Color {
+            grid-column: ~"1 / -1";
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 2px 8px;
+
+            & > :first-child {
+                flex: 1 1 80px;
+                min-width: 0;
+            }
+
+            & > .btn {
+                padding: 2px 5px;
+                line-height: 0;
+            }
+        }
+    }
+}
+
+.EezStudio_IconPicker {
+    .EezStudio_IconPicker_Icons {
+        height: 400px;
+        margin-top: 10px;
+        overflow-y: auto;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+        align-content: start;
+        gap: 4px;
+
+        & > button {
+            height: 44px;
+            border: 1px solid transparent;
+            background-color: transparent;
+            color: @textColor;
+            font-family: "Font Awesome Icons";
+            font-size: 22px;
+
+            &:hover {
+                border-color: @borderColor;
+            }
+
+            &.selected {
+                background-color: @selectionBackgroundColor;
+                color: @selectionColor;
+            }
+        }
+    }
+}
+
+.EezStudio_ConvertedStyles {
+    height: 60vh;
+    overflow-y: auto;
+
+    .EezStudio_ConvertedStyle {
+        margin-bottom: 10px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid @borderColor;
+
+        .EezStudio_ConvertedStyle_Changes {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        .EezStudio_ConvertedStyle_Unconverted {
+            color: @errorColor;
+        }
+
+        pre {
+            margin: 4px 0;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
     }
 }
 
@@ -5596,7 +5789,8 @@
 // the search box in the toolbars of the lists: filled, no border; also in
 // the Add Action/Widget dialog (outside of the project editor)
 .EezStudio_ProjectEditorWrapper .EezStudio_SearchInput_Container,
-.EezStudio_ProjectEditor_SelectComponentDialog .EezStudio_SearchInput_Container {
+.EezStudio_ProjectEditor_SelectComponentDialog .EezStudio_SearchInput_Container,
+.EezStudio_IconPicker .EezStudio_SearchInput_Container {
     align-items: center;
     gap: 4px;
     height: 24px;

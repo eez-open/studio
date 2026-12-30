@@ -40,8 +40,8 @@ export class StyleSheet {
     private insertRules(element: HTMLStyleElement) {
         element.textContent = "";
         const sheet = element.sheet!;
-        // one by one, so an error in the CSS of one style (entered by the user)
-        // has no effect on the others
+        // One by one, so an error in one style has no effect on the others. Some
+        // values in the styles are any text that the user entered.
         for (const rule of this.theme.cssRules) {
             try {
                 sheet.insertRule(rule, sheet.cssRules.length);

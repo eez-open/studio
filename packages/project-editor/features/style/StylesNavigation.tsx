@@ -238,16 +238,13 @@ const StyleEditor = observer(
                 return null;
             }
 
-            if (
-                this.context.projectTypeTraits.isDashboard &&
-                style instanceof Style
-            ) {
+            if (style instanceof ProjectEditor.DashboardStyleClass) {
                 return (
                     <div className="EezStudio_StylePreviewContainer">
                         <div
                             className={classNames(
                                 "EezStudio_StylePreview",
-                                style.classNames
+                                style.previewClassName
                             )}
                         >
                             {text}

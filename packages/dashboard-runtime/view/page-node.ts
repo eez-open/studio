@@ -22,7 +22,7 @@ export class PageNode {
         element.className = [
             "EezStudio_ComponentEnclosure",
             "EezStudio_Page",
-            ...page.classNames
+            page.className
         ].join(" ");
         element.style.left = `${page.rect.left}px`;
         element.style.top = `${page.rect.top}px`;

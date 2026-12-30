@@ -24,9 +24,9 @@ import {
 } from "project-editor/core/object";
 import type { Bitmap } from "project-editor/features/bitmap/bitmap";
 import { getThemedColor } from "project-editor/features/style/theme";
-import type { Style } from "project-editor/features/style/style";
+import type { DashboardStyle } from "project-editor/features/style/dashboard-style";
 import { FLOW_ITERATOR_INDEXES_VARIABLE } from "project-editor/features/variable/defs";
-import { Widget } from "project-editor/flow/component";
+import { makeStylePropertyInfo, Widget } from "project-editor/flow/component";
 import type {
     IFlowContext,
     IFlowState
@@ -108,6 +108,12 @@ export class RuntimeWidget extends Widget {
             </>
         );
     }
+}
+
+// Style of a part of the widget, the widget has it only when it is changed. The
+// name must be in the styles of the runtime definition.
+export function makePartStylePropertyInfo(name: string) {
+    return makeStylePropertyInfo(name, undefined, { isOptional: true });
 }
 
 export function getStaticProperties(widget: Widget, type: string) {
@@ -639,20 +645,29 @@ class RuntimeWidgetContext implements WidgetContext {
         this.runtime!.dashboardRuntime!.scheduleUpdate();
     }
 
-    getStyle(stylePropertyName = "style") {
-        const style: Style = getProperty(this.editorWidget, stylePropertyName);
-        return {
-            classNames: style.classNames,
-            alignHorizontal: style.alignHorizontalProperty
-        };
+    // undefined if it is a style of a part that is not set
+    private getDashboardStyle(
+        stylePropertyName: string
+    ): DashboardStyle | undefined {
+        return getProperty(this.editorWidget, stylePropertyName);
     }
 
-    getStyleClassName(stylePropertyName?: string) {
-        const { style } = this.editorWidget;
-        return classNames(
-            this.getStyle(stylePropertyName).classNames,
-            style.getConditionalClassNames(this.flowContext),
-            style.getDynamicCSSClassName(this.flowContext)
+    getStyle(stylePropertyName = "style") {
+        const style = this.getDashboardStyle(stylePropertyName);
+        return (
+            style && {
+                className: style.className,
+                alignHorizontal: style.findValue("alignHorizontal")?.value
+            }
+        );
+    }
+
+    getStyleClassName(stylePropertyName = "style") {
+        return (
+            this.getDashboardStyle(stylePropertyName)?.getClassNames(
+                this.flowContext,
+                this.element
+            ) ?? ""
         );
     }
 

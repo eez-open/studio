@@ -1,7 +1,15 @@
 import { registerWidget } from "../registry";
+import { BOX_PART_PROPERTIES, PARENT_MOUSE_STATES } from "../style-targets";
+import { setClassNames } from "./helpers";
 
 registerWidget({
     type: "BitmapDashboardWidget",
+    styles: {
+        imageStyle: {
+            states: PARENT_MOUSE_STATES,
+            properties: [...BOX_PART_PROPERTIES, "objectFit"]
+        }
+    },
 
     create(context) {
         const { widget } = context;
@@ -50,6 +58,7 @@ registerWidget({
         return {
             update() {
                 const url = getURL();
+                setClassNames(img, context.getStyleClassName("imageStyle"));
                 if (url) {
                     if (img.getAttribute("src") != url) {
                         img.src = url;

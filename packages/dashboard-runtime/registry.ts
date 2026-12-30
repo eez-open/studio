@@ -5,6 +5,7 @@ import type {
 } from "./compiled-dashboard";
 import type { DashboardComponentContext } from "./engine/component-context";
 import type { DashboardServices } from "./host";
+import type { StyleTarget } from "./style-targets";
 import type {
     IObjectVariableType,
     IObjectVariableValueFieldDescription,
@@ -94,8 +95,8 @@ export interface WidgetContext {
 
     getStyle(stylePropertyName?: string): CompiledStyle | undefined;
 
-    // Class names of one of the styles of the widget. The conditional styles and
-    // the dynamic CSS are always those of the default style.
+    // Class names of one of the styles of the widget, with its conditional styles.
+    // Empty if the style has no properties, for example of a part of the widget.
     getStyleClassName(stylePropertyName?: string): string;
 
     createChildren(
@@ -155,6 +156,10 @@ export interface WidgetDefinition {
     // true the widget sets them (WidgetContext.getStyleClassName) on its own
     // element.
     ownStyle?: boolean;
+
+    // By the name of the style property. If the property is not here the style is
+    // that of the outer element.
+    styles?: { [stylePropertyName: string]: StyleTarget };
 
     create(context: WidgetContext): WidgetView;
 

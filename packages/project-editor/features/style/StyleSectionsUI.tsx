@@ -21,30 +21,35 @@ import {
 
 // In EEZ-GUI projects the properties of a style are shown in sections (Text,
 // Background, ...), a row of a section has one or more properties. A property
-// with a value for each side (or corner) has an editor for the sides.
+// with a value for each side (or corner) has an editor for the sides. The
+// sections of the dashboard projects are in DashboardStyleSectionsUI.
+
+type SidesKind = "sides" | "corners" | "colorSides" | "borderStyleSides";
 
 type StyleFieldKind =
     | "default"
-    | "sides"
-    | "corners"
-    | "colorSides"
+    | SidesKind
     | "alignHorizontal"
     | "alignVertical";
 
-interface IStyleField {
+export interface IStyleField {
     name: string;
     // the label in front of the field (if the row has more than one field)
     label?: string;
     title?: string;
     kind?: StyleFieldKind;
+    // the size of a side can be in any CSS unit, not only a number
+    hasUnits?: boolean;
+    // instead of the usual editor of the property
+    editor?: React.ComponentType<PropertyProps>;
 }
 
-interface IStyleRow {
+export interface IStyleRow {
     label: string;
     fields: IStyleField[];
 }
 
-interface IStyleSection {
+export interface IStyleSection {
     title: string;
     rows: IStyleRow[];
 }
@@ -161,9 +166,10 @@ function splitValues(value: any, isColor: boolean) {
     if (typeof value != "string") {
         return undefined;
     }
+    // (not at the spaces inside of "rgb(0, 0, 0)" or "calc(1em + 2px)")
     const parts = value
         .trim()
-        .split(isColor ? /\s+/ : /[\s,]+/)
+        .split(isColor ? /\s+(?![^(]*\))/ : /[\s,]+(?![^(]*\))/)
         .filter(part => part.length > 0);
     return parts.length > 0 ? parts : undefined;
 }
@@ -322,7 +328,7 @@ export const StyleSectionUI = observer(
     }
 );
 
-const StyleSectionRow = observer(
+export const StyleSectionRow = observer(
     class StyleSectionRow extends React.Component<
         PropertyProps & {
             row: IStyleRow;
@@ -333,11 +339,8 @@ const StyleSectionRow = observer(
             const { row } = this.props;
 
             // the editor of the sides (only one field in such a row)
-            const sidesField = row.fields.find(
-                field =>
-                    field.kind == "sides" ||
-                    field.kind == "corners" ||
-                    field.kind == "colorSides"
+            const sidesField = row.fields.find(field =>
+                isSidesKind(field.kind)
             );
 
             const sidesEditor = sidesField && (
@@ -345,6 +348,7 @@ const StyleSectionRow = observer(
                     {...this.props}
                     propertyInfo={this.props.getPropertyInfo(sidesField.name)}
                     kind={sidesField.kind as SidesKind}
+                    hasUnits={sidesField.hasUnits}
                 />
             );
 
@@ -415,21 +419,21 @@ const StyleField = observer(
                 objects.length == 1 && isPropertyInError(objects[0], propertyInfo);
 
             let editor;
-            if (
+            if (field.editor) {
+                editor = <field.editor {...propertyProps} />;
+            } else if (
                 field.kind == "alignHorizontal" ||
                 field.kind == "alignVertical"
             ) {
                 editor = <AlignButtons {...propertyProps} />;
+            } else if (field.kind == "borderStyleSides") {
+                editor = <BorderStyleInput {...propertyProps} />;
             } else {
                 editor = <Property {...propertyProps} />;
             }
 
             let sidesToggle;
-            if (
-                field.kind == "sides" ||
-                field.kind == "corners" ||
-                field.kind == "colorSides"
-            ) {
+            if (isSidesKind(field.kind)) {
                 sidesToggle = <SidesToggle {...propertyProps} kind={field.kind} />;
             }
 
@@ -506,7 +510,74 @@ const AlignButtons = observer(
 
 ////////////////////////////////////////////////////////////////////////////////
 
-type SidesKind = "sides" | "corners" | "colorSides";
+const BORDER_STYLES = [
+    "none",
+    "solid",
+    "dashed",
+    "dotted",
+    "double",
+    "groove",
+    "ridge",
+    "inset",
+    "outset",
+    "hidden"
+];
+
+class BorderStyleSelect extends React.Component<{
+    // undefined if it is not set
+    value: string | undefined;
+    onChange: (value: string) => void;
+    readOnly: boolean;
+}> {
+    render() {
+        const { value } = this.props;
+        return (
+            <select
+                className="form-select"
+                value={value ?? ""}
+                disabled={this.props.readOnly}
+                onChange={event => this.props.onChange(event.target.value)}
+            >
+                {!BORDER_STYLES.includes(value ?? "") && (
+                    <option value={value ?? ""}>{value ?? ""}</option>
+                )}
+                {BORDER_STYLES.map(borderStyle => (
+                    <option key={borderStyle} value={borderStyle}>
+                        {borderStyle}
+                    </option>
+                ))}
+            </select>
+        );
+    }
+}
+
+const BorderStyleInput = observer(
+    class BorderStyleInput extends React.Component<PropertyProps> {
+        render() {
+            const { propertyInfo, objects, readOnly } = this.props;
+            return (
+                <BorderStyleSelect
+                    value={getPropertyValue(objects, propertyInfo)?.value}
+                    onChange={value =>
+                        this.props.updateObject({ [propertyInfo.name]: value })
+                    }
+                    readOnly={readOnly}
+                />
+            );
+        }
+    }
+);
+
+////////////////////////////////////////////////////////////////////////////////
+
+function isSidesKind(kind: StyleFieldKind | undefined): kind is SidesKind {
+    return (
+        kind == "sides" ||
+        kind == "corners" ||
+        kind == "colorSides" ||
+        kind == "borderStyleSides"
+    );
+}
 
 function getSidesState(props: PropertyProps, kind: SidesKind) {
     const value = getPropertyValue(props.objects, props.propertyInfo)?.value;
@@ -573,7 +644,7 @@ const SidesToggle = observer(
 
 const SidesEditor = observer(
     class SidesEditor extends React.Component<
-        PropertyProps & { kind: SidesKind }
+        PropertyProps & { kind: SidesKind; hasUnits?: boolean }
     > {
         setValue(index: number, newValue: string) {
             const { values } = getSidesState(this.props, this.props.kind);
@@ -600,7 +671,8 @@ const SidesEditor = observer(
             return (
                 <div
                     className={classNames("EezStudio_StyleSection_Sides", {
-                        colors: kind == "colorSides"
+                        colors:
+                            kind == "colorSides" || kind == "borderStyleSides"
                     })}
                 >
                     {labels.map((label, index) => (
@@ -621,6 +693,14 @@ const SidesEditor = observer(
                                         }
                                         readOnly={readOnly}
                                     />
+                                ) : kind == "borderStyleSides" ? (
+                                    <BorderStyleSelect
+                                        value={values[index]}
+                                        onChange={newValue =>
+                                            this.setValue(index, newValue)
+                                        }
+                                        readOnly={readOnly}
+                                    />
                                 ) : (
                                     <SideNumberInput
                                         value={values[index]}
@@ -628,6 +708,7 @@ const SidesEditor = observer(
                                             this.setValue(index, newValue)
                                         }
                                         readOnly={readOnly}
+                                        hasUnits={this.props.hasUnits}
                                     />
                                 )}
                             </div>
@@ -639,12 +720,14 @@ const SidesEditor = observer(
     }
 );
 
-// the value is set while typing, but only when it is a number
-class SideNumberInput extends React.Component<
+// the value is set while typing, but only when it is a number (or, if it can
+// have a unit, a CSS size)
+export class SideNumberInput extends React.Component<
     {
         value: string;
         onChange: (value: string) => void;
         readOnly: boolean;
+        hasUnits?: boolean;
     },
     { text: string | undefined }
 > {
@@ -660,7 +743,13 @@ class SideNumberInput extends React.Component<
                 onChange={event => {
                     const text = event.target.value;
                     this.setState({ text });
-                    if (/^\s*\d+\s*$/.test(text)) {
+                    if (
+                        this.props.hasUnits
+                            ? /^\s*[+-]?(\d+\.?\d*|\.\d+)\s*$/.test(text) ||
+                              (CSS.supports("width", text.trim()) &&
+                                  !/\s/.test(text.trim()))
+                            : /^\s*\d+\s*$/.test(text)
+                    ) {
                         this.props.onChange(text.trim());
                     }
                 }}

@@ -1,31 +1,39 @@
 import { registerWidget } from "../registry";
+import { BOX_PART_PROPERTIES, PARENT_MOUSE_STATES } from "../style-targets";
+import { setClassNames } from "./helpers";
 
 registerWidget({
     type: "ProgressDashboardWidget",
     staticProperties: ["orientation"],
+    styles: {
+        trackStyle: {
+            states: PARENT_MOUSE_STATES,
+            properties: BOX_PART_PROPERTIES
+        },
+        barStyle: {
+            states: PARENT_MOUSE_STATES,
+            properties: BOX_PART_PROPERTIES
+        }
+    },
 
     create(context) {
-        const { orientation, color, activeColor } = context.widget.properties;
+        const { orientation } = context.widget.properties;
 
         const progress = document.createElement("div");
-        progress.className = "progress";
         Object.assign(progress.style, {
             display: "block",
-            position: "relative",
-            backgroundColor: color ?? ""
+            position: "relative"
         });
         context.append(progress);
 
         const bar = document.createElement("div");
-        bar.className = "progress-bar";
         bar.role = "progressbar";
         Object.assign(bar.style, {
             display: "block",
             position: "absolute",
             transition: "none",
             left: "0px",
-            top: "0px",
-            backgroundColor: activeColor ?? ""
+            top: "0px"
         });
         progress.appendChild(bar);
 
@@ -42,7 +50,7 @@ registerWidget({
         let width = 0;
         let height = 0;
 
-        const update = () => {
+        const updateBar = () => {
             const percent = getPercent();
             if (orientation == "horizontal") {
                 bar.style.left = context.isRTL ? `${100 - percent}%` : "0px";
@@ -56,12 +64,24 @@ registerWidget({
         };
 
         return {
-            update,
+            update() {
+                setClassNames(
+                    progress,
+                    "progress",
+                    context.getStyleClassName("trackStyle")
+                );
+                setClassNames(
+                    bar,
+                    "progress-bar",
+                    context.getStyleClassName("barStyle")
+                );
+                updateBar();
+            },
 
             layout(newWidth, newHeight) {
                 width = newWidth;
                 height = newHeight;
-                update();
+                updateBar();
             }
         };
     }

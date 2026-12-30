@@ -16,7 +16,6 @@ import type { ProjectStore } from "project-editor/store";
 import { ImportDirective, Project } from "project-editor/project/project";
 import { loadProject } from "project-editor/store/serialization";
 import { ProjectEditor } from "project-editor/project-editor-interface";
-import type { Style } from "project-editor/features/style/style";
 import { isValidUrl } from "project-editor/core/util";
 import {
     getScrapbookItemEezProject,
@@ -52,7 +51,6 @@ export class OpenProjectsManager {
         makeObservable(this, {
             openProjects: observable.shallow,
             projects: computed,
-            styles: computed,
             masterProjects: computed,
             importDirectiveProjects: computed
         });
@@ -85,18 +83,6 @@ export class OpenProjectsManager {
         }
 
         return projects;
-    }
-
-    get styles() {
-        const styles: Style[] = [];
-
-        for (const project of this.projects) {
-            for (const style of project.allStyles) {
-                styles.push(style);
-            }
-        }
-
-        return styles;
     }
 
     // Not computed values (maps): these are looked up mostly outside of

@@ -824,18 +824,12 @@ export class Page extends Flow {
         }
 
         return (
-            <>
-                {flowContext.projectStore.projectTypeTraits.isDashboard &&
-                    flowContext.projectStore.openProjectsManager.styles.map(
-                        style => style.render()
-                    )}
-                <ComponentEnclosure
-                    component={this}
-                    flowContext={flowContext}
-                    width={width}
-                    height={height}
-                />
-            </>
+            <ComponentEnclosure
+                component={this}
+                flowContext={flowContext}
+                width={width}
+                height={height}
+            />
         );
     }
 
@@ -907,7 +901,11 @@ export class Page extends Flow {
         } 
 
         let style = findStyle(project, styleName);
-        return classNames("EezStudio_Page", style?.classNames);
+        return classNames(
+            "EezStudio_Page",
+            style instanceof ProjectEditor.DashboardStyleClass &&
+                style.className
+        );
     }
 
     styleHook(style: React.CSSProperties, flowContext: IFlowContext) {
