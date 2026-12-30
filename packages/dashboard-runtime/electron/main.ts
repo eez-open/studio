@@ -36,8 +36,10 @@ export function startDashboardApp(options: {
         readFileSync(path.join(DASHBOARD_FOLDER, APP_CONFIG_FILE_NAME), "utf8")
     );
 
+    const isFirstInstance = app.requestSingleInstanceLock();
+
     if (config.singleInstance) {
-        if (!app.requestSingleInstanceLock()) {
+        if (!isFirstInstance) {
             app.quit();
             return;
         }
@@ -52,6 +54,16 @@ export function startDashboardApp(options: {
         });
     }
 
+    if (!isFirstInstance) {
+        // Only one process can use the browser data in the user data folder, and
+        // the engine doesn't start without IndexedDB. So, an additional instance
+        // must not touch this data (the settings are not a part of it).
+        app.setPath(
+            "sessionData",
+            path.join(app.getPath("userData"), "Additional Instances")
+        );
+    }
+
     // the flow must run also when the window is not visible
     app.commandLine.appendSwitch("disable-renderer-backgrounding");
 
@@ -59,13 +71,14 @@ export function startDashboardApp(options: {
 
     app.on("window-all-closed", () => app.quit());
 
-    app.whenReady().then(() => openWindow(config, options));
+    app.whenReady().then(() => openWindow(config, isFirstInstance, options));
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 
 function openWindow(
     config: AppConfig,
+    isFirstInstance: boolean,
     { indexHtml, icon }: { indexHtml: string; icon?: string }
 ) {
     const windowState = readWindowState();
@@ -81,6 +94,8 @@ function openWindow(
         fullscreen: config.fullScreen,
         show: false,
         webPreferences: {
+            // additional instances have the browser data in the memory
+            partition: isFirstInstance ? undefined : "additional-instance",
             // the actions use files, processes, sockets and serial ports
             nodeIntegration: true,
             contextIsolation: false,

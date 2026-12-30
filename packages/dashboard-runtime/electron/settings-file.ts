@@ -39,7 +39,7 @@ export class SettingsFile {
         this.saveTimeout = undefined;
 
         // the old file stays if the application is closed during the write
-        const tempFilePath = this.filePath + ".tmp";
+        const tempFilePath = `${this.filePath}.${process.pid}.tmp`;
         try {
             writeFileSync(
                 tempFilePath,
