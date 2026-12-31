@@ -57,6 +57,8 @@
 .EezStudio_FlowCanvasContainer
     .EezStudio_ComponentEnclosure.ProgressDashboardWidget
     .progress {
+    /* also if the widget is a flexbox, because its style has an alignment */
+    width: -webkit-fill-available;
     height: 100%;
 }
 
