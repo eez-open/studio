@@ -431,7 +431,7 @@ const DEFAULTS: { [widgetType: string]: { [propertyName: string]: string } } = {
     NumberInputDashboardWidget: {
         borderSize: "2",
         borderStyle: "inset",
-        borderColor: "buttonborder",
+        borderColor: "#767676",
         padding: "1 2"
     }
 };
@@ -715,55 +715,65 @@ function convertDeclarations(
         const colors = SIDES.map(side => values[`border-${side}-color`]);
 
         const baseStyles = getBaseSides("borderStyle");
-        const newStyles = styles.map(
-            (style, i) => style || baseStyles?.[i] || ""
+        const baseSizes = getBaseSides("borderSize");
+        const baseColors = getBaseSides("borderColor");
+
+        const isNone = (i: number) =>
+            (styles[i] || baseStyles?.[i] || "none") == "none";
+
+        // "border-top: none" sets also the size, to "medium"
+        const newSizes = widths.map((width, i) =>
+            width && (styles[i] != "none" || width != "medium")
+                ? stripPx(width)
+                : undefined
         );
-        if (styles.some(style => style)) {
-            // there is no border on the other sides, so its style is not
-            // important
-            const [style] = newStyles.filter(
-                (style, i) => style && widths[i] != "0px"
-            );
-            look.borderStyle = joinSides(
-                newStyles.map(sideStyle => sideStyle || style)
+        if (newSizes.some((size, i) => size && styles[i] != "none")) {
+            look.borderSize = joinSides(
+                newSizes.map(
+                    (size, i) =>
+                        size ??
+                        baseSizes?.[i] ??
+                        (isNone(i) ? "0" : "medium")
+                )
             );
         }
 
-        if (widths.some((width, i) => width && styles[i] != "none")) {
-            const baseWidths = getBaseSides("borderSize") ?? [
-                "0",
-                "0",
-                "0",
-                "0"
-            ];
-            look.borderSize = joinSides(
-                widths.map((width, i) =>
-                    width && styles[i] != "none"
-                        ? stripPx(width)
-                        : baseWidths[i]
+        // (undefined if it is not set, then it is "medium")
+        const sizes = getSides(look.borderSize) ?? baseSizes;
+        const hasBorder = (i: number) => !isNone(i) && sizes?.[i] != "0";
+
+        if (styles.some(style => style)) {
+            // the style is not important on the sides with the size 0
+            const style = styles.find((_, i) => hasBorder(i)) || "none";
+            look.borderStyle = joinSides(
+                styles.map(
+                    (sideStyle, i) =>
+                        sideStyle ||
+                        baseStyles?.[i] ||
+                        (sizes?.[i] == "0" ? style : "none")
                 )
             );
         }
 
         const newColors = colors.map((color, i) =>
-            color &&
-            styles[i] != "none" &&
-            color.toLowerCase() != "currentcolor"
-                ? getColor(color, /^border/)
-                : undefined
+            !color || styles[i] == "none"
+                ? undefined
+                : color.toLowerCase() == "currentcolor"
+                ? "currentcolor"
+                : getColor(color, /^border/)
         );
-        const someColor = newColors.find(color => color);
+        const someColor =
+            newColors.find(color => color && color != "currentcolor") ??
+            // set by "border: 1px solid"
+            newColors.find((color, i) => color && (baseColors || hasBorder(i)));
         if (someColor) {
-            const baseColors = getBaseSides("borderColor");
-            const sizes =
-                getSides(look.borderSize) ?? getBaseSides("borderSize");
             look.borderColor = joinSides(
                 newColors.map(
                     (color, i) =>
                         color ??
                         // (the color is not important if there is no border)
                         (sizes?.[i] == "0" ? undefined : baseColors?.[i]) ??
-                        someColor
+                        (hasBorder(i) ? "currentcolor" : someColor)
                 )
             );
         }
