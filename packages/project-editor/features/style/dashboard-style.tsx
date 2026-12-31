@@ -991,7 +991,7 @@ export class DashboardStyle extends Style {
     // style has from a base style common to both styles are not used.
     getConditionalRules(conditionalStyleName: string, theme?: Theme) {
         const conditionalStyle = findStyle(
-            getProjectStore(this).project,
+            ProjectEditor.getProject(this),
             conditionalStyleName
         );
         if (!(conditionalStyle instanceof DashboardStyle)) {
