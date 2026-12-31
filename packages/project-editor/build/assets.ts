@@ -79,6 +79,7 @@ import {
     propertyNotFoundMessage,
     Section
 } from "project-editor/store";
+import { visitObjects } from "project-editor/core/search";
 import { ValueType } from "project-editor/features/variable/value-type";
 
 import {
@@ -1500,7 +1501,40 @@ export class Assets {
         this.lvglStyles.push(style);
     }
 
+    // The used styles with their base styles.
+    private getUsedStyles() {
+        const usedStyles = new Set<Style>();
+
+        const add = (style: Style | undefined) => {
+            while (style && !usedStyles.has(style)) {
+                usedStyles.add(style);
+                style = style.parentStyle;
+            }
+        };
+
+        this.styles.forEach(add);
+
+        if (this.projectStore.projectTypeTraits.isDashboard) {
+            // the widgets of a dashboard are not in the assets, see
+            // Page.buildFlowWidgetSpecific
+            for (const page of this.pages) {
+                for (const object of page ? visitObjects(page) : []) {
+                    if (object instanceof Style) {
+                        add(object);
+                        object.conditionalStyles?.forEach(({ style }) =>
+                            add(findStyle(getProject(object), style))
+                        );
+                    }
+                }
+            }
+        }
+
+        return usedStyles;
+    }
+
     reportUnusedAssets() {
+        const usedStyles = this.getUsedStyles();
+
         this.projects.forEach(project => {
             if (this.projectStore.projectTypeTraits.isLVGL) {
                 if (project.allLvglStyles?.length > 0) {
@@ -1543,27 +1577,7 @@ export class Assets {
                             // base style
                             return;
                         }
-                        if (
-                            !this.styles.find(usedStyle => {
-                                if (!usedStyle) {
-                                    return false;
-                                }
-
-                                if (usedStyle == style) {
-                                    return true;
-                                }
-
-                                let baseStyle = usedStyle.parentStyle;
-                                while (baseStyle) {
-                                    if (baseStyle == style) {
-                                        return true;
-                                    }
-                                    baseStyle = baseStyle.parentStyle;
-                                }
-
-                                return false;
-                            })
-                        ) {
+                        if (!usedStyles.has(style)) {
                             this.projectStore.outputSectionsStore.write(
                                 Section.OUTPUT,
                                 MessageType.INFO,
