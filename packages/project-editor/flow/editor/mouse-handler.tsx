@@ -24,7 +24,7 @@ import { generateConnectionLinePath } from "project-editor/flow/connection-line/
 import type { Flow } from "project-editor/flow/flow";
 import type { ConnectionLine } from "project-editor/flow/connection-line";
 import { getId, type IEezObject } from "project-editor/core/object";
-import type { Component } from "project-editor/flow/component";
+import { isListItem, type Component } from "project-editor/flow/component";
 import { ProjectEditor } from "project-editor/project-editor-interface";
 import type { LVGLWidget } from "project-editor/lvgl/widgets/Base";
 import { ComponentGroup } from "project-editor/flow/component-group";
@@ -754,10 +754,17 @@ type ResizeHandleType =
 export class ResizeMouseHandler extends MouseHandlerWithSnapLines {
     savedRect: Rect;
     rect: Rect;
+    // the last rect set: object.rect of a widget placed by the framework is
+    // still the one before it, until the page is drawn again
+    lastRect: Rect;
 
     changed: boolean = false;
 
     object: TreeObjectAdapter;
+
+    // the size in the project at the start, only of the item widget of a List
+    // or Grid
+    savedListItemSize: { width: number; height: number } | undefined;
 
     xSnapOffset: number = 0;
     ySnapOffset: number = 0;
@@ -779,6 +786,12 @@ export class ResizeMouseHandler extends MouseHandlerWithSnapLines {
 
         this.savedRect = rectClone(this.object.rect);
         this.rect = rectClone(this.object.rect);
+        this.lastRect = rectClone(this.object.rect);
+
+        if (isListItem(this.object.object)) {
+            const { width, height } = this.object.object as Component;
+            this.savedListItemSize = { width, height };
+        }
 
         const rect = getObjectBoundingRect(context.viewState, this.object);
         this.xSnapOffset = rect.left - this.rect.left;
@@ -887,19 +900,48 @@ export class ResizeMouseHandler extends MouseHandlerWithSnapLines {
         }
     }
 
+    getNewRect() {
+        const rect = {
+            left: Math.floor(this.rect.left),
+            top: Math.floor(this.rect.top),
+            width: Math.floor(this.rect.width),
+            height: Math.floor(this.rect.height)
+        };
+
+        // Setting the rect of the item widget of a List or Grid changes its
+        // size in the project by the difference to the drawn size
+        // (getRectToSet in flow/component.tsx). It is drawn only after several
+        // moves and each of them would add the same difference again, so the
+        // difference is the one that gives the size at the start changed by as
+        // much as the mouse moved.
+        if (this.savedListItemSize) {
+            const component = this.object.object as Component;
+            const drawnRect = this.object.rect;
+            const getSize = (size: "width" | "height") =>
+                drawnRect[size] +
+                Math.max(
+                    this.savedListItemSize![size] +
+                        rect[size] -
+                        this.savedRect[size],
+                    1
+                ) -
+                component[size];
+            rect.width = getSize("width");
+            rect.height = getSize("height");
+        }
+
+        return rect;
+    }
+
     move(context: IFlowContext, event: IPointerEvent) {
         super.move(context, event);
 
         this.resizeRect(context, this.savedRect, this.rect);
 
-        if (!rectEqual(this.rect, this.object.rect)) {
+        if (!rectEqual(this.rect, this.lastRect)) {
             this.changed = true;
-            this.object.rect = {
-                left: Math.floor(this.rect.left),
-                top: Math.floor(this.rect.top),
-                width: Math.floor(this.rect.width),
-                height: Math.floor(this.rect.height)
-            };
+            this.lastRect = rectClone(this.rect);
+            this.object.rect = this.getNewRect();
         }
     }
 
