@@ -1,6 +1,7 @@
 import "./node-env";
 import "./fix-path";
 
+import os from "os";
 import {
     app,
     session,
@@ -34,6 +35,13 @@ contextMenu({
 ////////////////////////////////////////////////////////////////////////////////
 
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
+
+// With up to 2 GB of RAM (e.g. BB3+) Chromium sets the V8 flag
+// --optimize-for-size. It saves memory, but the garbage is then collected all
+// the time: several times per second in the Scope of BB3+.
+if (os.totalmem() <= 2 * 1024 ** 3) {
+    app.commandLine.appendSwitch("js-flags", "--no-optimize-for-size");
+}
 
 // app.allowRendererProcessReuse = false;
 
