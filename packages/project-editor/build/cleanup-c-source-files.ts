@@ -18,13 +18,52 @@ interface Directive {
     type: DirectiveType;
     condition?: string;
     lineIndex: number;
-    fullLine: string;
 }
 
 interface ConditionalBlock {
     directives: Directive[];
     startLine: number;
     endLine: number;
+}
+
+/**
+ * A line as the C preprocessor sees it. It is more than one line of the file if
+ * there is \ at the end or a comment that goes on in the next line.
+ */
+interface SourceLine {
+    source: string;
+    // without the comments
+    code: string;
+}
+
+// a string, a character, a comment, \ at the end of the line, or the end of the line
+const LINE_PART =
+    /"(?:\\\r?[^]|[^"\\\n])*"|'(?:\\\r?[^]|[^'\\\n])*'|(\/\/(?:\\[^\S\n]*\n|[^\n])*|\/\*[^]*?(?:\*\/|$))|(\\[^\S\n]*\n)|(\n)/g;
+
+function parseLines(content: string): SourceLine[] {
+    const lines: SourceLine[] = [];
+    let source = "";
+    let code = "";
+    let position = 0;
+
+    for (const match of content.matchAll(LINE_PART)) {
+        const [text, comment, continued, end] = match;
+        const before = content.substring(position, match.index);
+        position = match.index! + text.length;
+
+        if (end) {
+            lines.push({ source: source + before, code: code + before });
+            source = "";
+            code = "";
+        } else {
+            source += before + text;
+            code += before + (comment ? " " : continued ? "" : text);
+        }
+    }
+
+    const rest = content.substring(position);
+    lines.push({ source: source + rest, code: code + rest });
+    return lines;
 }
 
 /**
@@ -46,6 +85,203 @@ function parseDefines(defines: string[]): Map<string, string> {
     return result;
 }
 
+// a space to skip, a number, true, false or unknown, or an operator
+const TOKEN =
+    /\s+|(0[xX][0-9a-fA-F]+|0[bB][01]+|\d+)[uUlL]*(?!\w)|(true|false|unknown)(?!\w)|(&&|\|\||[=!<>]=|<<|>>|[-+*/%<>&^|!~()?:])/y;
+
+// from the lowest to the highest precedence
+const BINARY_OPERATORS = [
+    ["||"],
+    ["&&"],
+    ["|"],
+    ["^"],
+    ["&"],
+    ["==", "!="],
+    ["<", ">", "<=", ">="],
+    ["<<", ">>"],
+    ["+", "-"],
+    ["*", "/", "%"]
+];
+
+function calculate(operator: string, a: bigint, b: bigint): bigint {
+    switch (operator) {
+        case "|":
+            return a | b;
+        case "^":
+            return a ^ b;
+        case "&":
+            return a & b;
+        case "==":
+            return BigInt(a == b);
+        case "!=":
+            return BigInt(a != b);
+        case "<":
+            return BigInt(a < b);
+        case ">":
+            return BigInt(a > b);
+        case "<=":
+            return BigInt(a <= b);
+        case ">=":
+            return BigInt(a >= b);
+        case "+":
+            return a + b;
+        case "-":
+            return a - b;
+        case "*":
+            return a * b;
+        case "/":
+            return a / b;
+        case "%":
+            return a % b;
+    }
+    // << and >>
+    if (b < 0n || b > 63n) {
+        throw new Error("Invalid shift");
+    }
+    return operator == "<<" ? a << b : a >> b;
+}
+
+/**
+ * Calculates a constant integer expression as the C preprocessor does. The
+ * expression comes from the project file, so it is parsed here and never run as
+ * JavaScript. Throws an error if there is anything else in it.
+ *
+ * "unknown" in the expression can be any number. The result is undefined if it
+ * depends on that number.
+ */
+function evaluateExpression(expr: string): boolean | undefined {
+    const tokens: string[] = [];
+    TOKEN.lastIndex = 0;
+    while (TOKEN.lastIndex < expr.length) {
+        const match = TOKEN.exec(expr);
+        if (!match) {
+            throw new Error("Unexpected character");
+        }
+        const token = match[1] ?? match[2] ?? match[3];
+        if (token) {
+            tokens.push(token);
+        }
+    }
+
+    let position = 0;
+
+    const accept = (...expected: string[]) =>
+        expected.includes(tokens[position]) ? tokens[position++] : undefined;
+
+    const expect = (expected: string) => {
+        if (!accept(expected)) {
+            throw new Error(`${expected} expected`);
+        }
+    };
+
+    // The parsed parts are functions, because the part that && || and ?: skip
+    // must not be calculated: it can be a division by zero. They return
+    // undefined if the value is not known.
+    type Value = () => bigint | undefined;
+
+    const parseConditional = (): Value => {
+        const condition = parseBinary(0);
+        if (!accept("?")) {
+            return condition;
+        }
+        const a = parseConditional();
+        expect(":");
+        const b = parseConditional();
+        return () => {
+            const value = condition();
+            return value === undefined ? undefined : value ? a() : b();
+        };
+    };
+
+    const parseBinary = (level: number): Value => {
+        if (level == BINARY_OPERATORS.length) {
+            return parseUnary();
+        }
+        let result = parseBinary(level + 1);
+        let operator: string | undefined;
+        while ((operator = accept(...BINARY_OPERATORS[level]))) {
+            const op = operator;
+            const a = result;
+            const b = parseBinary(level + 1);
+            if (op == "||" || op == "&&") {
+                // 1 || unknown is 1 and 0 && unknown is 0
+                const decisive = op == "||";
+                result = () => {
+                    const x = a();
+                    if (x !== undefined && !!x == decisive) {
+                        return BigInt(decisive);
+                    }
+                    const y = b();
+                    if (y !== undefined && !!y == decisive) {
+                        return BigInt(decisive);
+                    }
+                    return x === undefined || y === undefined
+                        ? undefined
+                        : BigInt(!decisive);
+                };
+            } else {
+                result = () => {
+                    const x = a();
+                    const y = b();
+                    return x === undefined || y === undefined
+                        ? undefined
+                        : calculate(op, x, y);
+                };
+            }
+        }
+        return result;
+    };
+
+    const parseUnary = (): Value => {
+        const operator = accept("!", "~", "-", "+");
+        if (operator) {
+            const a = parseUnary();
+            return () => {
+                const x = a();
+                if (x === undefined) {
+                    return undefined;
+                }
+                switch (operator) {
+                    case "!":
+                        return BigInt(!x);
+                    case "~":
+                        return ~x;
+                    case "-":
+                        return -x;
+                }
+                return x;
+            };
+        }
+
+        if (accept("(")) {
+            const result = parseConditional();
+            expect(")");
+            return result;
+        }
+
+        const token = tokens[position++];
+        if (token == "true" || token == "false") {
+            return () => BigInt(token == "true");
+        }
+        if (token == "unknown") {
+            return () => undefined;
+        }
+        if (!/^\d/.test(token)) {
+            throw new Error("Number expected");
+        }
+        // 010 is an octal number in C
+        const value = BigInt(token.replace(/^0(?=\d)/, "0o"));
+        return () => value;
+    };
+
+    const result = parseConditional();
+    if (position != tokens.length) {
+        throw new Error("End of the expression expected");
+    }
+    const value = result();
+    return value === undefined ? undefined : !!value;
+}
+
 /**
  * Evaluates a preprocessor condition expression given a map of defined macros.
  * Macros in the defines map are considered defined (true) and substituted with their values.
@@ -65,9 +301,6 @@ function evaluateCondition(
     // Normalize whitespace
     let expr = condition.trim();
 
-    // Track if we encounter any unknown macros
-    let hasUnknown = false;
-
     // Handle defined(MACRO) and defined MACRO
     // Replace with "1" if in defines, "0" if in notDefined, "unknown" otherwise
     expr = expr.replace(/defined\s*\(\s*(\w+)\s*\)/g, (_, macro) => {
@@ -76,7 +309,6 @@ function evaluateCondition(
         } else if (notDefinedSet.has(macro)) {
             return "0";
         } else {
-            hasUnknown = true;
             return "unknown";
         }
     });
@@ -86,7 +318,6 @@ function evaluateCondition(
         } else if (notDefinedSet.has(macro)) {
             return "0";
         } else {
-            hasUnknown = true;
             return "unknown";
         }
     });
@@ -104,115 +335,80 @@ function evaluateCondition(
                     // Macro is explicitly not defined, treat as 0
                     expr = expr.replace(new RegExp(`\\b${id}\\b`, "g"), "0");
                 } else {
-                    hasUnknown = true;
                     expr = expr.replace(new RegExp(`\\b${id}\\b`, "g"), "unknown");
                 }
             }
         }
     }
 
-    // If we have unknown macros, try to evaluate with short-circuit logic
-    if (hasUnknown) {
-        // If the expression contains comparison operators (>, <, >=, <=, ==, !=)
-        // with unknown values, we cannot safely evaluate it because unknown
-        // could be any numeric value, not just 0 or 1
-        if (/unknown\s*[><=!]=?|[><=!]=?\s*unknown/.test(expr)) {
-            return undefined;
-        }
-
-        // For purely boolean expressions, try evaluating with unknown=true and unknown=false
-        // If both give the same result, we know the answer
-        try {
-            const exprTrue = expr.replace(/unknown/g, "1");
-            const exprFalse = expr.replace(/unknown/g, "0");
-
-            const prepareExpr = (e: string) => {
-                e = e.replace(/&&/g, " && ");
-                e = e.replace(/\|\|/g, " || ");
-                e = e.replace(/!/g, " ! ");
-                return e;
-            };
-
-            const resultTrue = new Function(`return !!(${prepareExpr(exprTrue)});`)();
-            const resultFalse = new Function(`return !!(${prepareExpr(exprFalse)});`)();
-
-            if (resultTrue === resultFalse) {
-                return resultTrue;
-            }
-        } catch {
-            // Evaluation failed
-        }
-
-        return undefined;
-    }
-
-    // Now we have an expression with only numbers and operators
+    // Now we have an expression with only numbers, operators and "unknown"
     // Evaluate the expression
     try {
-        // Replace C-style operators with JavaScript equivalents
-        expr = expr.replace(/&&/g, " && ");
-        expr = expr.replace(/\|\|/g, " || ");
-        expr = expr.replace(/!/g, " ! ");
-
-        // Simple evaluation using Function (safe since we control the input)
-        const result = new Function(`return !!(${expr});`)();
-        return result;
+        return evaluateExpression(expr);
     } catch {
         return undefined;
     }
 }
 
 /**
- * Parses preprocessor directives from source lines.
+ * Parses preprocessor directives from source lines. Each directive must be
+ * recognized, otherwise #endif is matched with a wrong #if.
  */
-function parseDirective(line: string, lineIndex: number): Directive | null {
-    const trimmed = line.trim();
+function parseDirective(line: SourceLine, lineIndex: number): Directive | null {
+    const trimmed = line.code.trim();
     if (!trimmed.startsWith("#")) {
         return null;
     }
 
     // Match preprocessor directives
-    const ifMatch = trimmed.match(/^#\s*if\s+(.+)$/);
+    const ifMatch = trimmed.match(/^#\s*if\b\s*(.*)$/);
     if (ifMatch) {
-        return { type: "if", condition: ifMatch[1], lineIndex, fullLine: line };
+        return { type: "if", condition: ifMatch[1], lineIndex };
     }
 
-    const ifdefMatch = trimmed.match(/^#\s*ifdef\s+(\w+)\s*$/);
+    const ifdefMatch = trimmed.match(/^#\s*ifdef\s+(\w+)/);
     if (ifdefMatch) {
         return {
             type: "ifdef",
             condition: ifdefMatch[1],
-            lineIndex,
-            fullLine: line
+            lineIndex
         };
     }
 
-    const ifndefMatch = trimmed.match(/^#\s*ifndef\s+(\w+)\s*$/);
+    const ifndefMatch = trimmed.match(/^#\s*ifndef\s+(\w+)/);
     if (ifndefMatch) {
         return {
             type: "ifndef",
             condition: ifndefMatch[1],
-            lineIndex,
-            fullLine: line
+            lineIndex
         };
     }
 
-    const elifMatch = trimmed.match(/^#\s*elif\s+(.+)$/);
+    const elifdefMatch = trimmed.match(/^#\s*elif(n?)def\s+(\w+)/);
+    if (elifdefMatch) {
+        const [, not, macro] = elifdefMatch;
+        return {
+            type: "elif",
+            condition: `${not ? "!" : ""}defined(${macro})`,
+            lineIndex
+        };
+    }
+
+    const elifMatch = trimmed.match(/^#\s*elif\b\s*(.*)$/);
     if (elifMatch) {
         return {
             type: "elif",
             condition: elifMatch[1],
-            lineIndex,
-            fullLine: line
+            lineIndex
         };
     }
 
-    if (/^#\s*else\s*$/.test(trimmed)) {
-        return { type: "else", lineIndex, fullLine: line };
+    if (/^#\s*else\b/.test(trimmed)) {
+        return { type: "else", lineIndex };
     }
 
-    if (/^#\s*endif\s*$/.test(trimmed)) {
-        return { type: "endif", lineIndex, fullLine: line };
+    if (/^#\s*endif\b/.test(trimmed)) {
+        return { type: "endif", lineIndex };
     }
 
     return null;
@@ -221,7 +417,7 @@ function parseDirective(line: string, lineIndex: number): Directive | null {
 /**
  * Finds matching conditional blocks (if/ifdef/ifndef with their elif/else/endif).
  */
-function findConditionalBlocks(lines: string[]): ConditionalBlock[] {
+function findConditionalBlocks(lines: SourceLine[]): ConditionalBlock[] {
     const blocks: ConditionalBlock[] = [];
     const stack: Directive[][] = [];
 
@@ -259,15 +455,46 @@ function findConditionalBlocks(lines: string[]): ConditionalBlock[] {
 }
 
 /**
+ * Finds the first line with #undef of a given macro or with #define that gives
+ * it another value. The value is not known after that line.
+ */
+function findChangedMacros(
+    lines: SourceLine[],
+    definesMap: Map<string, string>,
+    notDefinedSet: Set<string>
+): Map<string, number> {
+    const result = new Map<string, number>();
+    lines.forEach((line, lineIndex) => {
+        const match = line.code.match(/^\s*#\s*(?:undef|define)\s+(\w+)(.*)/);
+        if (!match || result.has(match[1])) {
+            return;
+        }
+        const [text, macro, value] = match;
+        const isUndef = /^\s*#\s*undef/.test(text);
+        if (
+            isUndef
+                ? definesMap.has(macro)
+                : notDefinedSet.has(macro) ||
+                  (definesMap.has(macro) &&
+                      definesMap.get(macro) !== value.trim())
+        ) {
+            result.set(macro, lineIndex);
+        }
+    });
+    return result;
+}
+
+/**
  * Processes a single conditional block and returns the resulting lines.
  * Returns null if the block should be kept as-is (cannot be simplified).
  */
 function processBlock(
-    lines: string[],
+    lines: SourceLine[],
     block: ConditionalBlock,
-    definesMap: Map<string, string>,
-    notDefinedSet: Set<string>
-): string[] | null {
+    allDefinesMap: Map<string, string>,
+    allNotDefinedSet: Set<string>,
+    changedMacros: Map<string, number>
+): SourceLine[] | null {
     const { directives } = block;
 
     // Build sections: each section has a condition evaluation, directive info, and line range
@@ -286,6 +513,16 @@ function processBlock(
         const next = directives[i + 1];
 
         let conditionResult: boolean | undefined;
+
+        // Macros that are still known in this line
+        const isKnown = (macro: string) => {
+            const changed = changedMacros.get(macro);
+            return changed === undefined || changed > current.lineIndex;
+        };
+        const definesMap = new Map(
+            [...allDefinesMap].filter(([macro]) => isKnown(macro))
+        );
+        const notDefinedSet = new Set([...allNotDefinedSet].filter(isKnown));
 
         if (current.type === "if") {
             conditionResult = evaluateCondition(current.condition!, definesMap, notDefinedSet);
@@ -359,8 +596,15 @@ function processBlock(
             return null; // No simplification possible
         }
 
-        // Build the new conditional block
-        const result: string[] = [];
+        // Build the new conditional block. The directives that stay are not
+        // changed, so they keep their comments.
+        const result: SourceLine[] = [];
+
+        const indentation = lines[block.startLine].code.match(/^\s*/)![0];
+        const addDirective = (text: string) => {
+            const line = indentation + text;
+            result.push({ source: line, code: line });
+        };
 
         // Find the first true section (if any) - this becomes the else branch
         const trueSectionIndex = nonFalseSections.findIndex(s => s.conditionResult === true);
@@ -378,12 +622,11 @@ function processBlock(
             const section = undefinedSections[i];
             const directive = section.directive;
 
-            if (i === 0) {
-                // First section becomes #if
-                result.push(`#if ${directive.condition}`);
+            if (i === 0 && directive.type === "elif") {
+                // #elif without the sections before it becomes #if
+                addDirective(`#if ${directive.condition}`);
             } else {
-                // Subsequent undefined sections become #elif
-                result.push(`#elif ${directive.condition}`);
+                result.push(lines[directive.lineIndex]);
             }
 
             // Add the section content
@@ -395,13 +638,17 @@ function processBlock(
         // If there's a true section, add it as #else
         if (trueSectionIndex !== -1) {
             const trueSection = nonFalseSections[trueSectionIndex];
-            result.push("#else");
+            if (trueSection.directive.type === "else") {
+                result.push(lines[trueSection.directive.lineIndex]);
+            } else {
+                addDirective("#else");
+            }
             for (let j = trueSection.startLine; j < trueSection.endLine; j++) {
                 result.push(lines[j]);
             }
         }
 
-        result.push("#endif");
+        result.push(lines[block.endLine]);
 
         return result;
     }
@@ -447,7 +694,8 @@ function removeIncludes(lines: string[], prefixes: string[]): string[] {
 
 /**
  * Normalizes empty lines in the content:
- * - Replaces consecutive empty lines with a single empty line
+ * - Replaces consecutive empty lines with a single empty line (the line after
+ *   them keeps its indentation)
  * - Removes leading and trailing empty lines
  *
  * @param content - The source content
@@ -456,7 +704,7 @@ function removeIncludes(lines: string[], prefixes: string[]): string[] {
 function normalizeEmptyLines(content: string): string {
     // Replace consecutive empty lines with a single empty line
     // An empty line is one that contains only whitespace
-    let result = content.replace(/(\r?\n\s*){3,}/g, "\n\n");
+    let result = content.replace(/\r?\n(?:[^\S\n]*\n){2,}/g, "\n\n");
 
     // Remove leading empty lines
     result = result.replace(/^(\s*\r?\n)+/, "");
@@ -484,10 +732,11 @@ export function cleanupSourceFile(
 ): string {
     const definesMap = parseDefines(defines);
     const notDefinedSet = new Set(notDefined);
-    let lines = content.split("\n");
 
     // Remove includes with matching prefixes
-    lines = removeIncludes(lines, removeIncludePrefixes);
+    let lines = parseLines(
+        removeIncludes(content.split("\n"), removeIncludePrefixes).join("\n")
+    );
 
     // Process blocks from innermost to outermost (by processing in reverse order of discovery)
     // This handles nested conditionals correctly
@@ -495,13 +744,20 @@ export function cleanupSourceFile(
     while (changed) {
         changed = false;
         const blocks = findConditionalBlocks(lines);
+        const changedMacros = findChangedMacros(lines, definesMap, notDefinedSet);
 
         // Sort by start line descending to process from bottom to top
         // This ensures line indices remain valid after modifications
         blocks.sort((a, b) => b.startLine - a.startLine);
 
         for (const block of blocks) {
-            const result = processBlock(lines, block, definesMap, notDefinedSet);
+            const result = processBlock(
+                lines,
+                block,
+                definesMap,
+                notDefinedSet,
+                changedMacros
+            );
             if (result !== null) {
                 // Replace the block with the result
                 const before = lines.slice(0, block.startLine);
@@ -514,5 +770,5 @@ export function cleanupSourceFile(
     }
 
     // Normalize empty lines
-    return normalizeEmptyLines(lines.join("\n"));
+    return normalizeEmptyLines(lines.map(line => line.source).join("\n"));
 }
