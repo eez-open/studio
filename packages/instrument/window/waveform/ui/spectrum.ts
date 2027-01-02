@@ -238,59 +238,75 @@ export interface SpectrumPower {
 ////////////////////////////////////////////////////////////////////////////////
 // FFT
 
-interface FftTables {
+// of the last size, kept for the next analysis: the tables and the arrays it
+// works in (several MB, a few times a second)
+interface Fft {
+    // of the real values, a power of 2
     size: number;
-    reverse: Uint32Array;
+    // e^(-j 2 pi k / size), k < size / 2
     cos: Float64Array;
     sin: Float64Array;
+    // the places of the size / 2 complex values, the bits reversed
+    reverse: Uint32Array;
+    input: Float64Array;
+    re: Float64Array;
+    im: Float64Array;
+    // the bins 0 to size / 2, and their power
+    binsRe: Float64Array;
+    binsIm: Float64Array;
+    power: Float64Array;
 }
 
-let fftTables: FftTables | undefined;
+let lastFft: Fft | undefined;
 
-function getFftTables(size: number) {
-    if (fftTables?.size != size) {
-        const bits = Math.round(Math.log2(size));
-        const reverse = new Uint32Array(size);
-        for (let i = 0; i < size; i++) {
-            let r = 0;
-            for (let b = 0; b < bits; b++) {
-                r |= ((i >> b) & 1) << (bits - 1 - b);
-            }
-            reverse[i] = r;
+function getFft(size: number) {
+    if (lastFft?.size != size) {
+        const half = size / 2;
+        const cos = new Float64Array(half);
+        const sin = new Float64Array(half);
+        for (let k = 0; k < half; k++) {
+            cos[k] = Math.cos((2 * Math.PI * k) / size);
+            sin[k] = -Math.sin((2 * Math.PI * k) / size);
         }
-        const cos = new Float64Array(size / 2);
-        const sin = new Float64Array(size / 2);
-        for (let i = 0; i < size / 2; i++) {
-            cos[i] = Math.cos((2 * Math.PI * i) / size);
-            sin[i] = -Math.sin((2 * Math.PI * i) / size);
+        const reverse = new Uint32Array(half);
+        for (let i = 1; i < half; i++) {
+            reverse[i] = (reverse[i >> 1] >> 1) | (i & 1 ? half >> 1 : 0);
         }
-        fftTables = { size, reverse, cos, sin };
+        lastFft = {
+            size,
+            cos,
+            sin,
+            reverse,
+            input: new Float64Array(size),
+            re: new Float64Array(half),
+            im: new Float64Array(half),
+            binsRe: new Float64Array(half + 1),
+            binsIm: new Float64Array(half + 1),
+            power: new Float64Array(half + 1)
+        };
     }
-    return fftTables;
+    return lastFft;
 }
 
-// in place, size a power of 2 (radix 2)
-function fft(re: Float64Array, im: Float64Array) {
-    const size = re.length;
-    const { reverse, cos, sin } = getFftTables(size);
-    for (let i = 0; i < size; i++) {
+// The DFT of the real input from bin 0 to size / 2, by an FFT of size / 2
+// complex values (the even and the odd values).
+function transform(fft: Fft) {
+    const { cos, sin, reverse, input, re, im, binsRe, binsIm } = fft;
+    const half = fft.size / 2;
+    for (let i = 0; i < half; i++) {
         const j = reverse[i];
-        if (j > i) {
-            let t = re[i];
-            re[i] = re[j];
-            re[j] = t;
-            t = im[i];
-            im[i] = im[j];
-            im[j] = t;
-        }
+        re[j] = input[2 * i];
+        im[j] = input[2 * i + 1];
     }
-    for (let length = 2; length <= size; length <<= 1) {
-        const half = length >> 1;
-        const step = size / length;
-        for (let start = 0; start < size; start += length) {
-            for (let k = 0, t = 0; k < half; k++, t += step) {
+    // radix 2
+    for (let length = 2; length <= half; length <<= 1) {
+        const middle = length >> 1;
+        // (the rotations are of twice the size)
+        const step = fft.size / length;
+        for (let start = 0; start < half; start += length) {
+            for (let k = 0, t = 0; k < middle; k++, t += step) {
                 const a = start + k;
-                const b = a + half;
+                const b = a + middle;
                 const wr = cos[t];
                 const wi = sin[t];
                 const xr = re[b] * wr - im[b] * wi;
@@ -302,22 +318,6 @@ function fft(re: Float64Array, im: Float64Array) {
             }
         }
     }
-}
-
-// The DFT of the real values (size a power of 2) from bin 0 to size / 2, by
-// an FFT of size / 2 complex values (the even and the odd values).
-function realFft(values: Float64Array) {
-    const size = values.length;
-    const half = size / 2;
-    const re = new Float64Array(half);
-    const im = new Float64Array(half);
-    for (let i = 0; i < half; i++) {
-        re[i] = values[2 * i];
-        im[i] = values[2 * i + 1];
-    }
-    fft(re, im);
-    const outRe = new Float64Array(half + 1);
-    const outIm = new Float64Array(half + 1);
     for (let k = 0; k <= half; k++) {
         const k1 = k % half;
         const k2 = (half - k) % half;
@@ -326,13 +326,12 @@ function realFft(values: Float64Array) {
         const ei = (im[k1] - im[k2]) / 2;
         const or = (im[k1] + im[k2]) / 2;
         const oi = -(re[k1] - re[k2]) / 2;
-        const angle = (2 * Math.PI * k) / size;
-        const wr = Math.cos(angle);
-        const wi = -Math.sin(angle);
-        outRe[k] = er + or * wr - oi * wi;
-        outIm[k] = ei + or * wi + oi * wr;
+        // (e^(-j pi) is not in the table)
+        const wr = k < half ? cos[k] : -1;
+        const wi = k < half ? sin[k] : 0;
+        binsRe[k] = er + or * wr - oi * wi;
+        binsIm[k] = ei + or * wi + oi * wr;
     }
-    return { re: outRe, im: outIm };
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -389,10 +388,11 @@ function turn(cycles: number) {
     return 2 * Math.PI * (cycles - Math.floor(cycles));
 }
 
-// The sum of values[start + n] * weights[n] * e^(-j 2 pi frequency n), n from
-// 0 to weights.length - 1, frequency in cycles per sample.
+// The sum of (values[start + n] - mean) * weights[n] * e^(-j 2 pi frequency n),
+// n from 0 to weights.length - 1, frequency in cycles per sample.
 function windowedDft(
-    values: Float64Array,
+    values: Float32Array,
+    mean: number,
     start: number,
     weights: Float64Array,
     frequency: number
@@ -410,7 +410,7 @@ function windowedDft(
             zr = Math.cos(angle);
             zi = -Math.sin(angle);
         }
-        const value = values[start + n] * weights[n];
+        const value = (values[start + n] - mean) * weights[n];
         re += value * zr;
         im += value * zi;
         const t = zr * stepRe - zi * stepIm;
@@ -420,25 +420,62 @@ function windowedDft(
     return { re, im };
 }
 
-// The sum of values[start + n] * e^(-j 2 pi frequency n), n from 0 to
-// count - 1 (Goertzel), frequency in cycles per sample.
+// For each frequency (cycles per sample) the sum of values[start + n] *
+// e^(-j 2 pi frequency n), n from 0 to count - 1 (Goertzel: s = value + c s1 -
+// s2, s1 and s2 the two before it). Four in one pass take about the time of
+// one: each step waits for the one before it.
 function goertzel(
-    values: Float64Array,
+    values: Float32Array,
     start: number,
     count: number,
-    frequency: number
+    frequencies: number[]
 ) {
-    const omega = 2 * Math.PI * frequency;
-    const coefficient = 2 * Math.cos(omega);
-    let s1 = 0;
-    let s2 = 0;
     const end = start + count;
-    for (let i = start; i < end; i++) {
-        const s = values[i] + coefficient * s1 - s2;
-        s2 = s1;
-        s1 = s;
+    const sums: { re: number; im: number }[] = [];
+    for (let k = 0; k < frequencies.length; k += 4) {
+        // (0 for the ones missing in the last four)
+        const [fa, fb = 0, fc = 0, fd = 0] = frequencies.slice(k, k + 4);
+        const ca = 2 * Math.cos(2 * Math.PI * fa);
+        const cb = 2 * Math.cos(2 * Math.PI * fb);
+        const cc = 2 * Math.cos(2 * Math.PI * fc);
+        const cd = 2 * Math.cos(2 * Math.PI * fd);
+        // the first step of an odd count alone, then two steps at a time: the
+        // new values take the places of the ones before them
+        let i = start;
+        let a1 = count % 2 == 1 ? values[i++] : 0;
+        let b1 = a1;
+        let c1 = a1;
+        let d1 = a1;
+        let a2 = 0;
+        let b2 = 0;
+        let c2 = 0;
+        let d2 = 0;
+        for (; i < end; i += 2) {
+            const first = values[i];
+            const second = values[i + 1];
+            a2 = first + ca * a1 - a2;
+            b2 = first + cb * b1 - b2;
+            c2 = first + cc * c1 - c2;
+            d2 = first + cd * d1 - d2;
+            a1 = second + ca * a2 - a1;
+            b1 = second + cb * b2 - b1;
+            c1 = second + cc * c2 - c1;
+            d1 = second + cd * d2 - d1;
+        }
+        sums.push(
+            goertzelSum(fa, count, a1, a2),
+            goertzelSum(fb, count, b1, b2),
+            goertzelSum(fc, count, c1, c2),
+            goertzelSum(fd, count, d1, d2)
+        );
     }
+    return sums;
+}
+
+// from the last two values of the recursion
+function goertzelSum(frequency: number, count: number, s1: number, s2: number) {
     // y = s1 - e^(-j omega) s2 is the sum times e^(j omega (count - 1))
+    const omega = 2 * Math.PI * frequency;
     const yRe = s1 - Math.cos(omega) * s2;
     const yIm = Math.sin(omega) * s2;
     const angle = -turn(frequency * (count - 1));
@@ -476,7 +513,7 @@ function wrapPhase(radians: number) {
 // sample to - 1 (the samples where the voltage is NaN left out), undefined
 // without any.
 function measurePower(
-    current: Float64Array,
+    current: Float32Array,
     voltage: Float32Array,
     voltageStart: number,
     from: number,
@@ -528,10 +565,9 @@ export function analyzeSpectrum(
     const sampleRate = 1 / period;
     const gap = runStart > 0 && isNaN(windowValues[runStart - 1]);
 
-    const values = new Float64Array(count);
+    const values = windowValues.subarray(runStart);
     let sum = 0;
     for (let i = 0; i < count; i++) {
-        values[i] = windowValues[runStart + i];
         sum += values[i];
     }
     const mean = sum / count;
@@ -547,15 +583,16 @@ export function analyzeSpectrum(
     const half = fftSize / 2;
     const windowInfo = getSpectrumWindow(options.window);
     const window = getWindowValues(options.window, count);
-    const input = new Float64Array(fftSize);
+    const fft = getFft(fftSize);
+    const { input, binsRe, binsIm, power } = fft;
     for (let i = 0; i < count; i++) {
         input[i] = (values[i] - mean) * window.values[i];
     }
-    const spectrum = realFft(input);
-    const power = new Float64Array(half + 1);
+    input.fill(0, count);
+    transform(fft);
     const rms = new Float32Array(half + 1);
     for (let k = 0; k <= half; k++) {
-        power[k] = spectrum.re[k] ** 2 + spectrum.im[k] ** 2;
+        power[k] = binsRe[k] ** 2 + binsIm[k] ** 2;
         rms[k] = (Math.SQRT2 * Math.sqrt(power[k])) / window.sum;
     }
     rms[0] = Math.abs(mean);
@@ -677,8 +714,7 @@ export function analyzeSpectrum(
     } else {
         measureFromBins(
             result,
-            spectrum,
-            power,
+            fft,
             window,
             // the center of the window (samples): it is symmetric around it
             options.window == "rectangular" ? (count - 1) / 2 : count / 2,
@@ -741,7 +777,7 @@ export function analyzeSpectrum(
 // the change of its phase from the first to the second half of the values
 // (the same window on both, so its effect cancels). Without enough periods
 // in a half for the window, or if it moves more than a bin, the estimate.
-function refineFrequency(values: Float64Array, mean: number, estimate: number) {
+function refineFrequency(values: Float32Array, mean: number, estimate: number) {
     const half = Math.floor(values.length / 2);
     const periods = half * estimate;
     const window: SpectrumWindow | undefined =
@@ -749,15 +785,11 @@ function refineFrequency(values: Float64Array, mean: number, estimate: number) {
     if (!window) {
         return estimate;
     }
-    const centered = new Float64Array(half * 2);
-    for (let i = 0; i < centered.length; i++) {
-        centered[i] = values[i] - mean;
-    }
     const weights = getWindowValues(window, half).values;
     let frequency = estimate;
     for (let iteration = 0; iteration < 2; iteration++) {
-        const a = windowedDft(centered, 0, weights, frequency);
-        const b = windowedDft(centered, half, weights, frequency);
+        const a = windowedDft(values, mean, 0, weights, frequency);
+        const b = windowedDft(values, mean, half, weights, frequency);
         // the phase of b relative to a, minus what the frequency explains
         const change = Math.atan2(
             b.im * a.re - b.re * a.im,
@@ -781,8 +813,7 @@ function newHarmonic(number: number, frequency: number): Harmonic {
 // symmetric around its center).
 function measureFromBins(
     result: SpectrumResult,
-    spectrum: { re: Float64Array; im: Float64Array },
-    power: Float64Array,
+    { binsRe, binsIm, power }: Fft,
     window: WindowValues,
     center: number,
     frequency: number,
@@ -814,65 +845,67 @@ function measureFromBins(
         }
         harmonic.rms = Math.sqrt((2 * sum) / (fftSize * window.sumSquares));
         harmonic.phase =
-            Math.atan2(spectrum.im[strongest], spectrum.re[strongest]) +
+            Math.atan2(binsIm[strongest], binsRe[strongest]) +
             turn((strongest / fftSize - harmonicFrequency) * center);
     }
 }
 
 // The value at the time t (samples), linear between the samples.
-function valueAt(values: Float64Array, time: number) {
+function valueAt(values: Float32Array, time: number) {
     const i = Math.min(Math.floor(time), values.length - 2);
     return values[i] + (values[i + 1] - values[i]) * (time - i);
 }
 
-// The integral of the values (linear between the samples) times
-// e^(-j 2 pi frequency t) from the time from to the time to (samples, also
-// between two samples): the trapezoidal rule, the sum of the samples between
-// by Goertzel. Frequency in cycles per sample, the times from the first
-// value.
+// For each frequency (cycles per sample) the integral of the values (linear
+// between the samples) times e^(-j 2 pi frequency t) from the time from to the
+// time to (samples, also between two samples, from the first value): the
+// trapezoidal rule, the sum of the samples between by Goertzel.
 function integrate(
-    values: Float64Array,
+    values: Float32Array,
     from: number,
     to: number,
-    frequency: number
+    frequencies: number[]
 ) {
-    const at = (time: number) => {
-        const value = valueAt(values, time);
-        const angle = -turn(frequency * time);
-        return { re: value * Math.cos(angle), im: value * Math.sin(angle) };
-    };
-    const a = at(from);
-    const b = at(to);
     const first = Math.ceil(from);
     const last = Math.floor(to);
-    if (first > last) {
-        // both between the same two samples
-        return {
-            re: ((to - from) * (a.re + b.re)) / 2,
-            im: ((to - from) * (a.im + b.im)) / 2
+    const sums = goertzel(values, first, last - first + 1, frequencies);
+    return frequencies.map((frequency, i) => {
+        const at = (time: number) => {
+            const value = valueAt(values, time);
+            const angle = -turn(frequency * time);
+            return { re: value * Math.cos(angle), im: value * Math.sin(angle) };
         };
-    }
-    const sum = goertzel(values, first, last - first + 1, frequency);
-    // at the times from the first value
-    const shift = -turn(frequency * first);
-    let re = sum.re * Math.cos(shift) - sum.im * Math.sin(shift);
-    let im = sum.re * Math.sin(shift) + sum.im * Math.cos(shift);
-    const f = at(first);
-    const l = at(last);
-    re +=
-        -(f.re + l.re) / 2 +
-        ((first - from) * (a.re + f.re)) / 2 +
-        ((to - last) * (l.re + b.re)) / 2;
-    im +=
-        -(f.im + l.im) / 2 +
-        ((first - from) * (a.im + f.im)) / 2 +
-        ((to - last) * (l.im + b.im)) / 2;
-    return { re, im };
+        const a = at(from);
+        const b = at(to);
+        if (first > last) {
+            // both between the same two samples
+            return {
+                re: ((to - from) * (a.re + b.re)) / 2,
+                im: ((to - from) * (a.im + b.im)) / 2
+            };
+        }
+        const sum = sums[i];
+        // at the times from the first value
+        const shift = -turn(frequency * first);
+        let re = sum.re * Math.cos(shift) - sum.im * Math.sin(shift);
+        let im = sum.re * Math.sin(shift) + sum.im * Math.cos(shift);
+        const f = at(first);
+        const l = at(last);
+        re +=
+            -(f.re + l.re) / 2 +
+            ((first - from) * (a.re + f.re)) / 2 +
+            ((to - last) * (l.re + b.re)) / 2;
+        im +=
+            -(f.im + l.im) / 2 +
+            ((first - from) * (a.im + f.im)) / 2 +
+            ((to - last) * (l.im + b.im)) / 2;
+        return { re, im };
+    });
 }
 
 // the integral of the values (or of their squares) from to (as integrate)
 function integrateValues(
-    values: Float64Array,
+    values: Float32Array,
     from: number,
     to: number,
     square: boolean
@@ -901,7 +934,7 @@ function integrateValues(
 // the DC and the RMS of the values from to
 function measureDcRms(
     result: SpectrumResult,
-    values: Float64Array,
+    values: Float32Array,
     from: number,
     to: number
 ) {
@@ -913,21 +946,20 @@ function measureDcRms(
     result.totalRms = Math.sqrt(Math.max(0, meanSquare));
 }
 
-// The RMS of the sine of the frequency (cycles per sample) in the values
+// For each frequency (cycles per sample) the RMS of its sine in the values
 // from to and its phase (radians, of the cosine, at the first value): the
 // coefficient of e^(j 2 pi f t) is the integral / length, the cosine has
 // twice its size.
-function measureSine(
-    values: Float64Array,
+function measureSines(
+    values: Float32Array,
     from: number,
     to: number,
-    frequency: number
+    frequencies: number[]
 ) {
-    const { re, im } = integrate(values, from, to, frequency);
-    return {
+    return integrate(values, from, to, frequencies).map(({ re, im }) => ({
         rms: (Math.SQRT2 * Math.hypot(re, im)) / (to - from),
         phase: Math.atan2(im, re)
-    };
+    }));
 }
 
 // The harmonics over the newest whole periods of the fundamental: the
@@ -940,7 +972,7 @@ function measureSine(
 // are 9216 samples), so the start is (nearly) at a sample.
 function measureSynchronous(
     result: SpectrumResult,
-    values: Float64Array,
+    values: Float32Array,
     frequency: number,
     harmonicCount: number
 ) {
@@ -970,17 +1002,22 @@ function measureSynchronous(
     const from = last - periods / frequency;
     measureDcRms(result, values, from, last);
 
+    const frequencies: number[] = [];
     for (let number = 1; number <= harmonicCount; number++) {
-        const harmonicFrequency = number * frequency;
+        if (number * frequency < 0.5) {
+            frequencies.push(number * frequency);
+        }
+    }
+    const sines = measureSines(values, from, last, frequencies);
+    for (let number = 1; number <= harmonicCount; number++) {
         const harmonic = newHarmonic(
             number,
-            harmonicFrequency * result.sampleRate
+            number * frequency * result.sampleRate
         );
         result.harmonics.push(harmonic);
-        if (harmonicFrequency < 0.5) {
-            const sine = measureSine(values, from, last, harmonicFrequency);
-            harmonic.rms = sine.rms;
-            harmonic.phase = sine.phase;
+        if (number <= sines.length) {
+            harmonic.rms = sines[number - 1].rms;
+            harmonic.phase = sines[number - 1].phase;
         }
     }
 }
@@ -1018,7 +1055,7 @@ function getIecBins(value: IecValue, periods: number) {
 // newest window, the highest and the mean of the smoothed values.
 function measureIec(
     result: SpectrumResult,
-    values: Float64Array,
+    values: Float32Array,
     frequency: number,
     harmonicCount: number,
     value: IecValue,
@@ -1041,7 +1078,32 @@ function measureIec(
     const from = last - windows * length;
     measureDcRms(result, values, from, last);
 
-    const bins = getIecBins(value, periods);
+    // of all the harmonics; index: in the frequencies (cycles per sample)
+    const bins: {
+        number: number;
+        offset: number;
+        weight: number;
+        index: number;
+    }[] = [];
+    const frequencies: number[] = [];
+    for (let number = 1; number <= harmonicCount; number++) {
+        if (number * frequency >= 0.5) {
+            break;
+        }
+        for (const { offset, weight } of getIecBins(value, periods)) {
+            const binFrequency =
+                ((number * periods + offset) * frequency) / periods;
+            if (binFrequency < 0.5) {
+                // (the bin half way between two harmonics is of both)
+                if (binFrequency != frequencies[frequencies.length - 1]) {
+                    frequencies.push(binFrequency);
+                }
+                const index = frequencies.length - 1;
+                bins.push({ number, offset, weight, index });
+            }
+        }
+    }
+
     // the sum of the squares of the values of the windows; with smoothing
     // the smoothed value, its highest and its sum over the windows
     const power = new Float64Array(harmonicCount);
@@ -1057,29 +1119,19 @@ function measureIec(
     for (let window = 0; window < windows; window++) {
         const start = from + window * length;
         const end = start + length;
+        const sines = measureSines(values, start, end, frequencies);
         let phase1 = 0;
         windowPower.fill(0);
-        for (let number = 1; number <= harmonicCount; number++) {
-            if (number * frequency >= 0.5) {
-                break;
-            }
-            for (const bin of bins) {
-                // cycles per sample
-                const binFrequency =
-                    ((number * periods + bin.offset) * frequency) / periods;
-                if (binFrequency >= 0.5) {
-                    continue;
+        for (const { number, offset, weight, index } of bins) {
+            const sine = sines[index];
+            windowPower[number - 1] += weight * sine.rms * sine.rms;
+            if (offset == 0) {
+                if (number == 1) {
+                    phase1 = sine.phase;
                 }
-                const sine = measureSine(values, start, end, binFrequency);
-                windowPower[number - 1] += bin.weight * sine.rms * sine.rms;
-                if (bin.offset == 0) {
-                    if (number == 1) {
-                        phase1 = sine.phase;
-                    }
-                    const phase = sine.phase - number * phase1;
-                    phaseRe[number - 1] += sine.rms * Math.cos(phase);
-                    phaseIm[number - 1] += sine.rms * Math.sin(phase);
-                }
+                const phase = sine.phase - number * phase1;
+                phaseRe[number - 1] += sine.rms * Math.cos(phase);
+                phaseIm[number - 1] += sine.rms * Math.sin(phase);
             }
         }
         for (let i = 0; i < harmonicCount; i++) {
