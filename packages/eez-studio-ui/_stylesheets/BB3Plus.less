@@ -609,8 +609,24 @@
 
     td.value {
         min-width: 160px;
+        // the least height, with it 100% is the height of the cell
+        height: 1px;
+        padding: 0;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
+
+        // As large as the cell, the mark of a change is its background. With a
+        // fixed size a new value doesn't lay out or paint the table, only a
+        // long value does.
+        & > .text {
+            height: 100%;
+            padding: 4px 12px;
+            align-content: center;
+
+            &:not(.long) {
+                contain: strict;
+            }
+        }
 
         &.settable {
             cursor: pointer;
@@ -623,8 +639,7 @@
         }
 
         &.editing {
-            padding-top: 2px;
-            padding-bottom: 2px;
+            padding: 2px 12px;
         }
 
         .unit {

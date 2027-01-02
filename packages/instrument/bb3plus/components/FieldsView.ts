@@ -45,8 +45,17 @@ import {
     createSearchChip
 } from "instrument/window/waveform/ui/toolbar";
 
-// a changed value is marked for this long (ms), fading out
+// a changed value is marked for this long (ms), fading out in steps: a smooth
+// fade would draw the window 60 times per second
 const CHANGE_MARK_TIME = 1000;
+const CHANGE_MARK_STEPS = 5;
+
+// a value of up to this many characters fits into the value column
+const SHORT_VALUE_LENGTH = 16;
+
+// Only the rows in the view are updated, and those up to this far (px) from it:
+// they are up to date when they are scrolled into the view.
+const VIEW_MARGIN = 200;
 
 // the pill of the state of a slot
 const SLOT_STATES: { [state: string]: { label: string; color: string } } = {
@@ -166,6 +175,10 @@ interface FieldRow {
     parent: GroupRow | undefined;
     element: HTMLTableRowElement;
     valueCell: HTMLTableCellElement;
+    // the value in the cell, as large as the cell
+    valueText: HTMLElement;
+    // in the view or near it (VIEW_MARGIN)
+    inView: boolean;
     // what is shown
     value: Buffer | undefined;
     changeTime: number;
@@ -316,7 +329,8 @@ class SlotSection {
             }
 
             const field = treeRow.field;
-            const valueCell = h("td", { className: "value" });
+            const valueText = h("div", { className: "text" }, "-");
+            const valueCell = h("td", { className: "value" }, valueText);
             const row: FieldRow = {
                 field,
                 parent: treeRow.parent && groupRows.get(treeRow.parent),
@@ -350,6 +364,8 @@ class SlotSection {
                     h("td", { className: "muted" }, getSampled(field))
                 ),
                 valueCell,
+                valueText,
+                inView: false,
                 value: undefined,
                 changeTime: 0,
                 editing: false,
@@ -362,6 +378,7 @@ class SlotSection {
             }
             this.rows.push(row);
             tbody.appendChild(row.element);
+            view.observeRow(row);
         }
 
         const columnTitle = (title: string, tooltip?: string) =>
@@ -462,16 +479,20 @@ class SlotSection {
 
         for (const row of this.rows) {
             const index = row.field.index;
-            if (row.editing) {
+            // out of the view only the first value is set
+            if (row.editing || (!row.inView && row.value)) {
                 continue;
             }
 
             const value = values[index];
-            if (value !== row.value || row.valueCell.firstChild == null) {
+            if (value !== row.value) {
                 row.value = value;
-                setText(
-                    row.valueCell,
-                    formatFieldValue(row.field, value) || "-"
+                const text = formatFieldValue(row.field, value) || "-";
+                setText(row.valueText, text);
+                setClass(
+                    row.valueText,
+                    "long",
+                    text.length > SHORT_VALUE_LENGTH
                 );
             }
 
@@ -479,12 +500,21 @@ class SlotSection {
             if (changeTime != row.changeTime) {
                 row.changeTime = changeTime;
                 if (changeTime > 0 && now - changeTime < CHANGE_MARK_TIME) {
-                    row.valueCell.animate(
+                    row.valueText.animate(
                         [
-                            { backgroundColor: changedColor },
+                            {
+                                backgroundColor: changedColor,
+                                easing: "ease-out"
+                            },
                             { backgroundColor: "transparent" }
                         ],
-                        { duration: CHANGE_MARK_TIME, easing: "ease-out" }
+                        {
+                            // the fade starts at the change, the row can
+                            // come into the view after it
+                            delay: changeTime - now,
+                            duration: CHANGE_MARK_TIME,
+                            easing: `steps(${CHANGE_MARK_STEPS})`
+                        }
                     );
                 }
             }
@@ -550,8 +580,7 @@ class SlotSection {
             done = true;
             const text = input.value.trim();
             row.editing = false;
-            row.value = undefined;
-            row.valueCell.replaceChildren();
+            row.valueCell.replaceChildren(row.valueText);
             setClass(row.valueCell, "editing", false);
             this.view.update();
             if (commit && text) {
@@ -594,6 +623,9 @@ export class FieldsView extends BB3PlusView {
     private closedSlots = new Set<number>();
     // the field groups the user closed: "<slot> <group path>"
     private closedGroups = new Set<string>();
+    // finds out which rows are in the view
+    private rowObserver: IntersectionObserver;
+    private observedRows = new WeakMap<Element, FieldRow>();
 
     constructor(bb3PlusInstrument: BB3PlusInstrument) {
         super(bb3PlusInstrument);
@@ -651,6 +683,12 @@ export class FieldsView extends BB3PlusView {
         }
         body.append(this.waiting, this.noMatch);
 
+        this.rowObserver = new IntersectionObserver(
+            entries => this.onRowsInView(entries),
+            { root: body, rootMargin: `${VIEW_MARGIN}px` }
+        );
+        this.addDisposer(() => this.rowObserver.disconnect());
+
         this.element.append(
             toolbarCard(
                 toolbarSection(groupLabel("Update"), this.intervalChip.element),
@@ -675,6 +713,27 @@ export class FieldsView extends BB3PlusView {
 
         this.listen(["fields", "status"], () => this.update());
         this.update();
+    }
+
+    observeRow(row: FieldRow) {
+        this.observedRows.set(row.element, row);
+        this.rowObserver.observe(row.element);
+    }
+
+    private onRowsInView(entries: IntersectionObserverEntry[]) {
+        if (!this.isVisible) {
+            // the same rows are in the view when it is shown again
+            return;
+        }
+        for (const entry of entries) {
+            const row = this.observedRows.get(entry.target);
+            if (row) {
+                row.inView = entry.isIntersecting;
+            }
+        }
+        if (entries.some(entry => entry.isIntersecting)) {
+            this.update();
+        }
     }
 
     isSlotOpen(slot: number) {
