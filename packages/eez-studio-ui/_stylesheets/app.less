@@ -585,6 +585,17 @@ button.EezStudio_Action {
     display: flex;
     flex-direction: column;
     height: 100%;
+
+    // These fill the height of the window. With the basis auto each of them
+    // would be laid out at the height of its content first, then again at its
+    // real height: for every text that changes in the window.
+    > .EezStudio_HeaderWithBody_Vertical,
+    > .EezStudio_HeaderWithBody_Vertical > .EezStudio_Body,
+    > .EezStudio_HeaderWithBody_Vertical
+        > .EezStudio_Body
+        > .EezStudio_HeaderWithBody_Horizontal {
+        flex-basis: 0%;
+    }
 }
 
 // the instrument window: a panel docked right of the sections, as wide as
